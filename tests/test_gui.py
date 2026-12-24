@@ -1,0 +1,141 @@
+# SPDX-License-Identifier: MIT
+"""Drives the real command and panel.  Run with: freecad tests/test_gui.py"""
+
+import faulthandler
+import os
+import time
+import traceback
+
+import FreeCAD as App
+import FreeCADGui as Gui
+import Part
+from PySide import QtCore, QtWidgets
+
+OUT = os.environ.get("SHOTS", "/tmp")
+log = open(os.path.join(OUT, "gui.log"), "w")
+
+
+START = time.time()
+
+
+def say(text):
+    log.write(f"{time.time() - START:5.1f}s {text}\n")
+    log.flush()
+
+
+def expect(ok, text):
+    say(("ok   " if ok else "FAIL ") + text)
+
+
+def wait(ms):
+    loop = QtCore.QEventLoop()
+    QtCore.QTimer.singleShot(ms, loop.quit)
+    loop.exec()
+
+
+def settle():
+    """Wait for the panel's delayed recompute to run."""
+    panel_timers = [t for t in Gui.getMainWindow().findChildren(QtCore.QTimer) if t.interval() == 400]
+    wait(50)
+    while any(t.isActive() for t in panel_timers):
+        wait(50)
+    wait(50)
+
+
+def field(name):
+    return Gui.getMainWindow().findChild(QtWidgets.QWidget, name)
+
+
+def button(which):
+    for box in Gui.getMainWindow().findChildren(QtWidgets.QDialogButtonBox):
+        b = box.button(which)
+        if b and b.isVisible():
+            b.click()
+            wait(300)
+            return True
+    return False
+
+
+def shot(name, view=None):
+    if view:
+        getattr(Gui.ActiveDocument.ActiveView, view)()
+        Gui.SendMsgToActiveView("ViewFit")
+    wait(300)
+    Gui.getMainWindow().grab().save(os.path.join(OUT, name + ".png"))
+
+
+def select_and_run(sk):
+    Gui.Selection.clearSelection()
+    Gui.Selection.addSelection(sk)
+    Gui.runCommand("SnapFitCase_Create")
+    wait(500)
+
+
+def run():
+    Gui.getMainWindow().resize(1300, 900)
+    expect("SnapFitCaseWorkbench" in Gui.listWorkbenches(), "workbench registered")
+    Gui.activateWorkbench("SnapFitCaseWorkbench")
+    doc = App.newDocument("GuiTest")
+    doc.UndoMode = 1
+    sk = doc.addObject("Sketcher::SketchObject", "Outline")
+    p = [App.Vector(*q) for q in ((0, 0), (80, 0), (80, 50), (0, 50))]
+    sk.addGeometry([Part.LineSegment(p[i], p[(i + 1) % 4]) for i in range(4)])
+    doc.recompute()
+    before = len(doc.Objects)
+
+    select_and_run(sk)
+    expect(bool(Gui.Control.activeDialog()), "command opens the panel")
+    button(QtWidgets.QDialogButtonBox.Cancel)
+    expect(len(doc.Objects) == before, f"cancel leaves nothing behind ({len(doc.Objects)} vs {before})")
+
+    select_and_run(sk)
+    case = doc.SnapFitCase
+    box = field("TotalHeight")
+    box.setProperty("value", App.Units.Quantity("40 mm"))
+    settle()
+    expect(abs(doc.Lid.Shape.BoundBox.ZMax - 41.2) < 1e-4, "typing a value updates the model live")
+    case.setExpression("SplitHeight", "TotalHeight / 2")
+    field("GasketThickness").setProperty("value", App.Units.Quantity("1.6 mm"))
+    settle()
+    expect(abs(case.SplitHeight.Value - 20) < 1e-6, "formula evaluates")
+    expect(abs(field("SplitHeight").property("value").Value - 20) < 1e-6, "panel shows the formula's value")
+    box.setProperty("value", App.Units.Quantity("36 mm"))
+    settle()
+    expect(abs(case.SplitHeight.Value - 18) < 1e-6 and len(case.ExpressionEngine) == 2, "formula survives other edits")
+    expect(abs(field("SplitHeight").property("value").Value - 18) < 1e-6, "panel refreshes formula results")
+    expect(doc.Gasket.ViewObject.Visibility and not doc.Clip.ViewObject.Visibility, "gasket shown, clip hidden")
+    shot("panel", "viewIsometric")
+    box.setProperty("value", App.Units.Quantity("5 mm"))
+    settle()
+    shot("error")
+    expect(not case.isValid(), "bad value reported in the panel")
+    box.setProperty("value", App.Units.Quantity("36 mm"))
+    settle()
+    button(QtWidgets.QDialogButtonBox.Ok)
+    expect(not Gui.Control.activeDialog() and case.isValid(), "OK closes the panel")
+
+    case.ViewObject.Proxy.doubleClicked(case.ViewObject)
+    wait(300)
+    field("Closure").setCurrentText("Separate clips")
+    settle()
+    expect(doc.Clip.ViewObject.Visibility and doc.OtherClips.ViewObject.Visibility, "clips shown")
+    shot("clips", "viewIsometric")
+    button(QtWidgets.QDialogButtonBox.Cancel)
+    expect(case.Closure == "Snap tabs", "cancel restores the previous closure")
+    doc.undo()
+    expect(len(doc.Objects) == before, "one undo removes the whole case")
+
+
+def main():
+    faulthandler.dump_traceback_later(30, file=log)
+    try:
+        run()
+    except Exception:
+        say("FAIL crashed\n" + traceback.format_exc())
+    faulthandler.cancel_dump_traceback_later()
+    say("DONE")
+    log.close()
+    os._exit(0)
+
+
+QtCore.QTimer.singleShot(1500, main)

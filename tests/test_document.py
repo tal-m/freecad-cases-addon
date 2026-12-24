@@ -1,0 +1,167 @@
+# SPDX-License-Identifier: MIT
+"""Document behaviour: recompute, formulas, assembly, save and reload."""
+
+import os
+import sys
+import tempfile
+import traceback
+
+import FreeCAD as App
+import Part
+import Sketcher
+from freecad.snapfitcase import case as model
+
+V = App.Vector
+failures = 0
+
+
+def expect(ok, text):
+    global failures
+    failures += not ok
+    print(("ok   " if ok else "FAIL ") + text)
+    sys.stdout.flush()
+
+
+def near(a, b, tol=1e-4):
+    return abs(a - b) < tol
+
+
+def rectangle(doc, a, b):
+    sk = doc.addObject("Sketcher::SketchObject", "Outline")
+    p = [V(0, 0), V(a, 0), V(a, b), V(0, b)]
+    for i in range(4):
+        sk.addGeometry(Part.LineSegment(p[i], p[(i + 1) % 4]))
+    for i in range(4):
+        sk.addConstraint(Sketcher.Constraint("Coincident", i, 2, (i + 1) % 4, 1))
+        sk.addConstraint(Sketcher.Constraint("Horizontal" if i % 2 == 0 else "Vertical", i))
+    sk.addConstraint(Sketcher.Constraint("Coincident", 0, 1, -1, 1))
+    sk.renameConstraint(sk.addConstraint(Sketcher.Constraint("DistanceX", 0, 1, 0, 2, a)), "Length")
+    sk.renameConstraint(sk.addConstraint(Sketcher.Constraint("DistanceY", 1, 1, 1, 2, b)), "Width")
+    return sk
+
+
+def basics():
+    doc = App.newDocument("CaseTest")
+    sk = rectangle(doc, 60, 40)
+    doc.recompute()
+    case = model.create(doc, sk)
+    doc.recompute()
+    asm = doc.SnapFitAssembly
+    base, lid, gasket, clip = (doc.getObject(n) for n in ("Base", "Lid", "Gasket", "Clip"))
+    expect(all(o.isValid() for o in doc.Objects), "everything recomputes cleanly")
+    expect(len(doc.TopologicalSortedObjects) == len(doc.Objects), "no dependency cycles")
+    expect(near(base.Shape.BoundBox.XLength, 64), "base is outline plus walls")
+    expect(near(base.Shape.BoundBox.ZMin, -1.2) and near(base.Shape.BoundBox.ZMax, 15), "base heights")
+    expect(all(b.TypeId == "PartDesign::Body" and b in asm.Group for b in (base, lid, gasket, clip)), "bodies in assembly")
+
+    sk.setDatum("Length", App.Units.Quantity("90 mm"))
+    doc.recompute()
+    expect(near(base.Shape.BoundBox.XLength, 94), "editing the sketch updates the base")
+    expect(near(lid.Shape.BoundBox.XLength, 90 + 2 * (2 + 0.15 + 1.2)), "and the lid")
+
+    case.setExpression("TotalHeight", "Outline.Constraints.Width / 2 + 15 mm")
+    case.setExpression("SplitHeight", "TotalHeight * 0.5")
+    doc.recompute()
+    expect(near(case.TotalHeight.Value, 35) and near(base.Shape.BoundBox.ZMax, 17.5), "formulas drive heights")
+    sk.setDatum("Width", App.Units.Quantity("50 mm"))
+    doc.recompute()
+    expect(near(base.Shape.BoundBox.ZMax, 20), "formulas follow the sketch")
+    case.NozzleDiameter = 0.6
+    case.LayerHeight = 0.3
+    expect(doc.recompute() and near(case.SnapEngagement.Value, 0.6), "default formula: engagement follows nozzle")
+    case.NozzleDiameter = 0.4
+    case.LayerHeight = 0.2
+
+
+
+def closures():
+    doc = App.newDocument("CaseTest")
+    sk = rectangle(doc, 60, 50)
+    case = model.create(doc, sk)
+    asm = doc.SnapFitAssembly
+    base, lid, gasket, clip = (doc.getObject(n) for n in ("Base", "Lid", "Gasket", "Clip"))
+    case.GasketThickness = 1.6
+    case.Closure = "Separate clips"
+    doc.recompute()
+    expect(gasket.Tip.InUse and clip.Tip.InUse, "gasket and clips become active")
+    expect(case.TabCount == 1 + len(doc.OtherClips.Shape.Solids), "one clip per position")
+    shapes = [clip.Shape] + doc.OtherClips.Shape.Solids
+    expect(all(s.common(base.Shape).Volume < 0.02 for s in shapes), "clips sit in place in the assembly")
+
+    # Extra features on a generated body survive a change.
+    s2 = base.newObject("Sketcher::SketchObject", "Port")
+    s2.addGeometry(Part.Circle(V(45, 25, 0), V(0, 0, 1), 4))
+    pocket = base.newObject("PartDesign::Pocket", "PortHole")
+    pocket.Profile, pocket.Type, pocket.Midplane = s2, 1, True
+    doc.recompute()
+    hole = base.Shape.isInside(V(45, 25, -0.6), 1e-3, False)
+    case.BottomThickness = 2
+    doc.recompute()
+    expect(pocket.isValid() and not hole and not base.Shape.isInside(V(45, 25, -1), 1e-3, False), "added pocket survives")
+
+    # Placement: tilt the sketch.
+    sk.Placement = App.Placement(V(5, 6, 7), App.Rotation(V(1, 0, 0), 90))
+    doc.recompute()
+    c = lid.getGlobalPlacement().multVec(V(0, 0, 1)) - lid.getGlobalPlacement().Base
+    expect((c - V(0, -1, 0)).Length < 1e-6, "case follows a moved, tilted sketch")
+
+    # The solver must put a displaced lid back.
+    lid.Placement = App.Placement(V(3, 4, 5), App.Rotation(10, 20, 30))
+    code = asm.solve()
+    expect(code == 0 and lid.Placement.isIdentity(1e-5), f"joints hold the lid (solver {code}, {lid.Placement})")
+
+
+
+def recovery():
+    doc = App.newDocument("CaseTest")
+    case = model.create(doc, rectangle(doc, 60, 40))
+    case.setExpression("SplitHeight", "TotalHeight * 0.5")
+    doc.recompute()
+    # Bad values are reported and recoverable.
+    good = case.SplitHeight.Value
+    case.setExpression("SplitHeight", None)
+    case.SplitHeight = 1
+    doc.recompute()
+    expect(not case.isValid() and "Split height" in case.getStatusString(), "impossible value: " + case.getStatusString())
+    case.SplitHeight = good
+    doc.recompute()
+    expect(all(o.isValid() for o in doc.Objects), "recovers after the value is fixed")
+
+    path = os.path.join(tempfile.mkdtemp(), "case.FCStd")
+    doc.saveAs(path)
+    App.closeDocument(doc.Name)
+    doc = App.openDocument(path)
+    case = doc.SnapFitCase
+    case.FitClearance = 0.2
+    doc.recompute()
+    expect(all(o.isValid() for o in doc.Objects) and near(doc.Lid.Shape.BoundBox.XLength, 60 + 2 * (2 + 0.2 + 1.2)), "reopens and recomputes")
+
+
+
+def sources():
+    d2 = App.newDocument("Sources")
+    box = d2.addObject("Part::Box", "Box")
+    box.Length, box.Width, box.Height = 60, 40, 10
+    box.Placement = App.Placement(V(10, 0, 0), App.Rotation(V(0, 0, 1), 30))
+    d2.recompute()
+    c2 = model.create(d2, box, ["Face6"])
+    d2.recompute()
+    expect(c2.isValid() and near(d2.Base.getGlobalPlacement().Base.z, 10), "face of a solid")
+    plate = d2.addObject("Part::Feature", "Plate")
+    plate.Shape = Part.Face([Part.Wire(Part.makeCircle(30)), Part.Wire(Part.makeCircle(5))])
+    c3 = model.create(d2, plate)
+    d2.recompute()
+    expect(c3.isValid() and "Holes" in c3.Notes, "holes ignored with a note")
+    solid = model.create(d2, box)
+    d2.recompute()
+    expect(not solid.isValid() and "single flat face" in solid.getStatusString(), "whole solid refused")
+
+
+try:
+    for name in os.environ.get("PART", "basics,closures,recovery,sources").split(","):
+        {"basics": basics, "closures": closures, "recovery": recovery, "sources": sources}[name]()
+except Exception:
+    failures += 1
+    traceback.print_exc()
+print("ALL OK" if not failures else f"{failures} FAILED")
+sys.stdout.flush()

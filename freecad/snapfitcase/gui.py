@@ -1,0 +1,206 @@
+# SPDX-License-Identifier: MIT
+"""Command, parameter panel and view providers."""
+
+import os
+
+import FreeCAD as App
+import FreeCADGui as Gui
+from PySide import QtCore, QtWidgets
+
+from . import case as model
+
+ICON = os.path.join(model.ICONS, "SnapFitCase.svg")
+
+LABELS = {
+    "TotalHeight": "Total height",
+    "SplitHeight": "Split height",
+    "SideWallThickness": "Side wall thickness",
+    "BottomThickness": "Bottom thickness",
+    "TopThickness": "Top thickness",
+    "GasketThickness": "Gasket thickness",
+    "NozzleDiameter": "Nozzle diameter",
+    "LayerHeight": "Layer height",
+    "FitClearance": "Fit clearance",
+    "Closure": "Type",
+    "TabWidth": "Tab or clip width",
+    "TabSpacing": "Approximate spacing",
+    "SnapEngagement": "Snap engagement",
+}
+
+
+class CasePanel:
+    """Edits a case live.  OK keeps the changes, Cancel undoes all of them."""
+
+    def __init__(self, case):
+        self.case = case
+        self.doc = case.Document
+        self.inputs = {}
+        self.form = QtWidgets.QWidget()
+        self.form.setWindowTitle("Snap-fit case")
+        layout = QtWidgets.QVBoxLayout(self.form)
+        self.message = QtWidgets.QLabel()
+        self.message.setWordWrap(True)
+        layout.addWidget(self.message)
+        loader = Gui.UiLoader()
+        groups = {}
+        for name, kind, group, _default, tip in model.PARAMETERS:
+            if group not in groups:
+                box = QtWidgets.QGroupBox(group)
+                groups[group] = QtWidgets.QFormLayout(box)
+                layout.addWidget(box)
+            if kind == "App::PropertyEnumeration":
+                widget = QtWidgets.QComboBox()
+                widget.addItems(model.CLOSURES)
+                widget.setCurrentText(getattr(case, name))
+                widget.currentTextChanged.connect(lambda text, n=name: self.set(n, text))
+            else:
+                widget = loader.createWidget("Gui::QuantitySpinBox")
+                widget.setProperty("unit", "mm")
+                widget.setProperty("minimum", 0.0)
+                widget.setProperty("singleStep", 1.0 if _default >= 5 else 0.1)
+                widget.setProperty("value", getattr(case, name))
+                binding = Gui.ExpressionBinding(widget)
+                binding.bind(case, name)
+                binding.setAutoApply(True)
+                widget.valueChanged.connect(lambda _v, n=name: self.changed(n))
+            widget.setToolTip(tip)
+            widget.setObjectName(name)
+            self.inputs[name] = widget
+            groups[group].addRow(LABELS[name], widget)
+        self.reverse = QtWidgets.QCheckBox("Build on the other side of the plane")
+        self.reverse.setChecked(case.Reversed)
+        self.reverse.toggled.connect(lambda on: self.set("Reversed", on))
+        groups["Case"].addRow(self.reverse)
+        layout.addStretch()
+        self.timer = QtCore.QTimer(self.form)
+        self.timer.setSingleShot(True)
+        self.timer.setInterval(400)
+        self.timer.timeout.connect(self.recompute)
+        self.enable()
+        self.report()
+
+    def has_formula(self, name):
+        return any(path.lstrip(".") == name for path, _ in self.case.ExpressionEngine)
+
+    def set(self, name, value):
+        setattr(self.case, name, value)
+        self.enable()
+        self.timer.start()
+
+    def changed(self, name):
+        if not self.has_formula(name):
+            value = self.inputs[name].property("value")
+            if abs(value.Value - getattr(self.case, name).Value) > 1e-9:
+                setattr(self.case, name, value)
+        self.timer.start()
+
+    def enable(self):
+        self.inputs["SnapEngagement"].setEnabled(self.case.Closure == model.CLOSURES[0])
+
+    def recompute(self):
+        self.doc.recompute()
+        self.show_formula_results()
+        self.report()
+
+    def show_formula_results(self):
+        """A formula's value can change because of an edit somewhere else."""
+        for name, widget in self.inputs.items():
+            if self.has_formula(name):
+                widget.blockSignals(True)
+                widget.setProperty("value", getattr(self.case, name))
+                widget.blockSignals(False)
+
+    def report(self):
+        if not self.case.isValid():
+            self.message.setText(f"<b>Cannot build:</b> {self.case.getStatusString()}")
+            return False
+        kind = "clips" if self.case.Closure == model.CLOSURES[1] else "tabs"
+        self.message.setText(f"{self.case.TabCount} {kind}. {self.case.Notes}")
+        return True
+
+    def accept(self):
+        self.timer.stop()
+        for widget in self.inputs.values():
+            widget.clearFocus()  # commits a half-typed value
+        self.timer.stop()
+        self.recompute()
+        if not self.case.isValid():
+            return False
+        self.doc.commitTransaction()
+        Gui.Control.closeDialog()
+        return True
+
+    def reject(self):
+        self.timer.stop()
+        self.doc.abortTransaction()
+        Gui.Control.closeDialog()
+        self.doc.recompute()
+        return True
+
+
+def edit(case):
+    if Gui.Control.activeDialog():
+        return False
+    case.Document.openTransaction("Edit snap-fit case")
+    Gui.Control.showDialog(CasePanel(case))
+    return True
+
+
+class ViewProviderCase:
+    def __init__(self, vobj):
+        vobj.Proxy = self
+
+    def getIcon(self):
+        return ICON
+
+    def doubleClicked(self, vobj):
+        return edit(vobj.Object)
+
+    def setupContextMenu(self, vobj, menu):
+        menu.addAction("Edit case parameters").triggered.connect(lambda: edit(vobj.Object))
+
+    def dumps(self):
+        return None
+
+    def loads(self, state):
+        return None
+
+
+class ViewProviderPart(ViewProviderCase):
+    def doubleClicked(self, vobj):
+        return edit(vobj.Object.Case)
+
+    def setupContextMenu(self, vobj, menu):
+        menu.addAction("Edit case parameters").triggered.connect(lambda: edit(vobj.Object.Case))
+
+
+class CreateCase:
+    def GetResources(self):
+        return {
+            "Pixmap": ICON,
+            "MenuText": "Snap-fit case",
+            "ToolTip": "Create a two-part case around the selected closed outline "
+            "(a sketch, a flat face, or closed edges)",
+        }
+
+    def IsActive(self):
+        return (
+            App.ActiveDocument is not None
+            and not Gui.Control.activeDialog()
+            and len(Gui.Selection.getSelectionEx()) == 1
+        )
+
+    def Activated(self):
+        picked = Gui.Selection.getSelectionEx()[0]
+        doc = picked.Document
+        doc.openTransaction("Create snap-fit case")
+        try:
+            case = model.create(doc, picked.Object, picked.SubElementNames)
+        except Exception as exc:
+            doc.abortTransaction()
+            App.Console.PrintError(f"Could not create the case: {exc}\n")
+            return
+        doc.recompute()
+        Gui.Selection.clearSelection()
+        Gui.Control.showDialog(CasePanel(case))
+        Gui.SendMsgToActiveView("ViewFit")
