@@ -120,7 +120,7 @@ def recovery():
     # Bad values are reported and recoverable.
     good = case.SplitHeight.Value
     case.setExpression("SplitHeight", None)
-    case.SplitHeight = 1
+    case.SplitHeight = 0.2
     doc.recompute()
     expect(not case.isValid() and "Split height" in case.getStatusString(), "impossible value: " + case.getStatusString())
     case.SplitHeight = good

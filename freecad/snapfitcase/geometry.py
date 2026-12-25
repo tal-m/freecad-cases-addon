@@ -341,7 +341,7 @@ def _finish(shape, name):
 # --------------------------------------------------------------------------
 
 
-def _check(p):
+def _check(p, res):
     for name, value in (
         ("Total height", p.total_height),
         ("Split height", p.split_height),
@@ -362,9 +362,22 @@ def _check(p):
             raise CaseError(f"{name} thickness must be at least two layers.")
     if p.split_height + p.gasket >= p.total_height:
         raise CaseError("Split height plus gasket thickness must be below the total height.")
-    need = 2 * p.nozzle + (0 if p.clips else p.engagement + p.clearance)
-    if p.side < need - 1e-6:
-        raise CaseError(f"Side wall thickness must be at least {need:.2f} mm.")
+    # Only refuse what cannot exist; a merely weak wall gets a warning.
+    groove = 0 if p.clips else p.engagement + p.clearance
+    if p.side < groove + 0.05 - 1e-6:
+        raise CaseError(
+            f"Side wall thickness must be at least {groove + 0.05:.2f} mm, or the snap groove cuts "
+            "right through it. A smaller snap engagement needs less."
+        )
+    left = p.side - groove
+    if left < 2 * p.nozzle - 1e-6:
+        where = "The side wall is" if p.clips else "Behind the snap groove the side wall is only"
+        risk = (
+            "less than one nozzle width, so it may print with gaps"
+            if left < p.nozzle - 1e-6
+            else "less than two nozzle widths, so it may be weak or leak"
+        )
+        res.warnings.append(f"{where} {left:.2f} mm: {risk}.")
 
 
 def _gasket(outline, p, res, thickness):
@@ -402,23 +415,32 @@ def _snap(outline, p, res, base_outer, base_inner, lid_outer, lid_inner):
     skirt = 3 * n
     depth = e + c
     tail = max(2 * p.layer, n)  # skirt below the ridge
-    floor = -p.bottom + 2.0  # leaves an edge to push up on
 
     length = math.sqrt(1.5 * skirt * e / TARGET_STRAIN)
     length = max(length, p.gasket + depth + 2 * n)
     length = math.ceil(length / p.layer - 1e-6) * p.layer
-    length = min(length, parting - depth - tail - floor)
-    shortest = max(math.sqrt(1.5 * skirt * e / MAX_STRAIN), p.gasket + depth + n)
+    room = parting + p.bottom - depth - tail  # tab length if the skirt reached the bed
+    safe = max(math.sqrt(1.5 * skirt * e / MAX_STRAIN), p.gasket + depth + n)
+    # Leave 2 mm of base below the skirt to push against, but give that up before tab length.
+    length = min(length, max(room - 2.0, min(safe, room - 0.5)))
+    shortest = p.gasket + depth + p.layer  # or the groove would break through the rim
     if length < shortest - 1e-6:
         raise CaseError(
-            f"Split height must be at least {p.split_height + shortest - length:.1f} mm for tabs "
-            "that flex safely."
+            f"Split height must be at least {p.split_height + shortest - length:.1f} mm to fit the "
+            "snap groove below the rim."
         )
     res.strain = 1.5 * skirt * e / length**2
     if res.strain > 1.25 * TARGET_STRAIN:
+        risk = (
+            "are likely to break"
+            if res.strain > 2 * MAX_STRAIN
+            else "may wear or crack with frequent opening"
+            if res.strain > MAX_STRAIN + 1e-9
+            else "are stiffer than ideal"
+        )
         res.warnings.append(
-            f"The low split height makes the tabs short and stiff ({100 * res.strain:.1f}% strain); "
-            "raise it if the case will be opened often."
+            f"The tabs are only {length:.1f} mm long and {risk} ({100 * res.strain:.1f}% strain). "
+            "Raise the split height or reduce the snap engagement."
         )
     flare_top = parting + skirt + c + skirt
     if flare_top > p.total_height + p.top + 1e-6:
@@ -548,7 +570,7 @@ def _clips(outline, p, res, base_outer=None, base_inner=None, lid_outer=None, li
                 "this split height."
             )
     reach = sizes["out"] + c + sizes["spine"] + 1
-    max_sag = min(0.5 * w, 1.0)
+    max_sag = 1.0  # the lugs are trimmed to the inside of the wall, however thin
     tabs, balanced = ([], False)
     if required:
         tabs, balanced = place_tabs(
@@ -607,9 +629,9 @@ def _clips(outline, p, res, base_outer=None, base_inner=None, lid_outer=None, li
 
 def build(wire, p):
     """Build all parts for a closed planar wire lying in the local XY plane."""
-    _check(p)
-    outline = Outline(wire)
     res = Result()
+    _check(p, res)
+    outline = Outline(wire)
     w = p.side
     parting = p.split_height + p.gasket
     shells = (

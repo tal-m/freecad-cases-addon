@@ -62,7 +62,13 @@ class CasePanel:
                 binding = Gui.ExpressionBinding(widget)
                 binding.bind(case, name)
                 binding.setAutoApply(True)
-                widget.valueChanged.connect(lambda _v, n=name: self.changed(n))
+                # Connected by name on purpose.  PySide can mistake this field for a deleted one
+                # from an earlier panel, and then widget.valueChanged belongs to the dead one.
+                QtCore.QObject.connect(
+                    widget,
+                    QtCore.SIGNAL("valueChanged(double)"),
+                    lambda _v, n=name: self.changed(n),
+                )
             widget.setToolTip(tip)
             widget.setObjectName(name)
             self.inputs[name] = widget

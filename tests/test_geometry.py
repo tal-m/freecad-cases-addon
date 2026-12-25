@@ -63,6 +63,12 @@ VARIANTS = {
     "snap_nogasket": dict(gasket=0),
     "snap_n06": dict(nozzle=0.6, layer=0.3, engagement=0.6, side=2.4, clearance=0.2),
     "snap_thin_g3": dict(side=1.4, gasket=3),
+    # Allowed with a warning
+    "thin_wall": dict(side=1.0),
+    "thin_n06": dict(side=1.2, nozzle=0.6, layer=0.3, engagement=0.6, gasket=0),
+    "short_tabs": dict(split_height=3),
+    "short_nogasket": dict(split_height=4, gasket=0),
+    "thin_clips": dict(clips=True, side=0.6),
     "clips": dict(clips=True),
     "clips_nogasket": dict(clips=True, gasket=0),
 }
@@ -123,6 +129,8 @@ def check(name, wire, variant):
     expect(v < 0.02, f"base/gasket collide {v:.3f}")
     # Lifting the lid must meet resistance.
     lifted = moved(r.lid, up * (0.5 if not p.clips else 0.3))
+    if p.side < 1.3 or p.split_height < 10:
+        expect(any("side wall" in w or "tabs are only" in w for w in r.warnings), "no warning given")
     if not p.clips:
         v = common(r.base, lifted)
         expect(v > 0.02 * len(r.tabs), f"snap does not engage {v:.3f}")

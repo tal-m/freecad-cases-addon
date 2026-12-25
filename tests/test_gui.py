@@ -43,6 +43,8 @@ def settle():
 
 
 def field(name):
+    """Look a field up afresh each time. Keeping a reference after its panel closes can make
+    PySide mistake a new field at the same address for the dead one."""
     return Gui.getMainWindow().findChild(QtWidgets.QWidget, name)
 
 
@@ -90,8 +92,7 @@ def run():
 
     select_and_run(sk)
     case = doc.SnapFitCase
-    box = field("TotalHeight")
-    box.setProperty("value", App.Units.Quantity("40 mm"))
+    field("TotalHeight").setProperty("value", App.Units.Quantity("40 mm"))
     settle()
     expect(abs(doc.Lid.Shape.BoundBox.ZMax - 41.2) < 1e-4, "typing a value updates the model live")
     case.setExpression("SplitHeight", "TotalHeight / 2")
@@ -99,17 +100,17 @@ def run():
     settle()
     expect(abs(case.SplitHeight.Value - 20) < 1e-6, "formula evaluates")
     expect(abs(field("SplitHeight").property("value").Value - 20) < 1e-6, "panel shows the formula's value")
-    box.setProperty("value", App.Units.Quantity("36 mm"))
+    field("TotalHeight").setProperty("value", App.Units.Quantity("36 mm"))
     settle()
     expect(abs(case.SplitHeight.Value - 18) < 1e-6 and len(case.ExpressionEngine) == 2, "formula survives other edits")
     expect(abs(field("SplitHeight").property("value").Value - 18) < 1e-6, "panel refreshes formula results")
     expect(doc.Gasket.ViewObject.Visibility and not doc.Clip.ViewObject.Visibility, "gasket shown, clip hidden")
     shot("panel", "viewIsometric")
-    box.setProperty("value", App.Units.Quantity("5 mm"))
+    field("TotalHeight").setProperty("value", App.Units.Quantity("5 mm"))
     settle()
     shot("error")
     expect(not case.isValid(), "bad value reported in the panel")
-    box.setProperty("value", App.Units.Quantity("36 mm"))
+    field("TotalHeight").setProperty("value", App.Units.Quantity("36 mm"))
     settle()
     button(QtWidgets.QDialogButtonBox.Ok)
     expect(not Gui.Control.activeDialog() and case.isValid(), "OK closes the panel")
@@ -127,7 +128,7 @@ def run():
 
 
 def main():
-    faulthandler.dump_traceback_later(30, file=log)
+    faulthandler.dump_traceback_later(50, file=log)
     try:
         run()
     except Exception:
