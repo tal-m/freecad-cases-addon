@@ -9,6 +9,7 @@ import traceback
 import FreeCAD as App
 import Part
 import Sketcher
+from freecad.snapfitcase import battery, battery_case
 from freecad.snapfitcase import case as model
 
 V = App.Vector
@@ -237,9 +238,104 @@ def sources():
     expect(not solid.isValid() and "single flat face" in solid.getStatusString(), "whole solid refused")
 
 
+def batteries():
+    doc = App.newDocument("BatteryTest")
+    case = battery_case.create(doc)
+    model.update(doc)
+    asm = doc.BatteryAssembly
+    expect(all(o.isValid() for o in doc.Objects), "everything recomputes cleanly")
+    expect(len(doc.TopologicalSortedObjects) == len(doc.Objects), "no dependency cycles")
+    bodies = [doc.getObject(n) for n in ("Base", "Lid", "Gasket", "Clip")]
+    expect(all(q.TypeId == "PartDesign::Body" and q in asm.Group for q in bodies), "bodies in assembly")
+    expect(case.BatteryType == "AA" and "1 double contact" in case.Contacts, f"starts with two AA: {case.Contacts}")
+    expect(near(case.BatterySpacing.Value, 15.8) and near(case.DoubleContactWidth.Value, 27.3), "spacing formulas")
+
+    case.ContactWidth = 10
+    case.BatteryType = "18650"
+    doc.recompute()
+    usual = battery.contact_defaults(18.6)
+    expect(near(case.BatteryLength.Value, 65.5) and near(case.ContactWidth.Value, usual["width"]), "a new type fills in its sizes")
+    expect(near(case.BatterySpacing.Value, 19.9) and near(case.DividerHeight.Value, 6.51), "formulas follow the type")
+    case.ContactWidth = 13
+    case.BatteryLength = 69
+    long = doc.Base.Shape.BoundBox.XLength
+    doc.recompute()
+    expect(near(doc.Base.Shape.BoundBox.XLength, long + 3.5), "sizes can be overridden")
+    expect(near(case.DoubleContactWidth.Value, 32.9), "double contact follows the single one")
+    case.BatteryType = "Custom"
+    expect(near(case.BatteryLength.Value, 69) and near(case.ContactWidth.Value, 13), "Custom keeps the sizes")
+    case.ScrewDiameter = 2
+    expect(near(case.InsertHole.Value, 3.2) and near(case.InsertLength.Value, 4), "screw size fills in the insert")
+    case.setExpression("BatteryLength", "60 mm + BatteryCount * 1 mm")
+    case.BatteryType = "AAA"
+    doc.recompute()
+    expect(near(case.BatteryLength.Value, 62), "a formula is not overwritten by the type")
+    case.setExpression("BatteryLength", None)
+    case.BatteryType = "AA"
+    case.BatteryType = "AAA"
+    doc.recompute()
+    expect(near(case.BatteryLength.Value, 44.5), "the type applies again once the formula is gone")
+
+    kinds = {battery.HINGE_LATCH: "Revolute", battery.HINGE_SCREW: "Revolute", battery.HINGE_IN: "Revolute",
+             battery.HINGE_OUT: "Revolute"}
+    for closure in battery.CLOSURES:
+        case.Closure = closure
+        model.update(doc)
+        found = model._structure(case)
+        joint = found[4]["Lid", 0]
+        expect(all(o.isValid() for o in doc.Objects) and joint.JointType == kinds.get(closure, "Slider"), f"{closure}: {joint.Label}")
+        expect(doc.Clip.Tip.InUse == (closure == battery.HINGE_LATCH), "latch only where needed")
+        expect(asm.solve() == 0 and doc.Lid.Placement.isIdentity(1e-6), "joints agree with the closed lid")
+    case.Closure = battery.HINGE_LATCH
+    case.BatteryType = "D"
+    case.LatchCount = 2
+    case.LatchScrewLength = 12
+    model.update(doc)
+    expect(len(copies(doc)) == 1 and copies(doc)[0].Label == "Latch 2", "second latch added")
+    case.Frame = App.Placement(V(10, 20, 30), App.Rotation(V(0, 0, 1), 90))
+    model.update(doc)
+    moved = [doc.Base, doc.Lid, doc.Batteries]
+    expect(all(q.getGlobalPlacement().Base.isEqual(V(10, 20, 30), 1e-6) for q in moved), "the case can be placed")
+    expect(sum(s.common(doc.Lid.Shape.copy()).Volume + s.common(doc.Base.Shape.copy()).Volume for s in clip_shapes(doc)) < 0.05, "latches sit in place")
+
+    case.BatteryCount = 9
+    doc.recompute()
+    expect(not case.isValid() and "1 to 6" in case.getStatusString(), "refuses nine batteries")
+    case.BatteryCount = 3
+    model.update(doc)
+    expect(case.isValid(), "and recovers")
+
+    # Undo brings back every size
+    doc.UndoMode = 1
+    case.ContactWidth = 25
+    doc.recompute()
+    doc.openTransaction("type")
+    case.BatteryType = "AA"
+    doc.commitTransaction()
+    doc.recompute()
+    doc.undo()
+    doc.recompute()
+    expect(case.BatteryType == "D" and near(case.ContactWidth.Value, 25), "undo restores the previous sizes")
+    doc.redo()
+    doc.recompute()
+    expect(case.BatteryType == "AA" and near(case.ContactWidth.Value, 11.5), "redo applies them again")
+
+    case.ContactWidth = 12.5
+    model.update(doc)
+    path = os.path.join(tempfile.mkdtemp(), "battery.FCStd")
+    doc.saveAs(path)
+    App.closeDocument(doc.Name)
+    doc = App.openDocument(path)
+    case = doc.BatteryCase
+    expect(near(case.ContactWidth.Value, 12.5) and case.BatteryType == "AA", "own sizes survive saving")
+    case.BatteryCount = 1
+    model.update(doc)
+    expect(all(o.isValid() for o in doc.Objects) and "double" not in case.Contacts, "reopens and recomputes")
+
+
 try:
-    for name in os.environ.get("PART", "basics,closures,latches,recovery,sources").split(","):
-        {"basics": basics, "closures": closures, "latches": latches, "recovery": recovery, "sources": sources}[name]()
+    for name in os.environ.get("PART", "basics,closures,latches,recovery,sources,batteries").split(","):
+        {"basics": basics, "closures": closures, "latches": latches, "recovery": recovery, "sources": sources, "batteries": batteries}[name]()
 except Exception:
     failures += 1
     traceback.print_exc()

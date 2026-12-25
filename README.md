@@ -2,8 +2,14 @@
 
 A FreeCAD addon for making 3d-printable snap-fit enclosures
 
-Turns a closed flat outline into a two-part, 3D-printable case. The outline is the *inside*
-of the case. Everything updates when the outline or a parameter changes.
+The **Case Workbench** has two buttons:
+
+- **Case from outline** turns a closed flat outline into a two-part case. The outline is the
+  *inside* of the case.
+- **Battery case** makes a box for 1 to 6 batteries, with slots for their contacts. See
+  [Battery cases](#battery-cases).
+
+Everything updates when the outline or a parameter changes, and nothing needs supports.
 
 Developed and tested with FreeCAD 26.3.
 
@@ -20,10 +26,10 @@ Clone this repository, then copy or link it into FreeCAD's `Mod` folder and rest
     mkdir -p ~/.local/share/FreeCAD/v26-3/Mod
     ln -s "$PWD" ~/.local/share/FreeCAD/v26-3/Mod/SnapFitCase
 
-## Use
+## Use: case from outline
 
 1. Select a sketch, a flat face, or closed edges.
-2. In the **Snap-fit Case** workbench, click **Snap-fit case**.
+2. In the **Case Workbench**, click **Case from outline**.
 3. Set the parameters. The model updates as you type.
 
 To edit later, double-click **Case parameters** in the tree, or use its Data tab.
@@ -34,7 +40,7 @@ Base, Lid, Gasket and Clip are ordinary PartDesign bodies, so you can add holes,
 after the generated feature. Attach those sketches to the body's origin planes, not to
 generated faces, so they stay put when the case changes.
 
-## Parameters
+## Parameters of a case from an outline
 
 | Parameter | Meaning |
 |---|---|
@@ -64,13 +70,67 @@ under the one in the base. The *Hardware* property lists what to buy. Plain nuts
 their pockets when the screw length is as entered. Tighten the screws only until snug; the latch
 must turn freely. A drop of thread locker keeps the nuts in place.
 
+## Battery cases
+
+![Closures](docs/battery-closures.png)
+
+Click **Battery case**; nothing needs to be selected. Choosing a battery type fills in the usual
+sizes of the battery and its contacts. You can change all of them, or choose *Custom*. Choosing
+another type fills them in again, except where you entered a formula.
+
+**Contact sizes vary a lot between makers. The defaults are only typical values, so measure your
+contacts before printing.**
+
+![Series connection, without and with batteries](docs/battery-inside.png)
+
+- **Series:** the batteries alternate direction, joined by double contacts (one spring, one
+  dimple). The two ends use single contacts.
+- **Parallel:** all batteries point the same way, with single contacts. Join them with a wire in
+  the channel behind the contacts. Use batteries of the same type and charge only.
+
+| Parameter | Meaning |
+|---|---|
+| Battery diameter, length | The largest your batteries can be. Protected lithium batteries are longer |
+| Divider height | Of the thin walls between the batteries; 35% of the diameter by default |
+| Contact width, height, thickness | Of the plate that slides into the slot |
+| Dimple height, spring lengths | Measured from the plate; the spring length with a battery is about half the free length |
+| Spring to dimple distance | On a double contact. It also sets the distance between the batteries |
+| Wire diameter, wire hole | For the channels, and the hole in the end wall. 0 for none |
+| Top thickness | The lid gets thicker where a screw head needs it |
+| Screw length | Without the head for a socket cap, with it for a countersunk screw |
+| Insert hole, length | Follow the screw diameter; check your inserts' data sheet |
+
+The rest is as for a case from an outline.
+
+| Closure | Notes |
+|---|---|
+| Screws | Four, into heat-set inserts or nuts |
+| Sliding lid, snap or screw | Slides off at the end without wires. No gasket |
+| Hinged lid, screws | Hooks along the back, two screws at the front |
+| Hinged lid, inside or outside snap | Hooks along the back, snap tabs at the front |
+| Hinged lid, latch | Hooks along the back, latches on screws at the front |
+| Cover over the box | Goes over the whole box and snaps in near the bottom |
+
+The hooks let go when the lid is open, so a hinged lid comes off completely.
+
+**Assembly:** pass the wires through the hole, solder them to the *back* of the contacts, then
+push each contact down its slot until it clicks under the small bump. The wire goes down the
+groove behind it. With an odd number of batteries, or in parallel, one wire runs along the
+corner of the floor from the far end. With a gasket, seal the wire hole with glue or silicone.
+
+If nuts or socket caps are used, a one-layer skin closes part of each screw hole so that it
+prints without support. Push the screw or a drill through it.
+
+*Batteries and contacts* in the tree only shows how they fit; don't print it.
+
 ## Open and close it in FreeCAD
 
-Double-click *Snap-fit case* in the tree, then drag the parts with the mouse:
+Double-click *Snap-fit case* or *Battery case* (the assembly) in the tree, then drag the parts with the mouse:
 
 - **Snap tabs:** the lid slides up, and stops when closed.
 - **Separate clips:** each clip slides off along the wall, and stops when seated. The lid slides up.
 - **Hooks and latches:** each latch turns on its screw, and the lid turns open on the hooks.
+- **Battery cases:** the lid lifts, slides or turns open, depending on the closure.
 
 Joints do not know about collisions, so FreeCAD lets you open the lid with the clips or latches
 still closed. Changing the case closes it again.
@@ -81,7 +141,8 @@ Scripts that create or change a case should call `freecad.snapfitcase.case.updat
 ## Print
 
 No supports are needed: overhangs are at most 45 degrees, apart from the short roofs of
-the latch nut pockets, and short bridges over the screw holes if *Teardrop holes* is off.
+the latch nut pockets, short bridges over the screw holes if *Teardrop holes* is off, and the
+roofs of nut pockets and sunk socket caps in battery cases.
 
 | Part | Material | Orientation |
 |---|---|---|
@@ -114,8 +175,9 @@ the lip at the bottom outward; for flat ones, put a fingertip behind the lower e
 
     freecadcmd tests/test_geometry.py    # CASES=rect,ell VARIANTS=snap,clips to limit
     freecadcmd tests/test_document.py    # PART=basics to limit
-    freecad tests/test_gui.py            # drives the real panel, then exits
-    freecad tests/test_drag.py           # drags parts with the mouse; WHICH=snap, clips or latch
+    freecadcmd tests/test_battery.py     # CLOSURE=0,1 VARIANTS=aa1,c6 to limit
+    freecad tests/test_gui.py            # drives the real panel, then exits; PART=batteries or closures
+    freecad tests/test_drag.py           # drags parts; WHICH=snap, clips, latch, slide or hinge
 
 ## License
 

@@ -139,6 +139,19 @@ def read_source(source, reverse):
 
 
 class Case:
+    """A case around an outline.  BatteryCase shares everything but the parameters."""
+
+    PARAMETERS = PARAMETERS
+
+    @staticmethod
+    def extra_part(obj):
+        """What the Clip body holds: "Clip", "Latch", or None if it is not used."""
+        return EXTRA_PART.get(obj.Closure)
+
+    @staticmethod
+    def hinged(obj):
+        return obj.Closure == LATCHES
+
     def __init__(self, obj):
         obj.Proxy = self
         self._add_properties(obj)
@@ -152,7 +165,7 @@ class Case:
             obj.addProperty(kind, name, group, text, mode)
             return True
 
-        read_only, hidden = 1, 4
+        read_only = 1
         add("App::PropertyLinkSubGlobal", "Source", "Case",
             "Sketch, face or closed edges giving the inner outline")
         add("App::PropertyBool", "Reversed", "Case", "Build on the other side of the source plane")
@@ -162,6 +175,11 @@ class Case:
                 if name == "NutClearance":
                     obj.setExpression(name, "FitClearance")
         add("App::PropertyInteger", "TabCount", "Result", "Number of tabs, clips or latches", read_only)
+        self._add_results(add)
+
+    @staticmethod
+    def _add_results(add):
+        read_only, hidden = 1, 4
         add("App::PropertyString", "Hardware", "Result", "Screws and nuts to buy", read_only)
         add("App::PropertyFloat", "TabStrainPercent", "Result",
             "Estimated peak strain in a tab when it snaps", read_only)
@@ -211,6 +229,11 @@ class Case:
             ),
         )
         obj.Frame = frame
+        obj.TabCount = len(result.tabs)
+        self._store(obj, result, warnings)
+
+    @staticmethod
+    def _store(obj, result, warnings):
         obj.BaseShape = result.base
         obj.LidShape = result.lid
         obj.GasketShape = result.gasket
@@ -220,11 +243,9 @@ class Case:
         obj.LidMotion = result.lid_motion
         obj.LidAngle = result.lid_angle
         obj.ClipMotion = result.clip_motion
-        obj.TabCount = len(result.tabs)
         obj.Hardware = result.hardware
         obj.TabStrainPercent = round(100 * result.strain, 2)
-        warnings += result.warnings
-        notes = " ".join(warnings)
+        notes = " ".join(warnings + result.warnings)
         if notes and notes != obj.Notes:
             App.Console.PrintWarning(f"{obj.Label}: {notes}\n")
         obj.Notes = notes
@@ -240,7 +261,7 @@ def in_use(case, part):
     if part == "Gasket":
         return case.GasketThickness.Value > 0
     if part == "Clip":
-        return case.Closure in EXTRA_PART
+        return case.Proxy.extra_part(case) is not None
     return True
 
 
@@ -250,7 +271,7 @@ def _follow_use(obj, target):
     used = in_use(obj.Case, obj.Part)
     if obj.Part == "Clip" and used and target is not None:
         # The same body holds clips or latches; keep its name right unless the user renamed it.
-        name = EXTRA_PART[obj.Case.Closure]
+        name = obj.Case.Proxy.extra_part(obj.Case)
         if target.Label in EXTRA_PART.values() and target.Label != name:
             target.Label = name
     if used != obj.InUse:
@@ -372,14 +393,14 @@ def _close(case, part):
     asm, _group, bodies, clips, joints = found
     if _has_formula(asm, "Placement"):
         return  # from before version 0.4, not arranged yet
-    latches = case.Closure == LATCHES
+    hinged, latches = case.Proxy.hinged(case), case.Proxy.extra_part(case) == "Latch"
     if part != "Clip":
         # The parts carry the sketch's placement, not the assembly: FreeCAD 26.3 cannot drag
         # parts properly in an assembly that is itself rotated.
         _put(bodies[part], "Placement", case.Frame)
         if part == "Lid" and ("Lid", 0) in joints:
-            kind = REVOLUTE if latches else SLIDER
-            angle = case.LidAngle.Value if latches else 0.0
+            kind = REVOLUTE if hinged else SLIDER
+            angle = case.LidAngle.Value if hinged else 0.0
             _set_joint(joints["Lid", 0], kind, App.Placement(), case.LidMotion, angle)
         return
     for i, placement in enumerate(case.ClipPlacements):
@@ -443,7 +464,8 @@ def arrange(case):
         changed = True
 
     used = in_use(case, "Clip")
-    name = EXTRA_PART.get(case.Closure, "Clip")
+    name = case.Proxy.extra_part(case) or "Clip"
+    latches = name == "Latch"
     count = len(case.ClipPlacements) if used else 1
     for i in sorted(set(clips) | {i for part, i in joints if part == "Clip"}):
         if i >= count:
@@ -464,7 +486,7 @@ def arrange(case):
         elif clips[i].Label in [f"{n} {i + 1}" for n in EXTRA_PART.values() if n != name]:
             clips[i].Label = f"{name} {i + 1}"
     # Clips slide on the base; latches turn on the lid and go with it.
-    carrier = bodies["Lid" if case.Closure == LATCHES else "Base"]
+    carrier = bodies["Lid" if latches else "Base"]
     for i in range(count):
         joint = joints.get(("Clip", i))
         if joint is None:
@@ -476,9 +498,9 @@ def arrange(case):
     if changed:
         for part in bodies:
             _close(case, part)
-    what = "hinge" if case.Closure == LATCHES else "slide"
     for (part, i), joint in _structure(case)[4].items():
-        label = f"{'Lid' if part == 'Lid' else name + ' ' + str(i + 1)} {what}"
+        turns = case.Proxy.hinged(case) if part == "Lid" else latches
+        label = f"{'Lid' if part == 'Lid' else name + ' ' + str(i + 1)} {'hinge' if turns else 'slide'}"
         if joint.Label != label:
             joint.Label = label
     return changed
@@ -510,17 +532,23 @@ def create(doc, obj, subs=()):
     Returns the Case.  The document still needs a recompute, or update() to also add the
     further clips or latches.
     """
-    import JointObject
-
-    asm = doc.addObject("Assembly::AssemblyObject", "SnapFitAssembly")
-    asm.Type = "Assembly"
-    asm.Label = "Snap-fit case"
-    joints = asm.newObject("Assembly::JointGroup", "Joints")
-
     case = doc.addObject("App::FeaturePython", "SnapFitCase")
     Case(case)
     case.Label = "Case parameters"
     case.Source = (obj, list(subs) or [""])
+    assemble(case, "SnapFitAssembly", "Snap-fit case")
+    return case
+
+
+def assemble(case, name, label):
+    """Put a case in a new assembly with its bodies and joints."""
+    import JointObject
+
+    doc = case.Document
+    asm = doc.addObject("Assembly::AssemblyObject", name)
+    asm.Type = "Assembly"
+    asm.Label = label
+    joints = asm.newObject("Assembly::JointGroup", "Joints")
     asm.addObject(case)
 
     bodies = {}
@@ -556,4 +584,4 @@ def create(doc, obj, subs=()):
         gasket.ViewObject.Visibility = False
     _new_joint(joints, "LidJoint", "Lid", 0, bodies["Base"], bodies["Lid"])
     _new_joint(joints, "ClipJoint", "Clip", 0, bodies["Base"], bodies["Clip"])
-    return case
+    return asm

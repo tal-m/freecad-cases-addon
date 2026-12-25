@@ -13,12 +13,14 @@ import traceback
 import FreeCAD as App
 import FreeCADGui as Gui
 import Part
+from freecad.snapfitcase import battery, battery_case
 from freecad.snapfitcase import case as model
 from PySide import QtCore, QtGui, QtWidgets
 
 V = App.Vector
 OUT = os.environ.get("SHOTS", "/tmp")
-KIND = {"snap": model.SNAP, "clips": model.CLIPS, "latch": model.LATCHES}[os.environ.get("WHICH", "latch")]
+WHICH = os.environ.get("WHICH", "latch")
+KIND = {"snap": model.SNAP, "clips": model.CLIPS, "latch": model.LATCHES}.get(WHICH)
 TILT = os.environ.get("TILT", "") == "1"
 START = time.time()
 log = open(os.path.join(OUT, "gui.log"), "w")
@@ -163,10 +165,41 @@ def run():
     Gui.ActiveDocument.resetEdit()
 
 
+def batteries():
+    """WHICH=slide or hinge: the lid of a battery case."""
+    Gui.getMainWindow().resize(1300, 900)
+    doc = App.newDocument("DragTest")
+    case = battery_case.create(doc)
+    case.Closure = battery.SLIDE_SNAP if WHICH == "slide" else battery.HINGE_OUT
+    doc.recompute()
+    wait(500)
+    view = Gui.ActiveDocument.ActiveView
+    view.setCameraOrientation((App.Rotation(V(1, 0, 0), 55) if WHICH == "slide" else App.Rotation(V(0, 0, 1), 90) * App.Rotation(V(1, 0, 0), 80)).Q)
+    Gui.SendMsgToActiveView("ViewFit")
+    wait(200)
+    view.getCameraNode().height.setValue(150)
+    wait(100)
+    Gui.ActiveDocument.setEdit(doc.BatteryAssembly.Name)
+    top, front = case.LidShape.BoundBox.ZMax, case.LidShape.BoundBox.YMin
+    if WHICH == "slide":
+        got = drag(V(0, 0, top), [V(25, 0, top), V(-20, 0, top)], lambda: doc.Lid.Placement.Base.x, "slide")
+        expect(got[0] > 20 and got[1] == 0, f"lid slides out and stops when closed: {got}")
+    else:
+        def angle():
+            turn = doc.Lid.Placement.Rotation  # opening turns about -X
+            a = math.degrees(turn.Angle)
+            return a if turn.Axis.x <= 0 else 360 - a
+
+        path = [V(0, *q) for q in ((front + 5, 25), (front + 20, 45), (20, 45), (50, -10))]
+        got = drag(V(case.LidShape.BoundBox.XMax, front + 4, top - 0.8), path, angle, "hinge")
+        expect(got == sorted(got) and got[0] > 10 and abs(got[-1] - case.LidAngle.Value) < 0.2, f"lid turns open to its stop: {got}")
+    Gui.ActiveDocument.resetEdit()
+
+
 def main():
     faulthandler.dump_traceback_later(50, file=log)
     try:
-        run()
+        run() if KIND else batteries()
     except Exception:
         say("FAIL crashed\n" + traceback.format_exc())
     faulthandler.cancel_dump_traceback_later()

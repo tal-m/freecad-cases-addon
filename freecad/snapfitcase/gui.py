@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Command, parameter panel and view providers."""
+"""Commands, parameter panel and view providers."""
 
 import os
 
@@ -7,9 +7,11 @@ import FreeCAD as App
 import FreeCADGui as Gui
 from PySide import QtCore, QtWidgets
 
+from . import battery_case
 from . import case as model
 
 ICON = os.path.join(model.ICONS, "SnapFitCase.svg")
+BATTERY_ICON = os.path.join(model.ICONS, "BatteryCase.svg")
 
 LABELS = {
     "TotalHeight": "Total height",
@@ -32,7 +34,42 @@ LABELS = {
     "ScrewLength": "Screw length",
     "NutClearance": "Nut clearance",
     "TeardropHoles": "Teardrop holes",
+    # Battery case
+    "BatteryType": "Battery type",
+    "BatteryCount": "Number of batteries",
+    "Wiring": "Wiring",
+    "BatteryDiameter": "Battery diameter",
+    "BatteryLength": "Battery length",
+    "DividerHeight": "Divider height",
+    "ContactWidth": "Contact width",
+    "ContactHeight": "Contact height",
+    "ContactThickness": "Contact thickness",
+    "DimpleHeight": "Dimple height",
+    "SpringLength": "Spring length, free",
+    "SpringFitted": "Spring length, with battery",
+    "BatterySpacing": "Spring to dimple distance",
+    "DoubleContactWidth": "Double contact width",
+    "WireDiameter": "Wire diameter",
+    "WireHole": "Wire hole (0 = none)",
+    "ScrewHead": "Screw head",
+    "ScrewInto": "Screw into",
+    "InsertHole": "Insert hole diameter",
+    "InsertLength": "Insert length",
+    "LatchScrewLength": "Latch screw length",
 }
+
+
+def shown(case):
+    """{parameter group or parameter: visible} for this case's closure."""
+    if isinstance(case.Proxy, battery_case.BatteryCase):
+        return battery_case.shown(case)
+    return {"Latches": case.Closure == model.LATCHES}
+
+
+def enabled(case):
+    if isinstance(case.Proxy, battery_case.BatteryCase):
+        return {"GasketThickness": case.Closure not in battery_case.battery.SLIDING}
+    return {"SnapEngagement": case.Closure != model.CLIPS}
 
 
 class CasePanel:
@@ -43,14 +80,15 @@ class CasePanel:
         self.doc = case.Document
         self.inputs = {}
         self.form = QtWidgets.QWidget()
-        self.form.setWindowTitle("Snap-fit case")
+        battery = isinstance(case.Proxy, battery_case.BatteryCase)
+        self.form.setWindowTitle("Battery case" if battery else "Snap-fit case")
         layout = QtWidgets.QVBoxLayout(self.form)
         self.message = QtWidgets.QLabel()
         self.message.setWordWrap(True)
         layout.addWidget(self.message)
         loader = Gui.UiLoader()
-        groups = {}
-        for name, kind, group, default, tip in model.PARAMETERS:
+        self.groups = groups = {}
+        for name, kind, group, default, tip in case.Proxy.PARAMETERS:
             if group not in groups:
                 box = QtWidgets.QGroupBox(group)
                 groups[group] = QtWidgets.QFormLayout(box)
@@ -73,7 +111,7 @@ class CasePanel:
                     widget.setProperty("unit", "mm")
                 if whole:
                     widget.setProperty("minimum", default)
-                    widget.setProperty("maximum", 99)
+                    widget.setProperty("maximum", 6 if name == "BatteryCount" else 99)
                 else:
                     widget.setProperty("minimum", 0.0)
                     widget.setProperty("singleStep", 1.0 if default >= 5 else 0.1)
@@ -92,11 +130,11 @@ class CasePanel:
             widget.setObjectName(name)
             self.inputs[name] = widget
             groups[group].addRow(LABELS[name], widget)
-        self.latch_box = groups["Latches"].parentWidget()
-        self.reverse = QtWidgets.QCheckBox("Build on the other side of the plane")
-        self.reverse.setChecked(case.Reversed)
-        self.reverse.toggled.connect(lambda on: self.set("Reversed", on))
-        groups["Case"].addRow(self.reverse)
+        if not battery:
+            self.reverse = QtWidgets.QCheckBox("Build on the other side of the plane")
+            self.reverse.setChecked(case.Reversed)
+            self.reverse.toggled.connect(lambda on: self.set("Reversed", on))
+            groups["Case"].addRow(self.reverse)
         layout.addStretch()
         self.timer = QtCore.QTimer(self.form)
         self.timer.setSingleShot(True)
@@ -110,6 +148,7 @@ class CasePanel:
 
     def set(self, name, value):
         setattr(self.case, name, value)
+        self.show_changes()
         self.enable()
         self.timer.start()
 
@@ -119,32 +158,48 @@ class CasePanel:
             now = getattr(self.case, name)
             if abs(float(getattr(value, "Value", value)) - float(getattr(now, "Value", now))) > 1e-9:
                 setattr(self.case, name, value)
+                self.show_changes(name)
         self.timer.start()
 
     def enable(self):
-        self.inputs["SnapEngagement"].setEnabled(self.case.Closure != model.CLIPS)
-        self.latch_box.setVisible(self.case.Closure == model.LATCHES)
+        for name, on in enabled(self.case).items():
+            self.inputs[name].setEnabled(on)
+        for name, on in shown(self.case).items():
+            if name in self.groups:
+                self.groups[name].parentWidget().setVisible(on)
+            else:
+                widget = self.inputs[name]
+                widget.setVisible(on)
+                widget.parentWidget().layout().labelForField(widget).setVisible(on)
 
     def recompute(self):
         self.doc.recompute()
         if model.arrange(self.case):
             self.doc.recompute()
-        self.show_formula_results()
+        self.show_changes()
         self.report()
 
-    def show_formula_results(self):
-        """A formula's value can change because of an edit somewhere else."""
+    def show_changes(self, but=None):
+        """Show values that changed without being typed: results of formulas, and the usual sizes
+        for a newly chosen battery or screw."""
         for name, widget in self.inputs.items():
-            if self.has_formula(name):
+            if name == but or isinstance(widget, QtWidgets.QComboBox):
+                continue
+            kind = "checked" if isinstance(widget, QtWidgets.QCheckBox) else "value"
+            now, seen = getattr(self.case, name), widget.property(kind)
+            if abs(float(getattr(now, "Value", now)) - float(getattr(seen, "Value", seen))) > 1e-9:
                 widget.blockSignals(True)
-                kind = "checked" if isinstance(widget, QtWidgets.QCheckBox) else "value"
-                widget.setProperty(kind, getattr(self.case, name))
+                widget.setProperty(kind, now)
                 widget.blockSignals(False)
 
     def report(self):
         if not self.case.isValid():
             self.message.setText(f"<b>Cannot build:</b> {self.case.getStatusString()}")
             return False
+        if isinstance(self.case.Proxy, battery_case.BatteryCase):
+            text = [f"Needs {self.case.Contacts}" + (f"; {self.case.Hardware}." if self.case.Hardware else ".")]
+            self.message.setText(" ".join(text + [self.case.Notes]))
+            return True
         kind = {model.SNAP: "tab", model.CLIPS: "clip", model.LATCHES: "latch"}[self.case.Closure]
         count = self.case.TabCount
         if count != 1:
@@ -176,7 +231,7 @@ class CasePanel:
 def edit(case):
     if Gui.Control.activeDialog():
         return False
-    case.Document.openTransaction("Edit snap-fit case")
+    case.Document.openTransaction("Edit case")
     Gui.Control.showDialog(CasePanel(case))
     return True
 
@@ -231,6 +286,11 @@ class ViewProviderCase:
         return None
 
 
+class ViewProviderBattery(ViewProviderCase):
+    def getIcon(self):
+        return BATTERY_ICON
+
+
 class ViewProviderPart(ViewProviderCase):
     def doubleClicked(self, vobj):
         return edit(vobj.Object.Case)
@@ -239,11 +299,16 @@ class ViewProviderPart(ViewProviderCase):
         menu.addAction("Edit case parameters").triggered.connect(lambda: edit(vobj.Object.Case))
 
 
+class ViewProviderContents(ViewProviderPart):
+    def getIcon(self):
+        return BATTERY_ICON
+
+
 class CreateCase:
     def GetResources(self):
         return {
             "Pixmap": ICON,
-            "MenuText": "Snap-fit case",
+            "MenuText": "Case from outline",
             "ToolTip": "Create a two-part case around the selected closed outline "
             "(a sketch, a flat face, or closed edges)",
         }
@@ -258,7 +323,7 @@ class CreateCase:
     def Activated(self):
         picked = Gui.Selection.getSelectionEx()[0]
         doc = picked.Document
-        doc.openTransaction("Create snap-fit case")
+        doc.openTransaction("Create case")
         try:
             case = model.create(doc, picked.Object, picked.SubElementNames)
         except Exception as exc:
@@ -268,4 +333,31 @@ class CreateCase:
         doc.recompute()
         Gui.Selection.clearSelection()
         Gui.Control.showDialog(CasePanel(case))
+        Gui.SendMsgToActiveView("ViewFit")
+
+
+class CreateBatteryCase:
+    def GetResources(self):
+        return {
+            "Pixmap": BATTERY_ICON,
+            "MenuText": "Battery case",
+            "ToolTip": "Create a box for 1 to 6 batteries, with slots for their contacts",
+        }
+
+    def IsActive(self):
+        return not Gui.Control.activeDialog()
+
+    def Activated(self):
+        doc = App.ActiveDocument or App.newDocument()
+        doc.openTransaction("Create battery case")
+        try:
+            case = battery_case.create(doc)
+        except Exception as exc:
+            doc.abortTransaction()
+            App.Console.PrintError(f"Could not create the battery case: {exc}\n")
+            return
+        doc.recompute()
+        Gui.Selection.clearSelection()
+        Gui.Control.showDialog(CasePanel(case))
+        Gui.activeDocument().activeView().viewIsometric()
         Gui.SendMsgToActiveView("ViewFit")

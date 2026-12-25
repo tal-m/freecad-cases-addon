@@ -48,6 +48,8 @@ class Params:
     screw_length: float = 16.0
     nut_clearance: float = 0.15  # per side
     teardrop: bool = False  # pointed screw holes, and nut pockets with a corner at the top
+    hinge_angle: float = None  # direction of the hinge side, if already known
+    latch_drop: float = 0.0  # the latches' own parting plane lies this far below the lid's
 
 
 @dataclass
@@ -709,18 +711,19 @@ def _latch_sizes(p):
     return z
 
 
-def _latch_parts(p, z, rise, sag, tail):
+def _latch_parts(p, z, rise, sag, tail, gap=0.0):
     """(ears, tongue groove, ear cuts, latch) for the base side, from the parting plane.
 
     rise: distance of each screw from the parting plane.
     tail: how far a flat latch reaches below its jaw.
+    gap: room between the wall and lid ears that hang below the lid's edge.
     """
     c, r, out = p.clearance, z["r"], z["out"]
     half = p.screw_length / 2
     embed = sag + 0.4
     front = z["front"]
     low = -(rise + (math.sqrt(2) - 1) * z["ear"])
-    t0, tw = c + 0.4, 1.2  # ridge that keeps the lid from sliding toward the hooks
+    t0, tw = max(c, gap) + 0.4, 1.2  # ridge that keeps the lid from sliding toward the hooks
 
     def ear_profile(ridge):
         top = [(t0, 0), (t0 + tw, tw), (t0 + 2 * tw, 0)] if ridge else []
@@ -877,9 +880,77 @@ def _hinge_sides(face, s, width):
     return [90.0, 270.0, 0.0, 180.0]
 
 
+def _place_hooks(outline, p):
+    """(hooks, outward normal of the hinge side, sampled outline)"""
+    face = outline.at(p.side)
+    s = _Sampled(face)
+    if p.hinge_angle is None:
+        sides = _hinge_sides(face, s, min(p.tab_width, 8.0))
+        angle = math.radians(sides[p.hinge_side % len(sides)])
+    else:
+        angle = math.radians(p.hinge_angle)
+    normal = np.array((math.cos(angle), math.sin(angle)))
+    far = (s.pts @ normal).max()
+    hook_width, picks = p.tab_width, []
+    while not picks:
+        frames = [s.frame(i, hook_width) for i in range(s.n)]
+        aligned = [
+            i
+            for i, q in enumerate(frames)
+            if q and np.array((q[1][1], -q[1][0])) @ normal > 0.9998
+            and q[0] @ normal > far - 0.05
+            and q[2] <= 1.0
+        ]
+        count = max(1, round((len(aligned) * s.step + hook_width) / p.tab_spacing))
+        picks = _spread(s, aligned, max(2, count), hook_width, 1.5 * hook_width)
+        if not picks:
+            hook_width *= 0.8
+            if hook_width < 4:
+                raise CaseError("There is no room for a hook there; choose another hinge side.")
+    return [_frame_tab(s, i, hook_width, hook_width) for i in picks], normal, s
+
+
+def _hook_shapes(p, hooks):
+    """([base ledges], [lid hooks and their blocks]) in place."""
+    parting = p.split_height + p.gasket
+    ledge, hook, block = _hook_parts(p, max(t.sag for t in hooks))
+    hw = hooks[0].width / 2
+    ledge, hook = _extrude(ledge, -hw, hw), _extrude(hook, -hw, hw)
+    block = _mirror(_extrude([(o, -v) for o, v in block], -hw, hw))
+    if p.gasket > 0:
+        ledge = ledge.cut(_gasket_room(p, hw + 1))
+    return (
+        [_placed(ledge, t, parting) for t in hooks],
+        [_placed(q, t, parting) for t in hooks for q in (block, hook)],
+    )
+
+
+def _gasket_room(p, half):
+    """What parts outside the base's wall must leave free over its rim, from the parting plane."""
+    g, c = p.gasket, p.clearance
+    return _extrude([(-9, -g), (c, -g), (c, 3), (-9, 3)], -half, half)
+
+
+def _hinge_motion(p, res, hooks):
+    # The lid turns about a line outside and below the hooks' toes: from there the toes leave
+    # along the ledge's 45 degree face and nothing on the lid moves down onto the base.
+    parting = p.split_height + p.gasket
+    top, bot = p.total_height + p.top, -p.bottom
+    out, depth = 5 * p.nozzle, 11 * p.nozzle + p.clearance / 2
+    h = hooks[0].placement
+    res.hooks = hooks
+    res.lid_motion = App.Placement(
+        h.multVec(V(0, -out, parting - depth)), h.Rotation * App.Rotation(V(0, 1, 0), 90)
+    )
+    # Stop before the lid's top edge would reach the table.
+    above, table = top - parting + depth, parting - depth - bot
+    res.lid_angle = min(110.0, math.degrees(math.acos(max(-1.0, -max(table, 0.0) / above))))
+
+
 def _hooks_and_latches(outline, p, res, base_outer, base_inner, lid_outer, lid_inner):
     n, c, w = p.nozzle, p.clearance, p.side
     parting = p.split_height + p.gasket
+    level = parting - p.latch_drop
     if p.screw_diameter < 1.5 or p.screw_diameter > 6:
         raise CaseError("Screw diameter must be between 1.5 and 6 mm.")
     if p.latch_count < 1:
@@ -904,8 +975,8 @@ def _hooks_and_latches(outline, p, res, base_outer, base_inner, lid_outer, lid_i
         return p.engagement * z["spring"] / (2 * z["offset"] * spring)
 
     below = max(z["ear"], z["r"] - z["preload"] + z["jaw"])
-    room_base = parting + p.bottom - below
-    room_lid = p.total_height + p.top - parting - max(z["ear"], z["eye"])
+    room_base = level + p.bottom - below
+    room_lid = p.total_height + p.top - level - max(z["ear"], z["eye"])
     least = z["ear"] + 0.2
     if room_base < least - 1e-6:
         raise CaseError(
@@ -924,7 +995,7 @@ def _hooks_and_latches(outline, p, res, base_outer, base_inner, lid_outer, lid_i
         rise += 0.1
     tail = 0.0
     if p.flat_latch:
-        free = parting + p.bottom - rise - (z["r"] - z["preload"] + z["jaw"])
+        free = level + p.bottom - rise - (z["r"] - z["preload"] + z["jaw"])
         tail = min(6.0, free)
         if tail < 3.0:
             res.warnings.append(
@@ -938,30 +1009,7 @@ def _hooks_and_latches(outline, p, res, base_outer, base_inner, lid_outer, lid_i
             "smaller screws, a lower snap engagement or a taller case."
         )
 
-    # Hooks on the chosen side
-    face = outline.at(w)
-    s = _Sampled(face)
-    sides = _hinge_sides(face, s, min(p.tab_width, 8.0))
-    angle = math.radians(sides[p.hinge_side % len(sides)])
-    normal = np.array((math.cos(angle), math.sin(angle)))
-    far = (s.pts @ normal).max()
-    hook_width, picks = p.tab_width, []
-    while not picks:
-        frames = [s.frame(i, hook_width) for i in range(s.n)]
-        aligned = [
-            i
-            for i, q in enumerate(frames)
-            if q and np.array((q[1][1], -q[1][0])) @ normal > 0.9998
-            and q[0] @ normal > far - 0.05
-            and q[2] <= 1.0
-        ]
-        count = max(1, round((len(aligned) * s.step + hook_width) / p.tab_spacing))
-        picks = _spread(s, aligned, max(2, count), hook_width, 1.5 * hook_width)
-        if not picks:
-            hook_width *= 0.8
-            if hook_width < 4:
-                raise CaseError("There is no room for a hook there; choose another hinge side.")
-    hooks = [_frame_tab(s, i, hook_width, hook_width) for i in picks]
+    hooks, normal, s = _place_hooks(outline, p)
 
     # Latches opposite, or as nearly opposite as the outline allows
     length = p.screw_length
@@ -999,52 +1047,43 @@ def _hooks_and_latches(outline, p, res, base_outer, base_inner, lid_outer, lid_i
     latches = [_frame_tab(s, i, window, z["width"]) for i in picks]
 
     sag = max(t.sag for t in latches)
-    base_ears, lid_ears, notch, cuts, latch, x0 = _latch_parts(p, z, rise, sag, tail)
-    ledge, hook, block = _hook_parts(p, max(t.sag for t in hooks))
-    hw = hook_width / 2
-    ledge, hook = _extrude(ledge, -hw, hw), _extrude(hook, -hw, hw)
-    block = _mirror(_extrude([(o, -v) for o, v in block], -hw, hw))
+    gap = 0.0
+    if p.latch_drop > 0:
+        # As the lid opens, ears below its edge first swing a little toward the base's wall.
+        away = max(1.0, (s.pts @ normal).max() - (s.pts @ normal).min())
+        arm = 11 * n + c / 2
+        gap = c + 0.1 + min(p.latch_drop, arm) * arm / away
+    base_ears, lid_ears, notch, cuts, latch, x0 = _latch_parts(p, z, rise, sag, tail, gap)
+    if gap:
+        wall = _extrude([(-9, -9), (gap, -9), (gap, p.latch_drop), (-9, p.latch_drop)], -length, length)
+        lid_ears = [q.cut(wall) for q in lid_ears]
+    ledges, hangers = _hook_shapes(p, hooks)
 
-    def at(shapes, tabs):
-        return [_placed(q, t, parting) for t in tabs for q in shapes]
+    def at(shapes):
+        return [_placed(q, t, level) for t in latches for q in shapes]
 
-    base_cuts, base_adds = at(cuts, latches), at(base_ears, latches) + at([ledge], hooks)
-    if p.gasket > 0:
-        wide = length + p.tab_width
-        rim = _extrude([(-9, -p.gasket), (c, -p.gasket), (c, 3), (-9, 3)], -wide, wide)
-        base_adds = [
-            q.cut(_placed(rim, t, parting))
-            for t, group in [(t, base_ears) for t in latches] + [(t, [ledge]) for t in hooks]
-            for q in at(group, [t])
-        ]
+    if p.gasket > 0 and not gap:
+        base_ears = [q.cut(_gasket_room(p, length)) for q in base_ears]
     top, bot = p.total_height + p.top, -p.bottom
     wide = w + reach + 5
-    base = base_outer.fuse(base_adds).cut(
-        [base_inner, outline.prism(wide, bot - 60, bot)] + base_cuts
+    base = base_outer.fuse(at(base_ears) + ledges).cut(
+        [base_inner, outline.prism(wide, bot - 60, bot)] + at(cuts)
     )
-    lid = lid_outer.fuse(at(lid_ears, latches) + at([block, hook], hooks)).cut(
+    lid = lid_outer.fuse(at(lid_ears) + hangers).cut(
         [lid_inner, outline.prism(wide, top, top + 60)]
-        + at([_mirror(q) for q in cuts] + [notch], latches)
+        + at([_mirror(q) for q in cuts] + [notch])
     )
     # Printed lying on its side, so that it flexes along the layers.
     to_print = App.Placement(V(x0, 0, 0), App.Rotation(V(1, 1, 1), 120))
     res.clip = latch.transformed(to_print.inverse().toMatrix(), True)
     res.clip_placements = [
-        t.placement.multiply(App.Placement(V(0, 0, parting), App.Rotation())).multiply(to_print)
+        t.placement.multiply(App.Placement(V(0, 0, level), App.Rotation())).multiply(to_print)
         for t in latches
     ]
-    res.tabs, res.hooks = latches, hooks
-
-    # The lid turns about a line outside and below the hooks' toes: from there the toes leave
-    # along the ledge's 45 degree face and nothing on the lid moves down onto the base.
-    out, depth = 5 * n, 3 * n + 8 * n + c / 2
+    res.tabs = latches
+    _hinge_motion(p, res, hooks)
     turn = App.Rotation(V(0, 1, 0), 90)
-    h = hooks[0].placement
-    res.lid_motion = App.Placement(h.multVec(V(0, -out, parting - depth)), h.Rotation * turn)
-    # Stop before the lid's top edge would reach the table.
-    above, table = top - parting + depth, parting - depth - bot
-    res.lid_angle = min(110.0, math.degrees(math.acos(max(-1.0, -max(table, 0.0) / above))))
-    pivot = App.Placement(V(0, -z["out"], parting + rise), turn.inverted())
+    pivot = App.Placement(V(0, -z["out"], level + rise), turn.inverted())
     res.clip_motion = res.clip_placements[0].inverse() * latches[0].placement * pivot
     count = 2 * len(latches)
     res.hardware = f"{count} screws M{p.screw_diameter:g} x {length:g} mm and {count} nuts"

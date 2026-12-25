@@ -75,8 +75,8 @@ def select_and_run(sk):
 
 def run():
     Gui.getMainWindow().resize(1300, 900)
-    expect("SnapFitCaseWorkbench" in Gui.listWorkbenches(), "workbench registered")
-    Gui.activateWorkbench("SnapFitCaseWorkbench")
+    expect("CaseWorkbench" in Gui.listWorkbenches(), "workbench registered")
+    Gui.activateWorkbench("CaseWorkbench")
     doc = App.newDocument("GuiTest")
     doc.UndoMode = 1
     sk = doc.addObject("Sketcher::SketchObject", "Outline")
@@ -140,10 +140,61 @@ def run():
     expect(len(doc.Objects) == before, "one undo removes the whole case")
 
 
+def batteries():
+    Gui.getMainWindow().resize(1300, 1150)
+    Gui.activateWorkbench("CaseWorkbench")
+    expect(App.ActiveDocument is None, "starts without a document")
+    Gui.runCommand("BatteryCase_Create")
+    wait(500)
+    doc = App.ActiveDocument
+    case = doc.BatteryCase
+    expect(bool(Gui.Control.activeDialog()) and case.isValid(), "command makes a document and opens the panel")
+    expect(field("InsertHole").isVisible() and not field("LatchCount").isVisible() and not field("NutClearance").isVisible(), "only fields for this closure are shown")
+    shot("battery", "viewIsometric")
+    field("BatteryType").setCurrentText("AAA")
+    expect(abs(field("BatteryLength").property("value").Value - 44.5) < 1e-6 and abs(field("ContactWidth").property("value").Value - 8.5) < 1e-6, "choosing a type fills in the fields")
+    settle()
+    expect(abs(field("BatterySpacing").property("value").Value - 11.8) < 1e-6, "and formulas follow")
+    field("ContactWidth").setProperty("value", App.Units.Quantity("9 mm"))
+    settle()
+    expect(abs(case.ContactWidth.Value - 9) < 1e-6 and case.isValid(), "a contact size can be typed")
+    field("BatteryCount").setProperty("value", 4)
+    field("ScrewInto").setCurrentText("Nuts")
+    settle()
+    expect(case.BatteryCount == 4 and case.isValid() and "nuts" in case.Hardware, f"count and nuts: {case.Hardware}")
+    expect(field("NutClearance").isVisible() and not field("InsertHole").isVisible(), "nut field replaces the insert fields")
+    button(QtWidgets.QDialogButtonBox.Ok)
+    expect(not Gui.Control.activeDialog() and case.isValid(), "OK closes the panel")
+    doc.Batteries.ViewObject.Proxy.doubleClicked(doc.Batteries.ViewObject)
+    wait(300)
+    field("BatteryType").setCurrentText("D")
+    settle()
+    button(QtWidgets.QDialogButtonBox.Cancel)
+    expect(case.BatteryType == "AAA" and abs(case.ContactWidth.Value - 9) < 1e-6, "cancel restores the typed sizes")
+
+
+def closures():
+    from freecad.snapfitcase import battery
+
+    Gui.runCommand("BatteryCase_Create")
+    wait(500)
+    doc = App.ActiveDocument
+    case = doc.BatteryCase
+    for closure in battery.CLOSURES:
+        field("Closure").setCurrentText(closure)
+        settle()
+        expect(case.isValid() and case.Closure == closure, closure)
+    expect(not doc.Clip.ViewObject.Visibility, "no latch for the cover")
+    field("Closure").setCurrentText(battery.HINGE_LATCH)
+    settle()
+    expect(doc.Clip.ViewObject.Visibility and field("LatchCount").isVisible() and not field("ScrewLength").isVisible(), "latch shown")
+    shot("battery_latch", "viewIsometric")
+
+
 def main():
     faulthandler.dump_traceback_later(50, file=log)
     try:
-        run()
+        {"batteries": batteries, "closures": closures}.get(os.environ.get("PART"), run)()
     except Exception:
         say("FAIL crashed\n" + traceback.format_exc())
     faulthandler.cancel_dump_traceback_later()

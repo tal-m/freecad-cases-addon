@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no" ?>
 <package format="1" xmlns="https://wiki.freecad.org/Package_Metadata">
-  <name>Snap-fit Case</name>
-  <description>Parametric two-part snap-fit cases for 3D printing, from any closed planar outline</description>
-  <version>0.6.1</version>
+  <name>Case Workbench</name>
+  <description>Parametric cases for 3D printing: around any closed flat outline, or for 1 to 6 batteries</description>
+  <version>0.7.0</version>
   <date>2026-12-25</date>
   <license file="LICENSE">MIT</license>
   <icon>freecad/snapfitcase/icons/SnapFitCase.svg</icon>
   <content>
     <workbench>
-      <name>Snap-fit Case</name>
-      <classname>SnapFitCaseWorkbench</classname>
+      <name>Case Workbench</name>
+      <classname>CaseWorkbench</classname>
       <subdirectory>./</subdirectory>
       <icon>freecad/snapfitcase/icons/SnapFitCase.svg</icon>
       <freecadmin>26.3</freecadmin>
