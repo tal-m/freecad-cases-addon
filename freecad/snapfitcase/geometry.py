@@ -43,6 +43,7 @@ class Params:
     hooks: bool = False  # hooks along one side, latches opposite
     hinge_side: int = 0
     latch_count: int = 1
+    flat_latch: bool = False  # a tail to pull from behind instead of a lip
     screw_diameter: float = 3.0
     screw_length: float = 16.0
 
@@ -659,21 +660,26 @@ def _latch_sizes(p):
     z["eye"] = d / 2 + c + max(3 * n, 0.5 * d)
     z["out"] = z["ear"] + 0.5  # screw's distance from the wall
     z["spring"] = max(d, 4 * n)  # thickness of the C-shaped spring
-    z["offset"] = d / 2 + c + 1.8 + z["spring"] / 2  # of the spring from the line of pull
+    gap = 0.5 if p.flat_latch else 1.8
+    z["offset"] = d / 2 + c + gap + z["spring"] / 2  # of the spring from the line of pull
+    z["front"] = z["out"] + z["ear"]  # of the ears
+    if p.flat_latch:
+        z["front"] = max(z["front"], z["out"] + z["offset"] + z["spring"] / 2)
     z["jaw"] = z["spring"] + 0.2
     z["preload"] = 0.35 * p.engagement
     return z
 
 
-def _latch_parts(p, z, rise, sag):
+def _latch_parts(p, z, rise, sag, tail):
     """(ears, tongue groove, ear cuts, latch) for the base side, from the parting plane.
 
     rise: distance of each screw from the parting plane.
+    tail: how far a flat latch reaches below its jaw.
     """
     c, r, out = p.clearance, z["r"], z["out"]
     half = p.screw_length / 2
     embed = sag + 0.4
-    front = out + z["ear"]
+    front = z["front"]
     low = -(rise + (math.sqrt(2) - 1) * z["ear"])
     t0, tw = c + 0.4, 1.2  # ridge that keeps the lid from sliding toward the hooks
 
@@ -716,20 +722,36 @@ def _latch_parts(p, z, rise, sag):
     crest = 0.67 * r
     tip = r + 1.5
     detent = p.engagement - z["preload"]
+    fillet = 0.6 if p.flat_latch else 1.0
+    if p.flat_latch:
+        end = floor - tail
+        taper = min(1.2, 0.4 * tail)
+        pull = [
+            (inner - 0.6, floor),
+            (inner, floor - 0.6),
+            (inner, end + 1.5 * taper),
+            (inner + taper, end),  # thinner at the end, to let a fingertip in
+            (outer - 0.4, end),
+            (outer, end + 0.4),
+            (outer, seat + 1),
+        ]
+    else:
+        pull = [
+            (outer + 4, floor),  # lip to pull on
+            (outer + 4, floor + 2),
+            (outer + 3, floor + 2.4),
+            (outer - 0.1, floor + 2.4),
+            (outer - 0.1, seat + 1),
+        ]
     jaw = [
-        (inner + 0.1, seat + 1),
-        (inner - 1, seat),
+        (inner + 0.1, seat + fillet),
+        (inner - fillet, seat),
         (out, seat),
         (out - crest, seat + detent),
         (out - tip, seat + detent - 0.7 * (tip - crest)),
         (out - tip, floor + 1),
         (out - tip + 1, floor),
-        (outer + 4, floor),  # lip to pull on
-        (outer + 4, floor + 2),
-        (outer + 3, floor + 2.4),
-        (outer - 0.1, floor + 2.4),
-        (outer - 0.1, seat + 1),
-    ]
+    ] + pull
     eye = z["eye"]
     latch = _extrude([(inner, floor + 0.1), (outer, floor + 0.1), (outer, rise + eye), (inner, rise + eye)], x0, x1)
     latch = latch.fuse(
@@ -858,8 +880,19 @@ def _hooks_and_latches(outline, p, res, base_outer, base_inner, lid_outer, lid_i
             "latches with these screws and this split height."
         )
     rise = least
-    while strain(rise) > TARGET_STRAIN and rise < min(room_base, room_lid) - 0.1:
+    # A flat latch keeps some height for its tail.
+    room = min(room_base - (4.0 if p.flat_latch else 0.0), room_lid)
+    while strain(rise) > TARGET_STRAIN and rise < room - 0.1:
         rise += 0.1
+    tail = 0.0
+    if p.flat_latch:
+        free = parting + p.bottom - rise - (z["r"] - z["preload"] + z["jaw"])
+        tail = min(6.0, free)
+        if tail < 3.0:
+            res.warnings.append(
+                f"The latches reach only {tail:.1f} mm below the catch, which is little to pull "
+                "on; raise the split height or use smaller screws."
+            )
     res.strain = strain(rise)
     if res.strain > MAX_STRAIN:
         res.warnings.append(
@@ -928,7 +961,7 @@ def _hooks_and_latches(outline, p, res, base_outer, base_inner, lid_outer, lid_i
     latches = [_frame_tab(s, i, window, z["width"]) for i in picks]
 
     sag = max(t.sag for t in latches)
-    base_ears, lid_ears, notch, cuts, latch, x0 = _latch_parts(p, z, rise, sag)
+    base_ears, lid_ears, notch, cuts, latch, x0 = _latch_parts(p, z, rise, sag, tail)
     ledge, hook, block = _hook_parts(p, max(t.sag for t in hooks))
     hw = hook_width / 2
     ledge, hook = _extrude(ledge, -hw, hw), _extrude(hook, -hw, hw)

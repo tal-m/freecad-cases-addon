@@ -27,6 +27,7 @@ LABELS = {
     "SnapEngagement": "Snap engagement",
     "HingeSide": "Hinge side (0 = longest)",
     "LatchCount": "Number of latches",
+    "LatchStyle": "Latch style",
     "ScrewDiameter": "Screw diameter",
     "ScrewLength": "Screw length",
 }
@@ -47,14 +48,14 @@ class CasePanel:
         layout.addWidget(self.message)
         loader = Gui.UiLoader()
         groups = {}
-        for name, kind, group, _default, tip in model.PARAMETERS:
+        for name, kind, group, default, tip in model.PARAMETERS:
             if group not in groups:
                 box = QtWidgets.QGroupBox(group)
                 groups[group] = QtWidgets.QFormLayout(box)
                 layout.addWidget(box)
             if kind == "App::PropertyEnumeration":
                 widget = QtWidgets.QComboBox()
-                widget.addItems(model.CLOSURES)
+                widget.addItems(default)
                 widget.setCurrentText(getattr(case, name))
                 widget.currentTextChanged.connect(lambda text, n=name: self.set(n, text))
             else:
@@ -63,11 +64,11 @@ class CasePanel:
                 if not whole:
                     widget.setProperty("unit", "mm")
                 if whole:
-                    widget.setProperty("minimum", _default)
+                    widget.setProperty("minimum", default)
                     widget.setProperty("maximum", 99)
                 else:
                     widget.setProperty("minimum", 0.0)
-                    widget.setProperty("singleStep", 1.0 if _default >= 5 else 0.1)
+                    widget.setProperty("singleStep", 1.0 if default >= 5 else 0.1)
                 widget.setProperty("value", getattr(case, name))
                 binding = Gui.ExpressionBinding(widget)
                 binding.bind(case, name)

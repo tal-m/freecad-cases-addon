@@ -17,6 +17,7 @@ V = App.Vector
 ICONS = os.path.join(os.path.dirname(__file__), "icons")
 CLOSURES = ["Snap tabs", "Separate clips", "Hooks and latches"]
 SNAP, CLIPS, LATCHES = CLOSURES
+LATCH_STYLES = ["Pull lip", "Flat"]
 EXTRA_PART = {CLIPS: "Clip", LATCHES: "Latch"}  # what the Clip body holds
 
 # name, type, group, default, description
@@ -44,6 +45,9 @@ PARAMETERS = [
     ("HingeSide", "App::PropertyInteger", "Latches", 0,
      "Side with the hooks: 0 is the longest suitable side, 1 the next, and so on"),
     ("LatchCount", "App::PropertyInteger", "Latches", 1, "Number of latches opposite the hooks"),
+    ("LatchStyle", "App::PropertyEnumeration", "Latches", LATCH_STYLES,
+     "Pull lip: a lip that sticks out. Flat: level with its mounts, opened with a finger behind "
+     "its lower end"),
     ("ScrewDiameter", "App::PropertyLength", "Latches", 3.0,
      "Nominal screw diameter, e.g. 2 for M2 or 3 for M3. Each latch takes two screws and nuts"),
     ("ScrewLength", "App::PropertyLength", "Latches", 16.0,
@@ -187,6 +191,7 @@ class Case:
                 hooks=obj.Closure == LATCHES,
                 hinge_side=obj.HingeSide,
                 latch_count=obj.LatchCount,
+                flat_latch=obj.LatchStyle == LATCH_STYLES[1],
                 screw_diameter=obj.ScrewDiameter.Value,
                 screw_length=obj.ScrewLength.Value,
             ),

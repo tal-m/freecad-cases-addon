@@ -133,6 +133,11 @@ def latches():
     case.ScrewDiameter, case.ScrewLength = 2, 12
     doc.recompute()
     expect(case.TabCount == 1 and "2 screws M2 x 12" in case.Hardware, "formula and M2 screws: " + case.Hardware)
+    lip = doc.Base.Shape.BoundBox.united(doc.Clip.Shape.BoundBox).YLength
+    case.LatchStyle = "Flat"
+    doc.recompute()
+    flat = doc.Base.Shape.BoundBox.united(doc.Clip.Shape.BoundBox).YLength
+    expect(case.isValid() and flat < lip - 4, f"flat latch is slimmer: {lip:.1f} -> {flat:.1f}")
     case.Closure = "Separate clips"
     doc.recompute()
     expect(doc.Clip.Label == "Clip" and case.Hardware == "", "back to clips")

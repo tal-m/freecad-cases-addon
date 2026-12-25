@@ -75,6 +75,10 @@ VARIANTS = {
     "latch_m2": dict(hooks=True, screw_diameter=2, screw_length=12, latch_count=2),
     "latch_n06": dict(hooks=True, nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=2.4),
     "latch_short": dict(hooks=True, screw_length=8),
+    "flat": dict(hooks=True, flat_latch=True, latch_count=2),
+    "flat_nogasket": dict(hooks=True, flat_latch=True, gasket=0),
+    "flat_m2": dict(hooks=True, flat_latch=True, screw_diameter=2, screw_length=12),
+    "flat_n06": dict(hooks=True, flat_latch=True, nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=2.4),
     "latch_side1": dict(hooks=True, hinge_side=1, side=1.2),
     "clips_nogasket": dict(clips=True, gasket=0),
 }
@@ -214,7 +218,18 @@ def check(name, wire, variant):
             c.Placement = pl.multiply(c.Placement)
             z = g._latch_sizes(p)
             axis = t.placement.multVec(V(0, -z["out"], 0))
-            for angle in (0, 20, 45, 70, 95):
+            local = c.copy()
+            local.Placement = t.placement.inverse().multiply(local.Placement)
+            stick = -local.BoundBox.YMin - z["front"]
+            if p.flat_latch:
+                expect(stick < 0.01, f"flat latch sticks out {stick:.2f}")
+            # Only the preload may overlap the screw it closes under.
+            low = 2 * (p.split_height + p.gasket) - (c.BoundBox.ZMax - z["eye"])
+            screw = Part.makeCylinder(z["r"], 60, V(-30, -z["out"], low), V(1, 0, 0))
+            overlap = local.common(screw).Volume / z["width"]
+            expect(0 < overlap < 2 * z["r"] * z["preload"], f"catch overlap {overlap:.3f} mm2")
+            expect(c.BoundBox.ZMin > -p.bottom - 0.01, "latch reaches below the case")
+            for angle in (0, 5, 20, 45, 70, 95):
                 for n in ("base", "lid"):
                     q = c.copy()
                     top = c.BoundBox.ZMax - z["eye"]

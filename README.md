@@ -11,6 +11,8 @@ Developed and tested with FreeCAD 26.3.
 
 ![Hooks and latches](docs/latch.png)
 
+![Flat latch style](docs/latch-flat.png)
+
 ## Install
 
 Clone this repository, then copy or link it into FreeCAD's `Mod` folder and restart FreeCAD. On Linux:
@@ -47,6 +49,7 @@ generated faces, so they stay put when the case changes.
 | Snap engagement | How far a snap or latch flexes to close; more holds harder. Follows the nozzle by default |
 | Hinge side | *Hooks and latches:* 0 puts the hooks on the longest suitable side, 1 on the next, and so on |
 | Number of latches | *Hooks and latches:* how many latches opposite the hooks |
+| Latch style | *Hooks and latches:* *Pull lip* sticks out for an easy grip; *Flat* is level with its mounts and a little longer |
 | Screw diameter, length | *Hooks and latches:* length is without the head, and sets the latch width |
 
 ## Hooks and latches
@@ -77,7 +80,7 @@ they are loose. If the snap is too weak or strong, change **Snap engagement**.
 
 Snap tabs open by pushing up on the skirt's lower edge, one side at a time. Clips slide on
 along the wall and wedge tight; push them back the same way to release. Latches open by pulling
-the lip at the bottom outward.
+the lip at the bottom outward; for flat ones, put a fingertip behind the lower end and pull.
 
 ## Limits
 
