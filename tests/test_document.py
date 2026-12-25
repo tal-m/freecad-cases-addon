@@ -170,6 +170,15 @@ def latches():
     expect(case.TabCount == 1 and "2 screws M2 x 12" in case.Hardware, "formula and M2 screws: " + case.Hardware)
     solid = doc.Base.Shape.Volume
     expect(case.TeardropHoles, "a new case has teardrop holes")
+    case.FitClearance = 0.2
+    model.update(doc)
+    expect(near(case.NutClearance.Value, 0.2), "nut clearance follows the fit clearance")
+    solid = doc.Base.Shape.Volume
+    case.setExpression("NutClearance", None)
+    case.NutClearance = 0.4
+    model.update(doc)
+    expect(case.isValid() and near(case.FitClearance.Value, 0.2) and abs(doc.Base.Shape.Volume - solid) > 0.1, "and can be set on its own")
+    solid = doc.Base.Shape.Volume
     case.TeardropHoles = False
     model.update(doc)
     expect(case.isValid() and doc.Base.Shape.Volume > solid, "round holes remove less")

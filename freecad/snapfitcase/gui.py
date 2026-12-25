@@ -30,6 +30,7 @@ LABELS = {
     "LatchStyle": "Latch style",
     "ScrewDiameter": "Screw diameter",
     "ScrewLength": "Screw length",
+    "NutClearance": "Nut clearance",
     "TeardropHoles": "Teardrop holes",
 }
 

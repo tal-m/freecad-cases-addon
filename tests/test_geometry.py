@@ -82,6 +82,7 @@ VARIANTS = {
     "drop": dict(hooks=True, teardrop=True, latch_count=2),
     "drop_flat_m2": dict(hooks=True, teardrop=True, flat_latch=True, screw_diameter=2, screw_length=12),
     "drop_m4": dict(hooks=True, teardrop=True, screw_diameter=4, screw_length=20, gasket=0),
+    "drop_loose": dict(hooks=True, teardrop=True, nut_clearance=0.4),
     "drop_n06": dict(hooks=True, teardrop=True, nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=2.4),
     "latch_side1": dict(hooks=True, hinge_side=1, side=1.2),
     "clips_nogasket": dict(clips=True, gasket=0),
@@ -301,6 +302,22 @@ def check(name, wire, variant):
                     q.rotate(V(axis.x, axis.y, top), t.placement.Rotation.multVec(V(1, 0, 0)), -angle)
                     v = common(q, parts[n][0])
                     expect(v < 0.02, f"latch at {angle} degrees hits the {n}: {v:.3f}")
+        # A nut with a little less than the clearance around it fits; with a little more it does not.
+        t, z = r.tabs[0], g._latch_sizes(p)
+        low = 2 * (p.split_height + p.gasket) - (
+            r.clip_placements[0].multiply(r.clip_motion).Base.z
+        )
+        flats, depth = g._nut(p.screw_diameter)
+        for extra, fits in ((-0.01, True), (0.02, False)):
+            size = (flats / 2 + p.nut_clearance + extra) * 2 / math.sqrt(3)
+            first = math.pi / 6 if p.teardrop else 0
+            ring = [
+                (z["out"] + size * math.cos(first + i * math.pi / 3), low + size * math.sin(first + i * math.pi / 3))
+                for i in range(6)
+            ]
+            nut = g._placed(g._extrude(ring, p.screw_length / 2 - depth, p.screw_length / 2), t, 0)
+            v = common(r.base, nut)
+            expect((v < 0.001) == fits, f"nut with {extra:+} mm: overlap {v:.4f}")
         jam = swings(r, p)
         expect(not jam, jam)
     elif not p.clips:

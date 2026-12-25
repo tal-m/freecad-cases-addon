@@ -52,6 +52,8 @@ PARAMETERS = [
      "Nominal screw diameter, e.g. 2 for M2 or 3 for M3. Each latch takes two screws and nuts"),
     ("ScrewLength", "App::PropertyLength", "Latches", 16.0,
      "Screw length without the head. It sets the width of the latches"),
+    ("NutClearance", "App::PropertyLength", "Latches", 0.15,
+     "Gap per side around the nuts. Raise it if they are hard to push in, lower it if they fall out"),
     ("TeardropHoles", "App::PropertyBool", "Latches", True,
      "Point the screw holes, and a corner of the nut pockets, in each part's printing direction, "
      "instead of ending them in a short bridge"),
@@ -140,7 +142,7 @@ class Case:
     def __init__(self, obj):
         obj.Proxy = self
         self._add_properties(obj)
-        # A formula by default: change or clear it like any other.
+        # Formulas by default: change or clear them like any other.
         obj.setExpression("SnapEngagement", "NozzleDiameter")
 
     def _add_properties(self, obj, restored=False):
@@ -157,6 +159,8 @@ class Case:
         for name, kind, group, default, text in PARAMETERS:
             if add(kind, name, group, text):
                 setattr(obj, name, FOR_OLD_FILES.get(name, default) if restored else default)
+                if name == "NutClearance":
+                    obj.setExpression(name, "FitClearance")
         add("App::PropertyInteger", "TabCount", "Result", "Number of tabs, clips or latches", read_only)
         add("App::PropertyString", "Hardware", "Result", "Screws and nuts to buy", read_only)
         add("App::PropertyFloat", "TabStrainPercent", "Result",
@@ -202,6 +206,7 @@ class Case:
                 flat_latch=obj.LatchStyle == LATCH_STYLES[1],
                 screw_diameter=obj.ScrewDiameter.Value,
                 screw_length=obj.ScrewLength.Value,
+                nut_clearance=obj.NutClearance.Value,
                 teardrop=obj.TeardropHoles,
             ),
         )

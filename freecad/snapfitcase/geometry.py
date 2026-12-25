@@ -46,6 +46,7 @@ class Params:
     flat_latch: bool = False  # a tail to pull from behind instead of a lip
     screw_diameter: float = 3.0
     screw_length: float = 16.0
+    nut_clearance: float = 0.15  # per side
     teardrop: bool = False  # pointed screw holes, and nut pockets with a corner at the top
 
 
@@ -660,7 +661,7 @@ def _nut(d):
 def _latch_sizes(p):
     n, c, d = p.nozzle, p.clearance, p.screw_diameter
     flats, nut = _nut(d)
-    z = {"r": d / 2, "nut_flats": flats + 2 * c, "nut_depth": nut + 0.6}
+    z = {"r": d / 2, "nut_flats": flats + 2 * p.nut_clearance, "nut_depth": nut + 0.6}
     z["ear"] = z["nut_flats"] / math.sqrt(3) + 2 * n  # ear radius around the screw
     z["ear_head"] = max(4 * n, 0.6 * d)
     z["ear_nut"] = z["nut_depth"] + 3 * n
