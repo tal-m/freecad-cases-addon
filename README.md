@@ -101,6 +101,8 @@ the lip at the bottom outward; for flat ones, put a fingertip behind the lower e
 ## Limits
 
 - The gasket is for splashes, not immersion.
+- The gasket's sealing lip needs a wall of about 3 nozzle widths. Up to about 4 it is short and
+  stiffer, with a warning; below 3 the gasket is a plain flat ring.
 - A small lip on the inner edge of the base's rim holds the gasket in place, if the wall is wide
   enough. Stretch the gasket around it.
 - The gasket is drawn as printed, so its lip overlaps the lid in the assembly view.

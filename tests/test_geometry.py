@@ -82,6 +82,8 @@ VARIANTS = {
     "drop": dict(hooks=True, teardrop=True, latch_count=2),
     "drop_flat_m2": dict(hooks=True, teardrop=True, flat_latch=True, screw_diameter=2, screw_length=12),
     "drop_m4": dict(hooks=True, teardrop=True, screw_diameter=4, screw_length=20, gasket=0),
+    "short_lip": dict(hooks=True, side=1.8, gasket=1.2, nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2),
+    "short_lip_n04": dict(clips=True, side=1.3, gasket=0.9),
     "drop_loose": dict(hooks=True, teardrop=True, nut_clearance=0.4),
     "drop_n06": dict(hooks=True, teardrop=True, nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=2.4),
     "latch_side1": dict(hooks=True, hinge_side=1, side=1.2),
@@ -269,12 +271,14 @@ def check(name, wire, variant):
     expect(v < 0.02, f"base/lid collide {v:.3f}")
     v = common(r.base, r.gasket)
     expect(v < 0.02, f"base/gasket collide {v:.3f}")
-    if p.gasket > 0 and p.side >= 2:
+    if p.gasket > 0 and p.side >= 2.7 * p.nozzle + 0.11:
         # A lip on the base holds the gasket, level with the part that does not bend.
         for d in (V(0.5, 0, 0), V(-0.5, 0, 0), V(0, 0.5, 0), V(0, -0.5, 0)):
             expect(common(r.base, moved(r.gasket, d)) > 0.05, "gasket can slide off")
         flat = [f.BoundBox.ZMin for f in r.gasket.Faces if f.BoundBox.ZLength < 1e-6]
         level = min(q for q in flat if q > p.split_height + 0.01)
+        if abs(r.gasket.BoundBox.ZLength - p.gasket) < 1e-6:  # a plain flat ring
+            level = p.split_height + p.gasket / 2
         lip = [f for f in r.base.Faces if f.BoundBox.ZLength < 1e-6 and abs(f.BoundBox.ZMin - level) < 1e-6]
         expect(sum(f.Area for f in lip) > 0.8 * p.nozzle * r.gasket.BoundBox.XLength, "lip is not level with the gasket")
         expect(level < p.split_height + p.gasket - 0.1, "lip could touch the lid")

@@ -404,11 +404,31 @@ def _gasket(outline, p, res, thickness):
     """
     z = p.split_height
     foot_min = 2 * p.layer
-    lip = 1.1 * p.nozzle
-    run = p.side - lip - 0.3  # horizontal room for the sealing lip, which spreads when bent
+    lip, margin = 1.1 * p.nozzle, 0.3  # the sealing lip spreads when bent
+    supple = 2 * p.nozzle  # a lip this tall bends easily
     squeeze = min(p.nozzle, thickness / 4)
-    rise = min(run, thickness + squeeze - foot_min)
-    sealing = rise >= 2 * p.nozzle
+    rise = min(p.side - lip - margin, thickness + squeeze - foot_min)
+    if rise < supple:
+        # A short lip is stiffer: make it thinner and bend it less.
+        lip = p.nozzle
+        room = p.side - lip - margin
+        share = max(0.0, min(1.0, min(room, thickness + squeeze - foot_min) / supple))
+        squeeze = max(squeeze * share, min(squeeze, 0.2))
+        rise = min(room, thickness + squeeze - foot_min)
+    sealing = rise >= 1.35 * p.nozzle
+    if sealing and rise < supple - 1e-6 and p.gasket > 0:
+        wall = supple + 1.1 * p.nozzle + margin
+        height = max((supple + foot_min) / 1.25, supple + foot_min - p.nozzle)
+        wanted = []
+        if p.side < wall:
+            wanted.append(f"a side wall of {math.ceil(20 * wall - 1e-6) / 20:.2f} mm")
+        if thickness < height:
+            wanted.append(f"a gasket of {math.ceil(20 * height - 1e-6) / 20:.2f} mm")
+        res.warnings.append(
+            "The gasket's sealing lip is short, so it is stiffer and seals with less reserve; "
+            + " and ".join(wanted or ["a thicker side wall"])
+            + " would give it full height."
+        )
     if not sealing and p.gasket > 0:
         res.warnings.append(
             "The gasket is too thin or the wall too narrow for a sealing lip, so the gasket "
@@ -419,7 +439,7 @@ def _gasket(outline, p, res, thickness):
     # The retaining lip is level with the part of the gasket that does not bend.
     stop, gap = 1.2 * p.nozzle, 0.1
     height = foot if sealing else thickness / 2
-    keep = p.side - stop - gap >= 2 * lip and height >= 2 * p.layer
+    keep = p.side - stop - gap >= 1.5 * p.nozzle - 1e-6 and height >= 2 * p.layer
     inner = stop + gap if keep else 0
     retainer = None
     if keep:
