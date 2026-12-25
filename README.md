@@ -7,7 +7,9 @@ of the case. Everything updates when the outline or a parameter changes.
 
 Developed and tested with FreeCAD 26.3.
 
-![Cross-sections through both closures](docs/sections.png)
+![Snap tabs and separate clips](docs/sections.png)
+
+![Hooks and latches](docs/latch.png)
 
 ## Install
 
@@ -40,26 +42,42 @@ generated faces, so they stay put when the case changes.
 | Gasket thickness | Thickness when closed; 0 means no gasket |
 | Nozzle diameter, layer height | Used to size walls, tabs and the gasket lip |
 | Fit clearance | Gap per side between mating parts |
-| Closure type | *Snap tabs*, or *Separate clips* that slide on and clamp harder |
-| Tab or clip width, spacing | Narrower tabs are used automatically on tight curves |
-| Snap engagement | How far the snap catches; more holds harder. Follows the nozzle by default |
+| Closure type | *Snap tabs*; *Separate clips* that slide on and clamp harder; or *Hooks and latches* |
+| Tab, clip or hook width, spacing | Narrower tabs are used automatically on tight curves |
+| Snap engagement | How far a snap or latch flexes to close; more holds harder. Follows the nozzle by default |
+| Hinge side | *Hooks and latches:* 0 puts the hooks on the longest suitable side, 1 on the next, and so on |
+| Number of latches | *Hooks and latches:* how many latches opposite the hooks |
+| Screw diameter, length | *Hooks and latches:* length is without the head, and sets the latch width |
+
+## Hooks and latches
+
+The back of the lid tilts in under ledges on the base; the front is held by latches. The lid
+comes off completely when opened.
+
+Each latch needs **two screws and two nuts**: the latch turns on the one in the lid and clicks
+under the one in the base. The *Hardware* property lists what to buy. Plain nuts sit flush in
+their pockets when the screw length is as entered. Tighten the screws only until snug; the latch
+must turn freely. A drop of thread locker keeps the nuts in place.
 
 ## Print
 
-No supports are needed; no overhang is steeper than 45 degrees.
+No supports are needed: overhangs are at most 45 degrees, apart from short bridges over the latch
+screw holes and nut pockets.
 
 | Part | Material | Orientation |
 |---|---|---|
 | Base | PETG | Floor on the bed |
 | Lid | PETG | Top on the bed (flip it) |
 | Clip | PETG | As modelled, standing on its end; print one per position (see *Tab Count*) |
+| Latch | PETG | As modelled, lying on its side; print one per position |
 | Gasket | TPU | As modelled, flat side down |
 
 Print a small test case first to tune **Fit clearance**: raise it if parts bind, lower it if
 they are loose. If the snap is too weak or strong, change **Snap engagement**.
 
 Snap tabs open by pushing up on the skirt's lower edge, one side at a time. Clips slide on
-along the wall and wedge tight; push them back the same way to release.
+along the wall and wedge tight; push them back the same way to release. Latches open by pulling
+the lip at the bottom outward.
 
 ## Limits
 

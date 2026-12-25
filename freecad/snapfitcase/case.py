@@ -15,7 +15,9 @@ from . import geometry
 
 V = App.Vector
 ICONS = os.path.join(os.path.dirname(__file__), "icons")
-CLOSURES = ["Snap tabs", "Separate clips"]
+CLOSURES = ["Snap tabs", "Separate clips", "Hooks and latches"]
+SNAP, CLIPS, LATCHES = CLOSURES
+EXTRA_PART = {CLIPS: "Clip", LATCHES: "Latch"}  # what the Clip body holds
 
 # name, type, group, default, description
 PARAMETERS = [
@@ -33,12 +35,19 @@ PARAMETERS = [
     ("FitClearance", "App::PropertyLength", "Printing", 0.15,
      "Gap per side between mating parts. Raise it if parts bind, lower it if they are loose"),
     ("Closure", "App::PropertyEnumeration", "Closure", CLOSURES,
-     "Snap tabs on the lid, or separate slide-on clips that clamp harder"),
-    ("TabWidth", "App::PropertyLength", "Closure", 12.0, "Width of each tab or clip"),
+     "Snap tabs on the lid, separate slide-on clips, or hooks on one side with latches opposite"),
+    ("TabWidth", "App::PropertyLength", "Closure", 12.0, "Width of each tab, clip or hook"),
     ("TabSpacing", "App::PropertyLength", "Closure", 40.0,
-     "Approximate distance between tabs or clips"),
+     "Approximate distance between tabs, clips or hooks"),
     ("SnapEngagement", "App::PropertyLength", "Closure", 0.4,
-     "How far the snap ridge catches. More holds harder"),
+     "How far the snap or latch must flex to close. More holds harder"),
+    ("HingeSide", "App::PropertyInteger", "Latches", 0,
+     "Side with the hooks: 0 is the longest suitable side, 1 the next, and so on"),
+    ("LatchCount", "App::PropertyInteger", "Latches", 1, "Number of latches opposite the hooks"),
+    ("ScrewDiameter", "App::PropertyLength", "Latches", 3.0,
+     "Nominal screw diameter, e.g. 2 for M2 or 3 for M3. Each latch takes two screws and nuts"),
+    ("ScrewLength", "App::PropertyLength", "Latches", 16.0,
+     "Screw length without the head. It sets the width of the latches"),
 ]
 SHAPES = ("BaseShape", "LidShape", "GasketShape", "ClipShape")
 
@@ -139,7 +148,8 @@ class Case:
         for name, kind, group, default, text in PARAMETERS:
             if add(kind, name, group, text):
                 setattr(obj, name, default)
-        add("App::PropertyInteger", "TabCount", "Result", "Number of tabs or clips", read_only)
+        add("App::PropertyInteger", "TabCount", "Result", "Number of tabs, clips or latches", read_only)
+        add("App::PropertyString", "Hardware", "Result", "Screws and nuts to buy", read_only)
         add("App::PropertyFloat", "TabStrainPercent", "Result",
             "Estimated peak strain in a tab when it snaps", read_only)
         add("App::PropertyString", "Notes", "Result", "Warnings from the last recompute", read_only)
@@ -151,6 +161,10 @@ class Case:
 
     def onDocumentRestored(self, obj):
         self._add_properties(obj)
+        if obj.getEnumerationsOfProperty("Closure") != CLOSURES:  # saved by an older version
+            current = obj.Closure
+            obj.Closure = CLOSURES
+            obj.Closure = current
 
     def execute(self, obj):
         frame, wire, warnings = read_source(obj.Source, obj.Reversed)
@@ -169,7 +183,12 @@ class Case:
                 engagement=obj.SnapEngagement.Value,
                 tab_width=obj.TabWidth.Value,
                 tab_spacing=obj.TabSpacing.Value,
-                clips=obj.Closure == CLOSURES[1],
+                clips=obj.Closure == CLIPS,
+                hooks=obj.Closure == LATCHES,
+                hinge_side=obj.HingeSide,
+                latch_count=obj.LatchCount,
+                screw_diameter=obj.ScrewDiameter.Value,
+                screw_length=obj.ScrewLength.Value,
             ),
         )
         obj.Frame = frame
@@ -180,6 +199,7 @@ class Case:
         obj.ClipPlacements = result.clip_placements
         obj.ClipPlacement = result.clip_placements[0]
         obj.TabCount = len(result.tabs)
+        obj.Hardware = result.hardware
         obj.TabStrainPercent = round(100 * result.strain, 2)
         warnings += result.warnings
         notes = " ".join(warnings)
@@ -198,7 +218,7 @@ def in_use(case, part):
     if part == "Gasket":
         return case.GasketThickness.Value > 0
     if part == "Clip":
-        return case.Closure == CLOSURES[1]
+        return case.Closure in EXTRA_PART
     return True
 
 
@@ -206,6 +226,13 @@ def _follow_use(obj, target):
     """Show or hide a part when it starts or stops being used, and only then,
     so that hiding a part by hand is respected."""
     used = in_use(obj.Case, obj.Part)
+    if obj.Part == "Clip" and used and target is not None:
+        # The same body holds clips or latches; keep its name right unless the user renamed it.
+        name = EXTRA_PART[obj.Case.Closure]
+        plural = {"Clip": "clips", "Latch": "latches"}
+        labels = {n: n if target is not obj else f"Other {plural[n]} (display only)" for n in plural}
+        if target.Label in labels.values() and target.Label != labels[name]:
+            target.Label = labels[name]
     if used != obj.InUse:
         obj.InUse = used
         if App.GuiUp and target is not None and target.ViewObject:

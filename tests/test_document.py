@@ -112,6 +112,32 @@ def closures():
 
 
 
+def latches():
+    doc = App.newDocument("CaseTest")
+    sk = rectangle(doc, 90, 50)
+    case = model.create(doc, sk)
+    case.Closure = "Hooks and latches"
+    case.LatchCount = 2
+    doc.recompute()
+    expect(all(o.isValid() for o in doc.Objects) and case.TabCount == 2, "hooks and latches build")
+    expect("4 screws M3 x 16" in case.Hardware, "hardware: " + case.Hardware)
+    expect(doc.Clip.Label == "Latch" and "latches" in doc.OtherClips.Label, "bodies are renamed")
+    parts = [doc.Clip.Shape] + doc.OtherClips.Shape.Solids
+    expect(len(parts) == 2 and all(s.common(doc.Base.Shape).Volume + s.common(doc.Lid.Shape).Volume < 0.02 for s in parts), "latches sit in place")
+    front = min(s.BoundBox.YMin for s in parts)
+    expect(front < -8 and doc.Base.Shape.BoundBox.YMax < 60, "latches in front, hooks at the back")
+    case.HingeSide = 1
+    doc.recompute()
+    expect(doc.Clip.Shape.BoundBox.YMax > 55, "hinge side 1 swaps them")
+    case.setExpression("LatchCount", "TotalHeight > 20 mm ? 1 : 2")
+    case.ScrewDiameter, case.ScrewLength = 2, 12
+    doc.recompute()
+    expect(case.TabCount == 1 and "2 screws M2 x 12" in case.Hardware, "formula and M2 screws: " + case.Hardware)
+    case.Closure = "Separate clips"
+    doc.recompute()
+    expect(doc.Clip.Label == "Clip" and case.Hardware == "", "back to clips")
+
+
 def recovery():
     doc = App.newDocument("CaseTest")
     case = model.create(doc, rectangle(doc, 60, 40))
@@ -158,8 +184,8 @@ def sources():
 
 
 try:
-    for name in os.environ.get("PART", "basics,closures,recovery,sources").split(","):
-        {"basics": basics, "closures": closures, "recovery": recovery, "sources": sources}[name]()
+    for name in os.environ.get("PART", "basics,closures,latches,recovery,sources").split(","):
+        {"basics": basics, "closures": closures, "latches": latches, "recovery": recovery, "sources": sources}[name]()
 except Exception:
     failures += 1
     traceback.print_exc()

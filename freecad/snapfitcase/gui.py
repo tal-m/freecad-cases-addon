@@ -22,9 +22,13 @@ LABELS = {
     "LayerHeight": "Layer height",
     "FitClearance": "Fit clearance",
     "Closure": "Type",
-    "TabWidth": "Tab or clip width",
+    "TabWidth": "Tab, clip or hook width",
     "TabSpacing": "Approximate spacing",
     "SnapEngagement": "Snap engagement",
+    "HingeSide": "Hinge side (0 = longest)",
+    "LatchCount": "Number of latches",
+    "ScrewDiameter": "Screw diameter",
+    "ScrewLength": "Screw length",
 }
 
 
@@ -54,10 +58,16 @@ class CasePanel:
                 widget.setCurrentText(getattr(case, name))
                 widget.currentTextChanged.connect(lambda text, n=name: self.set(n, text))
             else:
-                widget = loader.createWidget("Gui::QuantitySpinBox")
-                widget.setProperty("unit", "mm")
-                widget.setProperty("minimum", 0.0)
-                widget.setProperty("singleStep", 1.0 if _default >= 5 else 0.1)
+                whole = kind == "App::PropertyInteger"
+                widget = loader.createWidget("Gui::IntSpinBox" if whole else "Gui::QuantitySpinBox")
+                if not whole:
+                    widget.setProperty("unit", "mm")
+                if whole:
+                    widget.setProperty("minimum", _default)
+                    widget.setProperty("maximum", 99)
+                else:
+                    widget.setProperty("minimum", 0.0)
+                    widget.setProperty("singleStep", 1.0 if _default >= 5 else 0.1)
                 widget.setProperty("value", getattr(case, name))
                 binding = Gui.ExpressionBinding(widget)
                 binding.bind(case, name)
@@ -66,13 +76,14 @@ class CasePanel:
                 # from an earlier panel, and then widget.valueChanged belongs to the dead one.
                 QtCore.QObject.connect(
                     widget,
-                    QtCore.SIGNAL("valueChanged(double)"),
+                    QtCore.SIGNAL("valueChanged(int)" if whole else "valueChanged(double)"),
                     lambda _v, n=name: self.changed(n),
                 )
             widget.setToolTip(tip)
             widget.setObjectName(name)
             self.inputs[name] = widget
             groups[group].addRow(LABELS[name], widget)
+        self.latch_box = groups["Latches"].parentWidget()
         self.reverse = QtWidgets.QCheckBox("Build on the other side of the plane")
         self.reverse.setChecked(case.Reversed)
         self.reverse.toggled.connect(lambda on: self.set("Reversed", on))
@@ -96,12 +107,14 @@ class CasePanel:
     def changed(self, name):
         if not self.has_formula(name):
             value = self.inputs[name].property("value")
-            if abs(value.Value - getattr(self.case, name).Value) > 1e-9:
+            now = getattr(self.case, name)
+            if abs(float(getattr(value, "Value", value)) - float(getattr(now, "Value", now))) > 1e-9:
                 setattr(self.case, name, value)
         self.timer.start()
 
     def enable(self):
-        self.inputs["SnapEngagement"].setEnabled(self.case.Closure == model.CLOSURES[0])
+        self.inputs["SnapEngagement"].setEnabled(self.case.Closure != model.CLIPS)
+        self.latch_box.setVisible(self.case.Closure == model.LATCHES)
 
     def recompute(self):
         self.doc.recompute()
@@ -120,8 +133,12 @@ class CasePanel:
         if not self.case.isValid():
             self.message.setText(f"<b>Cannot build:</b> {self.case.getStatusString()}")
             return False
-        kind = "clips" if self.case.Closure == model.CLOSURES[1] else "tabs"
-        self.message.setText(f"{self.case.TabCount} {kind}. {self.case.Notes}")
+        kind = {model.SNAP: "tab", model.CLIPS: "clip", model.LATCHES: "latch"}[self.case.Closure]
+        count = self.case.TabCount
+        if count != 1:
+            kind += "es" if kind == "latch" else "s"
+        hardware = f" Needs {self.case.Hardware}." if self.case.Hardware else ""
+        self.message.setText(f"{count} {kind}.{hardware} {self.case.Notes}")
         return True
 
     def accept(self):

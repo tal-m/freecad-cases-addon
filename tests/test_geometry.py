@@ -70,8 +70,77 @@ VARIANTS = {
     "short_nogasket": dict(split_height=4, gasket=0),
     "thin_clips": dict(clips=True, side=0.6),
     "clips": dict(clips=True),
+    "latch": dict(hooks=True, latch_count=2),
+    "latch_nogasket": dict(hooks=True, gasket=0),
+    "latch_m2": dict(hooks=True, screw_diameter=2, screw_length=12, latch_count=2),
+    "latch_n06": dict(hooks=True, nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=2.4),
+    "latch_side1": dict(hooks=True, hinge_side=1, side=1.2),
     "clips_nogasket": dict(clips=True, gasket=0),
 }
+
+
+def slices(shape, along, positions):
+    result = []
+    for x in positions:
+        wires = shape.slice(along, x)
+        faces = Part.makeFace(wires, "Part::FaceMakerBullseye") if wires else None
+        result.append(faces)
+    return result
+
+
+def swings(r, p):
+    """Raise the front of the lid in steps; at each angle some small shift must be free.
+
+    The motion stays in planes across the hooks, so 2D slices show every collision in them.
+    """
+    place = r.hooks[0].placement
+    out = place.Rotation.multVec(V(0, -1, 0))
+    along = place.Rotation.multVec(V(1, 0, 0))
+    pivot = place.Base + out * 5 * p.nozzle + V(0, 0, p.split_height + p.gasket)
+    spots = {round(t.placement.Base.dot(along), 3) for t in r.hooks}
+    for t in r.tabs:
+        for e in (-0.5 * p.screw_length + 0.8, 0.5 * p.screw_length - 0.8, 0):
+            spots.add(round(t.placement.multVec(V(e, 0, 0)).dot(along), 3))
+    box = [v.Point.dot(along) for v in r.base.Vertexes]
+    lo, hi = min(box), max(box)
+    spots |= {round(lo + (hi - lo) * f, 3) for f in (0.02, 0.2, 0.5, 0.8, 0.98)}
+    spots = sorted(spots)
+    front = App.Rotation(along, 10).multVec(out * -1)
+    assert front.z > 0, "the simulated lid must open upward"
+    pairs = [q for q in zip(slices(r.base, along, spots), slices(r.lid, along, spots)) if all(q)]
+    shift = 0.0
+    for angle in (1, 2, 4, 8, 15, 25, 40):
+        found = None
+        for k in range(0, 40):
+            for dz in (0, 0.2, 0.5, 1.0):
+                for i, (base, lid) in enumerate(pairs):
+                    q = lid.copy()
+                    q.rotate(pivot, along, angle)
+                    q.translate(out * (shift + 0.1 * k) + V(0, 0, dz))
+                    if base.common(q).Area > 0.02:
+                        pairs.insert(0, pairs.pop(i))  # likely to collide again: try it first
+                        break
+                else:
+                    found = shift + 0.1 * k
+                    break
+            if found is not None:
+                break
+        if found is None:
+            return f"lid jams at {angle} degrees"
+        shift = found
+    return "" if shift < 6 else "lid needs too large a shift"
+
+
+def bridges(shape, up, bed):
+    """Flat ceilings short enough to print as bridges (over screw holes and nut pockets)."""
+    found = []
+    for f in shape.Faces:
+        b = f.BoundBox
+        if f.Surface.TypeId == "Part::GeomPlane" and b.ZLength < 1e-6 and f.normalAt(0, 0).dot(up) < -0.99:
+            e = sorted(q.Length for q in f.Edges)
+            if e[0] < 4.2 and f.Area < 25 and abs(b.ZMin - bed) > 0.01:
+                found.append(f.Area)
+    return found
 
 
 def overhang(shape, up):
@@ -118,6 +187,10 @@ def check(name, wire, variant):
     for n, (s, u) in parts.items():
         expect(s.isValid() and len(s.Solids) == 1 and s.isClosed(), f"{n} not a valid solid")
         o = overhang(s, u)
+        if p.hooks and n in ("base", "lid"):
+            spans = bridges(s, u, s.BoundBox.ZMin if u.z > 0 else s.BoundBox.ZMax)
+            expect(len(spans) == 3 * len(r.tabs), f"{n} has {len(spans)} bridges")
+            o -= sum(spans)
         expect(o < 0.05, f"{n} overhang {o:.2f} mm2")
     inner = g.Outline(wire).prism(0, 0, p.total_height)
     for n in ("base", "lid", "gasket"):
@@ -128,10 +201,28 @@ def check(name, wire, variant):
     v = common(r.base, r.gasket)
     expect(v < 0.02, f"base/gasket collide {v:.3f}")
     # Lifting the lid must meet resistance.
-    lifted = moved(r.lid, up * (0.5 if not p.clips else 0.3))
-    if p.side < 1.3 or p.split_height < 10:
+    lifted = moved(r.lid, up * (0.3 if p.clips else 0.5))
+    if (p.side < 1.3 and not p.hooks) or p.split_height < 10:
         expect(any("side wall" in w or "tabs are only" in w for w in r.warnings), "no warning given")
-    if not p.clips:
+    if p.hooks:
+        out = r.hooks[0].placement.Rotation.multVec(V(0, -1, 0))
+        expect(common(r.base, lifted) > 0.3 * len(r.hooks), "hooks do not hold the lid down")
+        expect(common(r.base, moved(r.lid, out * 0.6)) > 0.1, "lid slides off the hooks")
+        for pl, t in list(zip(r.clip_placements, r.tabs))[:1]:
+            c = r.clip.copy()
+            c.Placement = pl.multiply(c.Placement)
+            z = g._latch_sizes(p)
+            axis = t.placement.multVec(V(0, -z["out"], 0))
+            for angle in (0, 20, 45, 70, 95):
+                for n in ("base", "lid"):
+                    q = c.copy()
+                    top = c.BoundBox.ZMax - z["eye"]
+                    q.rotate(V(axis.x, axis.y, top), t.placement.Rotation.multVec(V(1, 0, 0)), -angle)
+                    v = common(q, parts[n][0])
+                    expect(v < 0.02, f"latch at {angle} degrees hits the {n}: {v:.3f}")
+        jam = swings(r, p)
+        expect(not jam, jam)
+    elif not p.clips:
         v = common(r.base, lifted)
         expect(v > 0.02 * len(r.tabs), f"snap does not engage {v:.3f}")
         # A tab only has to flex by the engagement.

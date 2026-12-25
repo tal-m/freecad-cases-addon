@@ -39,7 +39,12 @@ class Params:
     engagement: float
     tab_width: float
     tab_spacing: float
-    clips: bool
+    clips: bool = False
+    hooks: bool = False  # hooks along one side, latches opposite
+    hinge_side: int = 0
+    latch_count: int = 1
+    screw_diameter: float = 3.0
+    screw_length: float = 16.0
 
 
 @dataclass
@@ -57,6 +62,8 @@ class Result:
     clip: Part.Shape = None  # in printing orientation
     clip_placements: list = field(default_factory=list)
     tabs: list = field(default_factory=list)
+    hooks: list = field(default_factory=list)
+    hardware: str = ""
     strain: float = 0.0
     warnings: list = field(default_factory=list)
 
@@ -363,7 +370,8 @@ def _check(p, res):
     if p.split_height + p.gasket >= p.total_height:
         raise CaseError("Split height plus gasket thickness must be below the total height.")
     # Only refuse what cannot exist; a merely weak wall gets a warning.
-    groove = 0 if p.clips else p.engagement + p.clearance
+    solid_wall = p.clips or p.hooks
+    groove = 0 if solid_wall else p.engagement + p.clearance
     if p.side < groove + 0.05 - 1e-6:
         raise CaseError(
             f"Side wall thickness must be at least {groove + 0.05:.2f} mm, or the snap groove cuts "
@@ -371,7 +379,7 @@ def _check(p, res):
         )
     left = p.side - groove
     if left < 2 * p.nozzle - 1e-6:
-        where = "The side wall is" if p.clips else "Behind the snap groove the side wall is only"
+        where = "The side wall is" if solid_wall else "Behind the snap groove the side wall is only"
         risk = (
             "less than one nozzle width, so it may print with gaps"
             if left < p.nozzle - 1e-6
@@ -627,6 +635,338 @@ def _clips(outline, p, res, base_outer=None, base_inner=None, lid_outer=None, li
     return base, lid
 
 
+# --------------------------------------------------------------------------
+# Hooks along one side, screw-pivoted latches opposite
+# --------------------------------------------------------------------------
+
+# Nominal diameter: (nut width across flats, nut thickness), ISO 4032
+NUTS = {2.0: (4.0, 1.6), 2.5: (5.0, 2.0), 3.0: (5.5, 2.4), 4.0: (7.0, 3.2), 5.0: (8.0, 4.7)}
+
+
+def _nut(d):
+    sizes = sorted(NUTS)
+    return tuple(float(np.interp(d, sizes, [NUTS[k][i] for k in sizes])) for i in (0, 1))
+
+
+def _latch_sizes(p):
+    n, c, d = p.nozzle, p.clearance, p.screw_diameter
+    flats, nut = _nut(d)
+    z = {"r": d / 2, "nut_flats": flats + 2 * c, "nut_depth": nut + 0.6}
+    z["ear"] = z["nut_flats"] / math.sqrt(3) + 2 * n  # ear radius around the screw
+    z["ear_head"] = max(4 * n, 0.6 * d)
+    z["ear_nut"] = z["nut_depth"] + 3 * n
+    z["width"] = p.screw_length - z["ear_head"] - z["ear_nut"] - 2 * c
+    z["eye"] = d / 2 + c + max(3 * n, 0.5 * d)
+    z["out"] = z["ear"] + 0.5  # screw's distance from the wall
+    z["spring"] = max(d, 4 * n)  # thickness of the C-shaped spring
+    z["offset"] = d / 2 + c + 1.8 + z["spring"] / 2  # of the spring from the line of pull
+    z["jaw"] = z["spring"] + 0.2
+    z["preload"] = 0.35 * p.engagement
+    return z
+
+
+def _latch_parts(p, z, rise, sag):
+    """(ears, tongue groove, ear cuts, latch) for the base side, from the parting plane.
+
+    rise: distance of each screw from the parting plane.
+    """
+    c, r, out = p.clearance, z["r"], z["out"]
+    half = p.screw_length / 2
+    embed = sag + 0.4
+    front = out + z["ear"]
+    low = -(rise + (math.sqrt(2) - 1) * z["ear"])
+    t0, tw = c + 0.4, 1.2  # ridge that keeps the lid from sliding toward the hooks
+
+    def ear_profile(ridge):
+        top = [(t0, 0), (t0 + tw, tw), (t0 + 2 * tw, 0)] if ridge else []
+        return [(-embed, 0)] + top + [(front, 0), (front, low), (-embed, low - front - embed)]
+
+    spans = ((-half, -half + z["ear_head"]), (half - z["ear_nut"], half))
+    base_ears = [_extrude(ear_profile(True), a, b) for a, b in spans]
+    lid_ears = [_mirror(_extrude(ear_profile(False), a, b)) for a, b in spans]
+    e = c * math.sqrt(2)
+    notch = _extrude(
+        [(t0 - e, 0), (t0 + tw, tw + e), (t0 + 2 * tw + e, 0), (t0 + tw, -1)], -half - 1, half + 1
+    )
+
+    # Screw hole with a roof that prints as a short bridge, and a hexagonal nut pocket.
+    rh = r + c
+    k, q = rh / math.sqrt(2), rh * (math.sqrt(2) - 1)
+    hole = Part.makeCylinder(rh, 2 * half + 2, V(-half - 1, -out, -rise), V(1, 0, 0)).fuse(
+        _extrude(
+            [(out - k, k - rise), (out - q, rh - rise), (out + q, rh - rise), (out + k, k - rise)],
+            -half - 1,
+            half + 1,
+        )
+    )
+    corner = z["nut_flats"] / math.sqrt(3)
+    hexagon = [
+        (out + corner * math.cos(i * math.pi / 3), -rise + corner * math.sin(i * math.pi / 3))
+        for i in range(6)
+    ]
+    cuts = [hole, _extrude(hexagon, half - z["nut_depth"], half + 1)]
+
+    # The latch hangs from the lid's screw and its jaw closes under the base's screw.
+    x0 = -half + z["ear_head"] + c
+    x1 = x0 + z["width"]
+    inner = out + z["offset"] - z["spring"] / 2
+    outer = inner + z["spring"]
+    seat = -rise - r + z["preload"]
+    floor = seat - z["jaw"]
+    crest = 0.67 * r
+    tip = r + 1.5
+    detent = p.engagement - z["preload"]
+    jaw = [
+        (inner + 0.1, seat + 1),
+        (inner - 1, seat),
+        (out, seat),
+        (out - crest, seat + detent),
+        (out - tip, seat + detent - 0.7 * (tip - crest)),
+        (out - tip, floor + 1),
+        (out - tip + 1, floor),
+        (outer + 4, floor),  # lip to pull on
+        (outer + 4, floor + 2),
+        (outer + 3, floor + 2.4),
+        (outer - 0.1, floor + 2.4),
+        (outer - 0.1, seat + 1),
+    ]
+    eye = z["eye"]
+    latch = _extrude([(inner, floor + 0.1), (outer, floor + 0.1), (outer, rise + eye), (inner, rise + eye)], x0, x1)
+    latch = latch.fuse(
+        [
+            _extrude(jaw, x0, x1),
+            _extrude([(out, rise - eye), (outer - 0.1, rise - eye), (outer - 0.1, rise + eye), (out, rise + eye)], x0, x1),
+            _extrude([(inner - 1, rise - eye + 0.1), (inner + 0.1, rise - eye + 0.1), (inner + 0.1, rise - eye - 1)], x0, x1),
+            Part.makeCylinder(eye, x1 - x0, V(x0, -out, rise), V(1, 0, 0)),
+        ]
+    ).cut(Part.makeCylinder(rh, x1 - x0 + 2, V(x0 - 1, -out, rise), V(1, 0, 0)))
+    return base_ears, lid_ears, notch, cuts, _finish(latch, "latch"), x0
+
+
+def _hook_parts(p, sag):
+    """(ledge, hook) profiles: the lid's hook tucks under a ledge on the base."""
+    n, c = p.nozzle, p.clearance
+    ledge, reach, thick, edge = 5 * n, 4 * n, 4 * n, 3 * n
+    embed = sag + 0.4
+    base = [(-embed, 0), (ledge, 0), (ledge, -edge), (-embed, -edge - ledge - embed)]
+    gap = c / 2  # vertical play
+    face = lambda o: -(edge + ledge - o) - gap  # the 45 degree face that holds the lid down
+    outer = ledge + c + thick
+    toe = ledge - reach
+    hook = [
+        (ledge + c, 0),
+        (outer, 0),
+        (outer, face(toe) - 0.5),
+        (outer - 0.6, face(toe) - 1.1),
+        (toe + 0.5, face(toe) - 1.1),
+        (toe, face(toe) - 0.6),
+        (toe, face(toe)),
+        (ledge + c, face(ledge + c)),
+    ]
+    # Above the parting plane the hook hangs from a block that flares out from the lid wall.
+    block = [(-embed, 0), (outer, 0), (outer, thick), (-embed, thick + outer + embed)]
+    return base, hook, block
+
+
+def _frame_tab(s, i, window, width):
+    origin, t, sag = s.frame(i, window)
+    rot = App.Rotation(V(0, 0, 1), math.degrees(math.atan2(t[1], t[0])))
+    return Tab(App.Placement(V(origin[0], origin[1], 0), rot), width, sag)
+
+
+def _spread(s, good, count, width, pitch):
+    """Up to count sample indices, evenly spread over the usable ones, at least pitch apart."""
+    good = np.asarray(good)
+    if not len(good):
+        return []
+    # Start after the largest gap, so that a stretch across the seam stays in one piece.
+    gaps = np.diff(np.append(good, good[0] + s.n))
+    first = (int(np.argmax(gaps)) + 1) % len(good)
+    order = np.concatenate((good[first:], good[:first] + s.n))
+    a, b = order[0] * s.step, order[-1] * s.step
+    usable = b - a + width
+    for k in range(count, 0, -1):
+        even = [a - width / 2 + usable * (j + 0.5) / k for j in range(k)]
+        # If evenly spread ones are too close together, move them out to the ends.
+        apart = [a + (b - a) * j / (k - 1) for j in range(k)] if k > 1 else even
+        for wanted in (even, apart):
+            picks = [int(order[np.argmin(np.abs(order * s.step - x))]) for x in wanted]
+            if all((y - x) * s.step >= pitch for x, y in zip(picks, picks[1:])) and (
+                k == 1 or (picks[0] + s.n - picks[-1]) * s.step >= pitch
+            ):
+                return [i % s.n for i in picks]
+    return []
+
+
+def _hinge_sides(face, s, width):
+    """Outward directions of the sides that can carry hooks, longest first."""
+    sides = {}
+    for e in face.OuterWire.Edges:
+        if e.Curve.TypeId != "Part::GeomLine" or e.Length < width:
+            continue
+        a, b = (np.array((v.X, v.Y)) for v in e.Vertexes)
+        t = (b - a) / np.hypot(*(b - a))
+        for n in (np.array((t[1], -t[0])), np.array((-t[1], t[0]))):
+            # Nothing may lie beyond the hooks, or the lid could not swing.
+            if (s.pts @ n).max() <= a @ n + 0.05:
+                angle = round(math.degrees(math.atan2(n[1], n[0])) % 360, 1)
+                sides[angle] = sides.get(angle, 0) + e.Length
+    if sides:
+        # The back (+Y) wins among equals, and the order does not depend on the edge order.
+        return sorted(sides, key=lambda q: (-round(sides[q], 2), abs((q - 90 + 180) % 360 - 180), q))
+    return [90.0, 270.0, 0.0, 180.0]
+
+
+def _hooks_and_latches(outline, p, res, base_outer, base_inner, lid_outer, lid_inner):
+    n, c, w = p.nozzle, p.clearance, p.side
+    parting = p.split_height + p.gasket
+    if p.screw_diameter < 1.5 or p.screw_diameter > 6:
+        raise CaseError("Screw diameter must be between 1.5 and 6 mm.")
+    if p.latch_count < 1:
+        raise CaseError("At least one latch is needed.")
+    if p.hinge_side < 0:
+        raise CaseError("Hinge side cannot be negative.")
+    z = _latch_sizes(p)
+    if z["width"] < 2.0:
+        raise CaseError(
+            f"The screws must be at least {p.screw_length + 2.0 - z['width']:.1f} mm long for this "
+            "diameter."
+        )
+    if z["width"] < 4.0:
+        res.warnings.append(
+            f"The latches are only {z['width']:.1f} mm wide; longer screws make them stronger."
+        )
+
+    # Place the screws far enough apart for the spring to flex gently, if there is room.
+    def strain(rise):
+        spring = 2 * rise - z["eye"] + z["r"] - z["preload"]
+        return p.engagement * z["spring"] / (2 * z["offset"] * spring)
+
+    below = max(z["ear"], z["r"] - z["preload"] + z["jaw"])
+    room_base = parting + p.bottom - below
+    room_lid = p.total_height + p.top - parting - max(z["ear"], z["eye"])
+    least = z["ear"] + 0.2
+    if room_base < least - 1e-6:
+        raise CaseError(
+            f"Split height must be at least {p.split_height + least - room_base:.1f} mm for "
+            "latches with these screws."
+        )
+    if room_lid < least - 1e-6:
+        raise CaseError(
+            f"Total height must be at least {p.total_height + least - room_lid:.1f} mm for "
+            "latches with these screws and this split height."
+        )
+    rise = least
+    while strain(rise) > TARGET_STRAIN and rise < min(room_base, room_lid) - 0.1:
+        rise += 0.1
+    res.strain = strain(rise)
+    if res.strain > MAX_STRAIN:
+        res.warnings.append(
+            f"The latches are short and stiff ({100 * res.strain:.1f}% strain) and may wear; use "
+            "smaller screws, a lower snap engagement or a taller case."
+        )
+
+    # Hooks on the chosen side
+    face = outline.at(w)
+    s = _Sampled(face)
+    sides = _hinge_sides(face, s, min(p.tab_width, 8.0))
+    angle = math.radians(sides[p.hinge_side % len(sides)])
+    normal = np.array((math.cos(angle), math.sin(angle)))
+    far = (s.pts @ normal).max()
+    hook_width, picks = p.tab_width, []
+    while not picks:
+        frames = [s.frame(i, hook_width) for i in range(s.n)]
+        aligned = [
+            i
+            for i, q in enumerate(frames)
+            if q and np.array((q[1][1], -q[1][0])) @ normal > 0.9998
+            and q[0] @ normal > far - 0.05
+            and q[2] <= 1.0
+        ]
+        count = max(1, round((len(aligned) * s.step + hook_width) / p.tab_spacing))
+        picks = _spread(s, aligned, max(2, count), hook_width, 1.5 * hook_width)
+        if not picks:
+            hook_width *= 0.8
+            if hook_width < 4:
+                raise CaseError("There is no room for a hook there; choose another hinge side.")
+    hooks = [_frame_tab(s, i, hook_width, hook_width) for i in picks]
+
+    # Latches opposite, or as nearly opposite as the outline allows
+    length = p.screw_length
+    window = length + 2
+    reach = z["out"] + z["offset"] + z["spring"] + 5
+    picks = []
+    sags = s.sags(window)
+    # Prefer flat places facing away from the hooks.  On a curved wall the mounts reach back.
+    for max_sag in (1.0, 6.0):
+        facing = {}
+        for i in np.flatnonzero(sags <= max_sag):
+            q = s.frame(i, window)
+            toward = -(np.array((q[1][1], -q[1][0])) @ normal)
+            # Free space on the head's side to push the screw in.
+            if toward > 0.3 and not s.blocked(
+                q[0], q[1], -1.5 * length - 4, length / 2 + 2, reach
+            ):
+                facing[int(i)] = toward
+        for limit in (0.97, 0.3):
+            good = sorted(i for i, v in facing.items() if v >= limit)
+            found = _spread(s, good, p.latch_count, length, 2 * length + 5)
+            if len(found) > len(picks):
+                picks = found
+            if len(picks) == p.latch_count:
+                break
+        if picks:
+            break
+    if not picks:
+        raise CaseError(
+            "There is no flat enough place for a latch opposite the hooks; choose another hinge "
+            "side or shorter screws."
+        )
+    if len(picks) < p.latch_count:
+        res.warnings.append(f"Only {len(picks)} of {p.latch_count} latches fit.")
+    latches = [_frame_tab(s, i, window, z["width"]) for i in picks]
+
+    sag = max(t.sag for t in latches)
+    base_ears, lid_ears, notch, cuts, latch, x0 = _latch_parts(p, z, rise, sag)
+    ledge, hook, block = _hook_parts(p, max(t.sag for t in hooks))
+    hw = hook_width / 2
+    ledge, hook = _extrude(ledge, -hw, hw), _extrude(hook, -hw, hw)
+    block = _mirror(_extrude([(o, -v) for o, v in block], -hw, hw))
+
+    def at(shapes, tabs):
+        return [_placed(q, t, parting) for t in tabs for q in shapes]
+
+    base_cuts, base_adds = at(cuts, latches), at(base_ears, latches) + at([ledge], hooks)
+    if p.gasket > 0:
+        wide = length + p.tab_width
+        rim = _extrude([(-9, -p.gasket), (c, -p.gasket), (c, 3), (-9, 3)], -wide, wide)
+        base_adds = [
+            q.cut(_placed(rim, t, parting))
+            for t, group in [(t, base_ears) for t in latches] + [(t, [ledge]) for t in hooks]
+            for q in at(group, [t])
+        ]
+    top, bot = p.total_height + p.top, -p.bottom
+    wide = w + reach + 5
+    base = base_outer.fuse(base_adds).cut(
+        [base_inner, outline.prism(wide, bot - 60, bot)] + base_cuts
+    )
+    lid = lid_outer.fuse(at(lid_ears, latches) + at([block, hook], hooks)).cut(
+        [lid_inner, outline.prism(wide, top, top + 60)]
+        + at([_mirror(q) for q in cuts] + [notch], latches)
+    )
+    # Printed lying on its side, so that it flexes along the layers.
+    to_print = App.Placement(V(x0, 0, 0), App.Rotation(V(1, 1, 1), 120))
+    res.clip = latch.transformed(to_print.inverse().toMatrix(), True)
+    res.clip_placements = [
+        t.placement.multiply(App.Placement(V(0, 0, parting), App.Rotation())).multiply(to_print)
+        for t in latches
+    ]
+    res.tabs, res.hooks = latches, hooks
+    count = 2 * len(latches)
+    res.hardware = f"{count} screws M{p.screw_diameter:g} x {length:g} mm and {count} nuts"
+    return base, lid
+
+
 def build(wire, p):
     """Build all parts for a closed planar wire lying in the local XY plane."""
     res = Result()
@@ -641,7 +981,9 @@ def build(wire, p):
         # In the snap lid this must not reach down into the skirt's own cut.
         outline.prism(0, parting, p.total_height),
     )
-    if p.clips:
+    if p.hooks:
+        base, lid = _hooks_and_latches(outline, p, res, *shells)
+    elif p.clips:
         base, lid = _clips(outline, p, res, *shells)
     else:
         base, lid = _snap(outline, p, res, *shells)
