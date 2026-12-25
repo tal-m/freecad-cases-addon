@@ -43,7 +43,21 @@ LABELS = {
     "DividerHeight": "Divider height",
     "ContactWidth": "Contact width",
     "ContactHeight": "Contact height",
-    "ContactThickness": "Contact thickness",
+    "ContactThickness": "Contact thickness at the edges",
+    "Connections": "Connections",
+    "MetalThickness": "Metal thickness",
+    "ContactTabWidth": "Solder tab width",
+    "ContactTabLength": "Solder tab length",
+    "DimpleBase": "Dimple diameter, base",
+    "DimpleTop": "Dimple diameter, top",
+    "SpringDiameter": "Spring diameter",
+    "SpringCompressed": "Spring length, fully compressed",
+    "NubHeight": "Plus nub height",
+    "CaseLength": "Total length (0 = smallest)",
+    "CaseWidth": "Total width (0 = smallest)",
+    "CaseHeight": "Total height (0 = smallest)",
+    "HingeEdge": "Hinge edge",
+    "HingeStyle": "Hinge style",
     "DimpleHeight": "Dimple height",
     "SpringLength": "Spring length, free",
     "SpringFitted": "Spring length, with battery",
@@ -114,7 +128,7 @@ class CasePanel:
                     widget.setProperty("maximum", 6 if name == "BatteryCount" else 99)
                 else:
                     widget.setProperty("minimum", 0.0)
-                    widget.setProperty("singleStep", 1.0 if default >= 5 else 0.1)
+                    widget.setProperty("singleStep", 1.0 if default >= 5 or name.startswith("Case") else 0.1)
                 widget.setProperty("value", getattr(case, name))
                 binding = Gui.ExpressionBinding(widget)
                 binding.bind(case, name)
@@ -198,6 +212,7 @@ class CasePanel:
             return False
         if isinstance(self.case.Proxy, battery_case.BatteryCase):
             text = [f"Needs {self.case.Contacts}" + (f"; {self.case.Hardware}." if self.case.Hardware else ".")]
+            text.insert(0, f"Size {self.case.Size}.")
             self.message.setText(" ".join(text + [self.case.Notes]))
             return True
         kind = {model.SNAP: "tab", model.CLIPS: "clip", model.LATCHES: "latch"}[self.case.Closure]

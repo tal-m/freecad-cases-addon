@@ -78,24 +78,42 @@ Click **Battery case**; nothing needs to be selected. Choosing a battery type fi
 sizes of the battery and its contacts. You can change all of them, or choose *Custom*. Choosing
 another type fills them in again, except where you entered a formula.
 
-**Contact sizes vary a lot between makers. The defaults are only typical values, so measure your
-contacts before printing.**
+The contact sizes for AAA and AA were measured on one maker's contacts; those for other types are
+scaled from them. **Measure your own contacts before printing.**
 
-![Series connection, without and with batteries](docs/battery-inside.png)
+![Three batteries in series, and the same with wire channels](docs/battery-inside.png)
 
 - **Series:** the batteries alternate direction, joined by double contacts (one spring, one
   dimple). The two ends use single contacts.
-- **Parallel:** all batteries point the same way, with single contacts. Join them with a wire in
-  the channel behind the contacts. Use batteries of the same type and charge only.
+- **Parallel:** all batteries point the same way, with single contacts for you to join. Use
+  batteries of the same type and charge only.
+
+There are two ways to connect the case:
+
+- **Tabs through the floor** (default): the solder tab of each single contact goes through a
+  hole in the floor and sticks out below.
+- **Wire channels:** wires run inside, to one hole in an end wall. The case is a few mm longer.
+  Contacts with their wires drop in from above: a slit behind each contact lets the wire, or the
+  tab bent backward, into a trench. With an odd number in series, or in parallel, a wire
+  also runs along the side wall from the far end. All of this is open at the top or toward the
+  batteries, so wires are laid in after printing; only the end wall has a closed hole.
 
 | Parameter | Meaning |
 |---|---|
 | Battery diameter, length | The largest your batteries can be. Protected lithium batteries are longer |
 | Divider height | Of the thin walls between the batteries; 35% of the diameter by default |
-| Contact width, height, thickness | Of the plate that slides into the slot |
-| Dimple height, spring lengths | Measured from the plate; the spring length with a battery is about half the free length |
+| Plus nub height | How far the nub stands out at least; 0 for flat batteries |
+| Contact width, height | Of the plate that slides into the slot, without the solder tab |
+| Contact thickness at the edges | Including the small folded tabs at the sides; the slot is made for this |
+| Metal thickness | Of the sheet itself |
+| Solder tab width, length | The length is measured from the lower edge of the contact |
+| Dimple height | From the *back* of the contact to the top of the dimple |
+| Spring lengths | Measured from the plate: free, fully compressed, and with a battery |
 | Spring to dimple distance | On a double contact. It also sets the distance between the batteries |
-| Wire diameter, wire hole | For the channels, and the hole in the end wall. 0 for none |
+| Wire diameter, wire hole | *Wire channels:* for the trenches, and the hole in the end wall |
+| Total length, width, height | Outside size, with latches and everything else except the solder tabs. 0 for the smallest |
+| Hinge edge | Back or front (along the batteries), or the left or right end |
+| Hinge style | Hooks outside, or tabs on the lid that go into slots in the wall |
 | Top thickness | The lid gets thicker where a screw head needs it |
 | Screw length | Without the head for a socket cap, with it for a countersunk screw |
 | Insert hole, length | Follow the screw diameter; check your inserts' data sheet |
@@ -106,17 +124,24 @@ The rest is as for a case from an outline.
 |---|---|
 | Screws | Four, into heat-set inserts or nuts |
 | Sliding lid, snap or screw | Slides off at the end without wires. No gasket |
-| Hinged lid, screws | Hooks along the back, two screws at the front |
-| Hinged lid, inside or outside snap | Hooks along the back, snap tabs at the front |
-| Hinged lid, latch | Hooks along the back, latches on screws at the front |
+| Hinged lid, screws | Two screws opposite the hinge |
+| Hinged lid, inside or outside snap | Snap tabs opposite the hinge |
+| Hinged lid, spring catch | A V-shaped spring on the lid clicks into the wall; push its pad in to open |
+| Hinged lid, latch | Latches on screws opposite the hinge |
 | Cover over the box | Goes over the whole box and snaps in near the bottom |
 
-The hooks let go when the lid is open, so a hinged lid comes off completely.
+![Slots inside, a hinge at the end, and latches beside the batteries](docs/battery-hinges.png)
 
-**Assembly:** pass the wires through the hole, solder them to the *back* of the contacts, then
-push each contact down its slot until it clicks under the small bump. The wire goes down the
-groove behind it. With an odd number of batteries, or in parallel, one wire runs along the
-corner of the floor from the far end. With a gasket, seal the wire hole with glue or silicone.
+Either kind of hinge lets go when the lid is open, so the lid comes off completely.
+
+**Total size:** a larger size than needed is filled up with solid plastic, which the slicer fills
+sparsely. The batteries stay at the top, and centred. Extra length or width is also used to move
+screws, latches and spring catches beside the batteries if that makes the case smaller in the
+other direction; two latches then sit in cut-out
+corners. If a size is too small, the smallest possible one is used and a note says so. With extra height the solder tabs end in pockets below the case.
+
+**Assembly:** push each contact down its slot until it clicks under the small bumps; the lid also
+holds it down. Seal the tab holes or the wire hole with glue or silicone if you use a gasket.
 
 If nuts or socket caps are used, a one-layer skin closes part of each screw hole so that it
 prints without support. Push the screw or a drill through it.
@@ -156,7 +181,7 @@ Print a small test case first to tune **Fit clearance**: raise it if parts bind,
 they are loose. If the snap is too weak or strong, change **Snap engagement**.
 
 Snap tabs open by pushing up on the skirt's lower edge, one side at a time. Clips slide on
-along the wall and wedge tight; push them back the same way to release. Latches open by pulling
+along the wall and wedge tight; push them back the same way to release. Push the pad of a spring catch in to open it. Latches open by pulling
 the lip at the bottom outward; for flat ones, put a fingertip behind the lower end and pull.
 
 ## Limits
@@ -177,7 +202,7 @@ the lip at the bottom outward; for flat ones, put a fingertip behind the lower e
     freecadcmd tests/test_document.py    # PART=basics to limit
     freecadcmd tests/test_battery.py     # CLOSURE=0,1 VARIANTS=aa1,c6 to limit
     freecad tests/test_gui.py            # drives the real panel, then exits; PART=batteries or closures
-    freecad tests/test_drag.py           # drags parts; WHICH=snap, clips, latch, slide or hinge
+    freecad tests/test_drag.py           # drags parts; WHICH=snap, clips, latch, slide, hinge or slots
 
 ## License
 

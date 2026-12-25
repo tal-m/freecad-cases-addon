@@ -11,6 +11,8 @@ TYPES = list(battery.BATTERIES) + [CUSTOM]
 WIRING = ["Series", "Parallel"]
 HEADS = ["Countersunk (Phillips)", "Socket cap (hex)"]
 FASTENERS = ["Heat-set inserts", "Nuts"]
+CONNECTIONS = ["Tabs through the floor", "Wire channels"]
+HINGES = ["Hooks outside", "Slots inside"]
 
 _AA = battery.contact_defaults(battery.BATTERIES["AA"][0])
 _USUAL = "Filled in for the battery type; measure yours. "
@@ -26,30 +28,57 @@ PARAMETERS = [
     ("BatteryDiameter", "App::PropertyLength", "Batteries", 14.5, "Largest diameter"),
     ("BatteryLength", "App::PropertyLength", "Batteries", 50.5,
      "Largest length, over the plus nub. Protected lithium batteries are a few mm longer"),
+    ("NubHeight", "App::PropertyLength", "Batteries", 1.0,
+     "How far the plus nub stands out at least; 0 for flat batteries"),
     ("DividerHeight", "App::PropertyLength", "Batteries", 5.0,
      "Height of the thin walls between the batteries; low makes them easier to take out"),
+    ("Connections", "App::PropertyEnumeration", "Contacts", CONNECTIONS,
+     "Tabs through the floor: the solder tabs of the plus and minus contacts stick out below the case. "
+     "Wire channels: wires run inside to one hole; the case is a little longer"),
     ("ContactWidth", "App::PropertyLength", "Contacts", _AA["width"], _USUAL + "Width of a single contact"),
-    ("ContactHeight", "App::PropertyLength", "Contacts", _AA["height"], _USUAL + "Height of the contacts"),
-    ("ContactThickness", "App::PropertyLength", "Contacts", _AA["thickness"], _USUAL + "Plate thickness"),
+    ("DoubleContactWidth", "App::PropertyLength", "Contacts", _AA["double"], _USUAL + "Width of a double contact"),
+    ("ContactHeight", "App::PropertyLength", "Contacts", _AA["height"],
+     _USUAL + "Height of the contacts, without the solder tab"),
+    ("ContactThickness", "App::PropertyLength", "Contacts", _AA["thickness"],
+     _USUAL + "Thickness at the side edges, with their folded tabs: the slot is made for this"),
+    ("MetalThickness", "App::PropertyLength", "Contacts", _AA["metal"], _USUAL + "Thickness of the sheet itself"),
+    ("ContactTabWidth", "App::PropertyLength", "Contacts", _AA["tab"], _USUAL + "Width of the solder tab"),
+    ("ContactTabLength", "App::PropertyLength", "Contacts", _AA["tab_length"],
+     _USUAL + "How far the solder tab extends beyond the contact"),
     ("DimpleHeight", "App::PropertyLength", "Contacts", _AA["dimple"],
-     _USUAL + "How far the plus contact stands out from its plate"),
+     _USUAL + "From the back of the plus contact to the top of its dimple"),
+    ("DimpleBase", "App::PropertyLength", "Contacts", _AA["dimple_base"], _USUAL + "Dimple diameter at its base"),
+    ("DimpleTop", "App::PropertyLength", "Contacts", _AA["dimple_top"], _USUAL + "Dimple diameter at its top"),
+    ("SpringDiameter", "App::PropertyLength", "Contacts", _AA["spring_width"], _USUAL + "Largest diameter of the spring"),
     ("SpringLength", "App::PropertyLength", "Contacts", _AA["spring"],
      _USUAL + "Length of the free spring from its plate"),
-    ("SpringFitted", "App::PropertyLength", "Contacts", _AA["fitted"],
-     _USUAL + "Length of the spring when a battery presses on it; about half the free length"),
+    ("SpringCompressed", "App::PropertyLength", "Contacts", _AA["solid"],
+     _USUAL + "Length of the spring when it is fully compressed"),
+    ("SpringFitted", "App::PropertyLength", "Contacts", 4.75,
+     "Length of the spring when a battery presses on it, between the two lengths above"),
     ("BatterySpacing", "App::PropertyLength", "Contacts", 15.8,
      "Distance from the spring to the dimple on a double contact. It also spaces the batteries"),
-    ("DoubleContactWidth", "App::PropertyLength", "Contacts", 27.3, "Width of a double contact"),
     ("WireDiameter", "App::PropertyLength", "Contacts", 1.6,
-     "Outside diameter of the wires; zero for no wire channels"),
+     "Outside diameter of the wires"),
     ("WireHole", "App::PropertyLength", "Contacts", 3.6,
      "Diameter of the hole for the wires in the end wall; zero for none"),
+    ("CaseLength", "App::PropertyLength", "Case", 0.0,
+     "Outside length along the batteries, with latches and everything else; 0 for as short as possible"),
+    ("CaseWidth", "App::PropertyLength", "Case", 0.0,
+     "Outside width across the batteries, with latches and everything else; 0 for as narrow as possible"),
+    ("CaseHeight", "App::PropertyLength", "Case", 0.0,
+     "Outside height, without contact tabs below; 0 for as low as possible. Extra height goes below the batteries"),
     ("SideWallThickness", "App::PropertyLength", "Case", 2.0, "Side wall thickness"),
     ("BottomThickness", "App::PropertyLength", "Case", 1.2, "Bottom thickness"),
     ("TopThickness", "App::PropertyLength", "Case", 1.6, "Lid thickness; sunk screw heads may need more"),
     ("GasketThickness", "App::PropertyLength", "Case", 0.0,
      "Thickness of the closed gasket; zero for no gasket. Not for sliding lids"),
     ("Closure", "App::PropertyEnumeration", "Closure", battery.CLOSURES, "How the lid closes"),
+    ("HingeEdge", "App::PropertyEnumeration", "Closure", list(battery.EDGES),
+     "Edge of the lid with the hinge. Back and Front run along the batteries"),
+    ("HingeStyle", "App::PropertyEnumeration", "Closure", HINGES,
+     "Hooks outside: on the lid, under ledges on the outside. Slots inside: tabs on the lid go into slots "
+     "in the wall, and nothing sticks out"),
     ("ScrewDiameter", "App::PropertyLength", "Closure", 3.0,
      "Nominal screw diameter, e.g. 2 for M2 or 3 for M3. It fills in the usual insert size"),
     ("ScrewLength", "App::PropertyLength", "Closure", 8.0,
@@ -79,10 +108,40 @@ PARAMETERS = [
 FORMULAS = {
     "DividerHeight": "BatteryDiameter * 0.35",
     "BatterySpacing": "BatteryDiameter + 1.3 mm",
-    "DoubleContactWidth": "BatterySpacing + ContactWidth",
+    "SpringFitted": "SpringCompressed + (SpringLength - SpringCompressed) * 0.4",
     "WireHole": "WireDiameter * 2 + 0.4 mm",
     "SnapEngagement": "NozzleDiameter",
     "NutClearance": "FitClearance",
+}
+
+
+def usual_sizes(kind):
+    """{parameter: value} for a battery type."""
+    d, length = battery.BATTERIES[kind]
+    usual = battery.contact_defaults(d)
+    return {
+        "BatteryDiameter": d,
+        "BatteryLength": length,
+        "NubHeight": battery.NUBS.get(kind, 0.0),
+        "SpringFitted": round(usual["solid"] + 0.4 * (usual["spring"] - usual["solid"]), 2),
+        **{name: usual[key] for name, key in CONTACT_SIZES.items()},
+    }
+
+
+CONTACT_SIZES = {
+    "ContactWidth": "width",
+    "DoubleContactWidth": "double",
+    "ContactHeight": "height",
+    "ContactThickness": "thickness",
+    "MetalThickness": "metal",
+    "ContactTabWidth": "tab",
+    "ContactTabLength": "tab_length",
+    "DimpleHeight": "dimple",
+    "DimpleBase": "dimple_base",
+    "DimpleTop": "dimple_top",
+    "SpringDiameter": "spring_width",
+    "SpringLength": "spring",
+    "SpringCompressed": "solid",
 }
 
 
@@ -91,9 +150,15 @@ def shown(case):
     b, closure = battery, case.Closure
     screwed, latch = closure in b.SCREWED, closure == b.HINGE_LATCH
     snapped = closure in b.SNAPPED
+    hinged, wires = closure in b.HINGED, case.Connections == CONNECTIONS[1]
     nuts = screwed and case.ScrewInto == FASTENERS[1]
     inserts = screwed and not nuts
     return {
+        "HingeEdge": hinged,
+        "HingeStyle": hinged,
+        "WireDiameter": wires,
+        "WireHole": wires,
+        "ContactTabLength": not wires,
         "ScrewDiameter": screwed or latch,
         "ScrewLength": screwed,
         "ScrewHead": screwed,
@@ -143,16 +208,41 @@ class BatteryCase(model.Case):
                 setattr(obj, name, default)
         add("App::PropertyPlacement", "Frame", "Case", "Where the case stands")
         add("App::PropertyString", "Contacts", "Result", "Battery contacts to buy", 1)
+        add("App::PropertyString", "Size", "Result", "Outside length, width and height", 1)
         self._add_results(add)
         add("Part::PropertyPartShape", "ContentsShape", "Internal", "", 4)
 
     def onDocumentRestored(self, obj):
+        old = "MetalThickness" not in obj.PropertiesList  # from version 0.7.0
         self._add_properties(obj, restored=True)
+        if old:
+            self._from_0_7_0(obj)
         for name, options in (("BatteryType", TYPES), ("Closure", battery.CLOSURES)):
             if obj.getEnumerationsOfProperty(name) != options:  # saved by an older version
                 current = getattr(obj, name)
                 setattr(obj, name, options)
                 setattr(obj, name, current)
+
+    @staticmethod
+    def _from_0_7_0(obj):
+        """Keep the sizes and the wire channels.  Dimples used to be measured from the plate's front."""
+        obj.Connections = CONNECTIONS[1]
+        for path, formula in obj.ExpressionEngine:
+            # A default formula then, a size of its own now
+            if path.lstrip(".") == "DoubleContactWidth" and formula.replace(" ", "") == "BatterySpacing+ContactWidth":
+                obj.setExpression("DoubleContactWidth", None)
+        thickness = obj.ContactThickness.Value
+        obj.MetalThickness = thickness
+        dimple = next((e for path, e in obj.ExpressionEngine if path.lstrip(".") == "DimpleHeight"), None)
+        if dimple:
+            obj.setExpression("DimpleHeight", f"({dimple}) + ContactThickness")
+        else:
+            obj.DimpleHeight = obj.DimpleHeight.Value + thickness
+        usual = battery.contact_defaults(obj.BatteryDiameter.Value)
+        for name in ("ContactTabWidth", "ContactTabLength", "DimpleBase", "DimpleTop", "SpringDiameter", "SpringCompressed"):
+            setattr(obj, name, usual[CONTACT_SIZES[name]])
+        obj.SpringCompressed = min(obj.SpringCompressed.Value, 0.6 * obj.SpringFitted.Value)
+        obj.NubHeight = battery.NUBS.get(obj.BatteryType, 0.0)
 
     def onChanged(self, obj, name):
         """Fill in the usual sizes for a newly chosen battery or screw."""
@@ -167,18 +257,7 @@ class BatteryCase(model.Case):
         elif obj.BatteryType == CUSTOM:
             return
         else:
-            d, length = battery.BATTERIES[obj.BatteryType]
-            usual = battery.contact_defaults(d)
-            sizes = {
-                "BatteryDiameter": d,
-                "BatteryLength": length,
-                "ContactWidth": usual["width"],
-                "ContactHeight": usual["height"],
-                "ContactThickness": usual["thickness"],
-                "DimpleHeight": usual["dimple"],
-                "SpringLength": usual["spring"],
-                "SpringFitted": usual["fitted"],
-            }
+            sizes = usual_sizes(obj.BatteryType)
         for key, value in sizes.items():
             if not model._has_formula(obj, key):
                 model._put(obj, key, float(value))
@@ -191,12 +270,24 @@ class BatteryCase(model.Case):
                 count=obj.BatteryCount,
                 parallel=obj.Wiring == WIRING[1],
                 divider=obj.DividerHeight.Value,
+                nub=obj.NubHeight.Value,
                 pitch=obj.BatterySpacing.Value,
                 plate_width=obj.ContactWidth.Value,
                 double_width=obj.DoubleContactWidth.Value,
                 plate_height=obj.ContactHeight.Value,
                 plate_thickness=obj.ContactThickness.Value,
+                metal=obj.MetalThickness.Value,
                 dimple=obj.DimpleHeight.Value,
+                dimple_base=obj.DimpleBase.Value,
+                dimple_top=obj.DimpleTop.Value,
+                spring_width=obj.SpringDiameter.Value,
+                solid=obj.SpringCompressed.Value,
+                tab=obj.ContactTabWidth.Value,
+                tab_length=obj.ContactTabLength.Value,
+                channels=obj.Connections == CONNECTIONS[1],
+                length_total=obj.CaseLength.Value,
+                width_total=obj.CaseWidth.Value,
+                height_total=obj.CaseHeight.Value,
                 spring=obj.SpringLength.Value,
                 fitted=obj.SpringFitted.Value,
                 wire=obj.WireDiameter.Value,
@@ -209,6 +300,8 @@ class BatteryCase(model.Case):
                 layer=obj.LayerHeight.Value,
                 clearance=obj.FitClearance.Value,
                 closure=obj.Closure,
+                edge=obj.HingeEdge,
+                slots=obj.HingeStyle == HINGES[1],
                 engagement=obj.SnapEngagement.Value,
                 tab_width=obj.TabWidth.Value,
                 tab_spacing=obj.TabSpacing.Value,
@@ -225,6 +318,7 @@ class BatteryCase(model.Case):
             )
         )
         obj.Contacts = result.contacts
+        obj.Size = " x ".join(f"{v:.1f}" for v in result.size) + " mm"
         obj.ContentsShape = result.contents
         self._store(obj, result, [])
 

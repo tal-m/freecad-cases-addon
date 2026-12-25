@@ -57,6 +57,7 @@ class Tab:
     placement: App.Placement  # X along the wall, Y outward, Z up; origin on the wall
     width: float
     sag: float  # how far the wall falls away behind the origin
+    flip: bool = False  # latch mounts mirrored along X, with the nuts at the other end
 
 
 @dataclass
@@ -947,7 +948,18 @@ def _hinge_motion(p, res, hooks):
     res.lid_angle = min(110.0, math.degrees(math.acos(max(-1.0, -max(table, 0.0) / above))))
 
 
-def _hooks_and_latches(outline, p, res, base_outer, base_inner, lid_outer, lid_inner):
+def _latch_reach(p):
+    """How far a closed latch and its mounts stand out from the wall."""
+    z = _latch_sizes(p)
+    lip = z["out"] + z["offset"] + z["spring"] / 2 + (0.0 if p.flat_latch else 4.0)
+    return max(z["front"], lip)
+
+
+def _hooks_and_latches(
+    outline, p, res, base_outer, base_inner, lid_outer, lid_inner, latches=None, hangers=None
+):
+    """latches: where they go, if already known.  hangers: the lid's side of another hinge, to use
+    instead of the hooks; its motion is then up to the caller."""
     n, c, w = p.nozzle, p.clearance, p.side
     parting = p.split_height + p.gasket
     level = parting - p.latch_drop
@@ -1010,7 +1022,63 @@ def _hooks_and_latches(outline, p, res, base_outer, base_inner, lid_outer, lid_i
         )
 
     hooks, normal, s = _place_hooks(outline, p)
+    if latches is None:
+        latches = _place_latches(p, res, s, normal, z)
+    ledges = []
+    own_hinge = hangers is None
+    if own_hinge:
+        ledges, hangers = _hook_shapes(p, hooks)
+    length = p.screw_length
 
+    sag = max(t.sag for t in latches)
+    gap = 0.0
+    if p.latch_drop > 0:
+        # As the lid opens, ears below its edge first swing a little toward the base's wall.
+        origins = [np.array((t.placement.Base.x, t.placement.Base.y)) for t in latches]
+        away = max(1.0, (s.pts @ normal).max() - max(o @ normal for o in origins))
+        arm = 11 * n + c / 2
+        gap = c + 0.1 + min(p.latch_drop, arm) * arm / away
+    base_ears, lid_ears, notch, cuts, latch, x0 = _latch_parts(p, z, rise, sag, tail, gap)
+    if gap:
+        wall = _extrude([(-9, -9), (gap, -9), (gap, p.latch_drop), (-9, p.latch_drop)], -length, length)
+        lid_ears = [q.cut(wall) for q in lid_ears]
+
+    def at(shapes):
+        turned = [q.mirror(V(0, 0, 0), V(1, 0, 0)) for q in shapes] if any(t.flip for t in latches) else []
+        return [_placed(q, t, level) for t in latches for q in (turned if t.flip else shapes)]
+
+    if p.gasket > 0 and not gap:
+        base_ears = [q.cut(_gasket_room(p, length)) for q in base_ears]
+    top, bot = p.total_height + p.top, -p.bottom
+    wide = w + _latch_reach(p) + 15
+    base = base_outer.fuse(at(base_ears) + ledges).cut(
+        [base_inner, outline.prism(wide, bot - 60, bot)] + at(cuts)
+    )
+    lid = lid_outer.fuse(at(lid_ears) + hangers).cut(
+        [lid_inner, outline.prism(wide, top, top + 60)]
+        + at([_mirror(q) for q in cuts] + [notch])
+    )
+    # Printed lying on its side, so that it flexes along the layers.
+    to_print = App.Placement(V(x0, 0, 0), App.Rotation(V(1, 1, 1), 120))
+    res.clip = latch.transformed(to_print.inverse().toMatrix(), True)
+    res.clip_placements = [
+        t.placement.multiply(
+            App.Placement(V(-2 * x0 - z["width"] if t.flip else 0, 0, level), App.Rotation())
+        ).multiply(to_print)
+        for t in latches
+    ]
+    res.tabs = latches
+    if own_hinge:
+        _hinge_motion(p, res, hooks)
+    turn = App.Rotation(V(0, 1, 0), 90)
+    pivot = App.Placement(V(0, -z["out"], level + rise), turn.inverted())
+    res.clip_motion = res.clip_placements[0].inverse() * latches[0].placement * pivot
+    count = 2 * len(latches)
+    res.hardware = f"{count} screws M{p.screw_diameter:g} x {length:g} mm and {count} nuts"
+    return base, lid
+
+
+def _place_latches(p, res, s, normal, z):
     # Latches opposite, or as nearly opposite as the outline allows
     length = p.screw_length
     window = length + 2
@@ -1046,48 +1114,7 @@ def _hooks_and_latches(outline, p, res, base_outer, base_inner, lid_outer, lid_i
         res.warnings.append(f"Only {len(picks)} of {p.latch_count} latches fit.")
     latches = [_frame_tab(s, i, window, z["width"]) for i in picks]
 
-    sag = max(t.sag for t in latches)
-    gap = 0.0
-    if p.latch_drop > 0:
-        # As the lid opens, ears below its edge first swing a little toward the base's wall.
-        away = max(1.0, (s.pts @ normal).max() - (s.pts @ normal).min())
-        arm = 11 * n + c / 2
-        gap = c + 0.1 + min(p.latch_drop, arm) * arm / away
-    base_ears, lid_ears, notch, cuts, latch, x0 = _latch_parts(p, z, rise, sag, tail, gap)
-    if gap:
-        wall = _extrude([(-9, -9), (gap, -9), (gap, p.latch_drop), (-9, p.latch_drop)], -length, length)
-        lid_ears = [q.cut(wall) for q in lid_ears]
-    ledges, hangers = _hook_shapes(p, hooks)
-
-    def at(shapes):
-        return [_placed(q, t, level) for t in latches for q in shapes]
-
-    if p.gasket > 0 and not gap:
-        base_ears = [q.cut(_gasket_room(p, length)) for q in base_ears]
-    top, bot = p.total_height + p.top, -p.bottom
-    wide = w + reach + 5
-    base = base_outer.fuse(at(base_ears) + ledges).cut(
-        [base_inner, outline.prism(wide, bot - 60, bot)] + at(cuts)
-    )
-    lid = lid_outer.fuse(at(lid_ears) + hangers).cut(
-        [lid_inner, outline.prism(wide, top, top + 60)]
-        + at([_mirror(q) for q in cuts] + [notch])
-    )
-    # Printed lying on its side, so that it flexes along the layers.
-    to_print = App.Placement(V(x0, 0, 0), App.Rotation(V(1, 1, 1), 120))
-    res.clip = latch.transformed(to_print.inverse().toMatrix(), True)
-    res.clip_placements = [
-        t.placement.multiply(App.Placement(V(0, 0, level), App.Rotation())).multiply(to_print)
-        for t in latches
-    ]
-    res.tabs = latches
-    _hinge_motion(p, res, hooks)
-    turn = App.Rotation(V(0, 1, 0), 90)
-    pivot = App.Placement(V(0, -z["out"], level + rise), turn.inverted())
-    res.clip_motion = res.clip_placements[0].inverse() * latches[0].placement * pivot
-    count = 2 * len(latches)
-    res.hardware = f"{count} screws M{p.screw_diameter:g} x {length:g} mm and {count} nuts"
-    return base, lid
+    return latches
 
 
 def build(wire, p):

@@ -248,7 +248,12 @@ def batteries():
     bodies = [doc.getObject(n) for n in ("Base", "Lid", "Gasket", "Clip")]
     expect(all(q.TypeId == "PartDesign::Body" and q in asm.Group for q in bodies), "bodies in assembly")
     expect(case.BatteryType == "AA" and "1 double contact" in case.Contacts, f"starts with two AA: {case.Contacts}")
-    expect(near(case.BatterySpacing.Value, 15.8) and near(case.DoubleContactWidth.Value, 27.3), "spacing formulas")
+    expect(near(case.BatterySpacing.Value, 15.8) and near(case.SpringFitted.Value, 4.75), "formulas")
+    sizes = {n: getattr(case, n).Value for n in ("ContactWidth", "ContactHeight", "DoubleContactWidth", "ContactThickness", "DimpleHeight", "SpringDiameter", "SpringLength", "SpringCompressed")}
+    expect(list(sizes.values()) == [8, 9, 24, 1, 1.7, 5.2, 8.5, 2.25], f"measured AA contacts: {sizes}")
+    expect(doc.Batteries.Shape.BoundBox.ZMin < doc.Base.Shape.BoundBox.ZMin - 2, "tabs stick out below")
+    box = doc.Base.Shape.BoundBox.united(doc.Lid.Shape.BoundBox)
+    expect(case.Size == f"{box.XLength:.1f} x {box.YLength:.1f} x {box.ZLength:.1f} mm", f"size: {case.Size}")
 
     case.ContactWidth = 10
     case.BatteryType = "18650"
@@ -261,7 +266,6 @@ def batteries():
     long = doc.Base.Shape.BoundBox.XLength
     doc.recompute()
     expect(near(doc.Base.Shape.BoundBox.XLength, long + 3.5), "sizes can be overridden")
-    expect(near(case.DoubleContactWidth.Value, 32.9), "double contact follows the single one")
     case.BatteryType = "Custom"
     expect(near(case.BatteryLength.Value, 69) and near(case.ContactWidth.Value, 13), "Custom keeps the sizes")
     case.ScrewDiameter = 2
@@ -275,9 +279,11 @@ def batteries():
     case.BatteryType = "AAA"
     doc.recompute()
     expect(near(case.BatteryLength.Value, 44.5), "the type applies again once the formula is gone")
+    expect(near(case.DoubleContactWidth.Value, 21) and near(case.DimpleHeight.Value, 1.6), "measured AAA contacts")
 
     kinds = {battery.HINGE_LATCH: "Revolute", battery.HINGE_SCREW: "Revolute", battery.HINGE_IN: "Revolute",
-             battery.HINGE_OUT: "Revolute"}
+             battery.HINGE_OUT: "Revolute",
+             battery.HINGE_SPRING: "Revolute"}
     for closure in battery.CLOSURES:
         case.Closure = closure
         model.update(doc)
@@ -286,6 +292,24 @@ def batteries():
         expect(all(o.isValid() for o in doc.Objects) and joint.JointType == kinds.get(closure, "Slider"), f"{closure}: {joint.Label}")
         expect(doc.Clip.Tip.InUse == (closure == battery.HINGE_LATCH), "latch only where needed")
         expect(asm.solve() == 0 and doc.Lid.Placement.isIdentity(1e-6), "joints agree with the closed lid")
+    # Outside size, hinge edges and styles
+    for edge, style, closure in (("Left end", "Slots inside", battery.HINGE_SPRING), ("Front", "Hooks outside", battery.HINGE_IN), ("Right end", "Slots inside", battery.HINGE_OUT)):
+        case.Closure, case.HingeEdge, case.HingeStyle = closure, edge, style
+        case.CaseLength, case.CaseWidth = 110, 70
+        case.setExpression("CaseHeight", "BatteryDiameter * 3")
+        model.update(doc)
+        box = doc.Base.Shape.BoundBox.united(doc.Lid.Shape.BoundBox)
+        expect(near(box.XLength, 110) and near(box.YLength, 70) and near(box.ZLength, 31.5) and case.Size == "110.0 x 70.0 x 31.5 mm", f"{edge}: total size {case.Size}")
+        expect(asm.solve() == 0 and doc.Lid.Placement.isIdentity(1e-6), "joints agree with the closed lid")
+        opened = model._structure(case)[4]["Lid", 0].Placement2.Rotation.multVec(V(0, 0, 1))
+        expect(abs(opened.x if edge == "Front" else opened.y) > 0.999, "hinge along its edge")
+    case.HingeEdge, case.HingeStyle = "Back", "Hooks outside"
+    case.setExpression("CaseHeight", None)
+    case.CaseLength = case.CaseWidth = case.CaseHeight = 0
+    case.Connections = "Wire channels"
+    model.update(doc)
+    expect(case.isValid() and doc.Batteries.Shape.BoundBox.ZMin > -0.01, "wire channels instead of tabs")
+
     case.Closure = battery.HINGE_LATCH
     case.BatteryType = "D"
     case.LatchCount = 2
@@ -318,7 +342,7 @@ def batteries():
     expect(case.BatteryType == "D" and near(case.ContactWidth.Value, 25), "undo restores the previous sizes")
     doc.redo()
     doc.recompute()
-    expect(case.BatteryType == "AA" and near(case.ContactWidth.Value, 11.5), "redo applies them again")
+    expect(case.BatteryType == "AA" and near(case.ContactWidth.Value, 8), "redo applies them again")
 
     case.ContactWidth = 12.5
     model.update(doc)

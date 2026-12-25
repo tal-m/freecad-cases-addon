@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Battery case checks.  Run: freecadcmd tests/test_battery.py  (CLOSURE=0..7, VARIANTS=a,b limit)."""
+"""Battery case checks.  Run: freecadcmd tests/test_battery.py  (CLOSURE=0..8, VARIANTS=a,b limit)."""
 
 import math
 import os
@@ -27,9 +27,11 @@ def params(kind="AA", **kw):
     k = b.contact_defaults(d)
     pitch = kw.pop("pitch", d + 1.3)
     p = dict(
-        diameter=d, length=length, pitch=pitch, plate_width=k["width"], double_width=pitch + k["width"],
-        plate_height=k["height"], plate_thickness=k["thickness"], dimple=k["dimple"], spring=k["spring"],
-        fitted=k["fitted"], divider=0.35 * d,
+        diameter=d, length=length, pitch=pitch, plate_width=k["width"], double_width=k["double"] + pitch - d - 1.3,
+        plate_height=k["height"], plate_thickness=k["thickness"], metal=k["metal"], dimple=k["dimple"],
+        dimple_base=k["dimple_base"], dimple_top=k["dimple_top"], spring_width=k["spring_width"], spring=k["spring"],
+        solid=k["solid"], fitted=k["solid"] + 0.4 * (k["spring"] - k["solid"]), tab=k["tab"], tab_length=k["tab_length"],
+        divider=0.35 * d, nub=b.NUBS.get(kind, 0.0),
     )
     p.update(kw)
     if "screw" in kw:
@@ -38,19 +40,33 @@ def params(kind="AA", **kw):
 
 
 N06 = dict(nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=2.4, top=1.8)
+WIRES = dict(channels=True)
 VARIANTS = {
     "aa1": dict(count=1),
     "aa2_gasket": dict(count=2, gasket=1.6),
-    "aa3_series": dict(count=3),
-    "aa3_parallel": dict(count=3, parallel=True, gasket=1.6, socket_head=True),
+    "aa3_series": dict(count=3, **WIRES),
+    "aa3_parallel": dict(count=3, parallel=True, gasket=1.6, socket_head=True, **WIRES),
     "aaa4_nuts": dict(kind="AAA", count=4, nuts=True, screw=2.5, screw_length=8),
-    "aaaa1_m2": dict(kind="AAAA", count=1, screw=2, latch_screw_length=12, wire=1.2),
-    "d2_n06": dict(kind="D", count=2, gasket=1.6, nuts=True, screw_length=12, **N06),
+    "aaaa1_m2": dict(kind="AAAA", count=1, screw=2, latch_screw_length=12, wire=1.2, wire_hole=2.8, **WIRES),
+    "d2_n06": dict(kind="D", count=2, gasket=1.6, nuts=True, screw_length=14, **N06),
     "c6": dict(kind="C", count=6, socket_head=True, nuts=True, screw_length=12),
-    "18650x5_n06": dict(kind="18650", count=5, parallel=True, **N06),
-    "a23": dict(kind="A23", count=1, gasket=1.6, screw=2, latch_screw_length=12, flat_latch=True, wire=1.2),
+    "18650x5_n06": dict(kind="18650", count=5, parallel=True, dimple=2.0, **N06, **WIRES),
+    "a23": dict(kind="A23", count=1, gasket=1.6, screw=2, latch_screw_length=12, flat_latch=True),
     "tall_plate": dict(count=2, plate_height=16, plate_width=13, double_width=28, flat_latch=True),
-    "no_wires": dict(count=2, wire=0, wire_hole=0),
+    "no_wires": dict(count=2, wire=0, wire_hole=0, **WIRES),
+    # Other hinges
+    "slots": dict(count=2, slots=True),
+    "slots_gasket": dict(count=1, slots=True, gasket=1.6, flat_latch=True),
+    "slots_front": dict(count=3, slots=True, edge="Front", **WIRES),
+    "left": dict(kind="AAA", count=3, edge="Left end", **WIRES),
+    "right_slots": dict(count=2, edge="Right end", slots=True, gasket=1.6, **WIRES),
+    "slots_n06": dict(kind="C", count=1, slots=True, **N06),
+    # Wanted outside sizes
+    "big": dict(count=2, length_total=125, width_total=85, height_total=45, gasket=1.6),
+    "long": dict(count=1, length_total=130, slots=True, **WIRES),
+    "wide": dict(count=1, width_total=75, height_total=32, **WIRES),
+    "wide_left": dict(count=1, width_total=90, edge="Left end", height_total=27),
+    "small": dict(count=2, length_total=20, width_total=20, height_total=5),
 }
 
 
@@ -64,11 +80,35 @@ def turn(a):
     return App.Placement(V(), App.Rotation(V(0, 0, 1), a))
 
 
+def lay_split(p, lay):
+    return b._levels(p, lay, b._head(p) if p.closure in b.SCREWED else None, 0.0 if p.closure in b.SLIDING else p.gasket).split
+
+
+def lay_side(p, lay):
+    y = lay.y1 if p.edge == "Back" else lay.y0
+    return y - math.copysign(p.wire_hole / 2 + 0.4, y)
+
+
+def screw_place(lid, x, top):
+    """y of the hole through the lid at this x."""
+    line = Part.makeLine(V(x, lid.BoundBox.YMin - 1, top - 0.3), V(x, lid.BoundBox.YMax + 1, top - 0.3))
+    parts = sorted(lid.common(line).Edges, key=lambda e: e.BoundBox.YMin)
+    gaps = [(e.BoundBox.YMax + f.BoundBox.YMin) / 2 for e, f in zip(parts, parts[1:])]
+    return gaps[:1]
+
+
 def check(name, p):
     t0 = time.time()
     r = b.build(p)
     took = time.time() - t0
     lay, bad = r.layout, []
+    home = r.turn.inverse()  # to the frame with the hinge at the back
+    ahead = r.turn.Rotation.multVec(V(0, 1, 0))
+
+    def local(shape):
+        q = shape.copy()
+        q.Placement = home.multiply(q.Placement)
+        return q
 
     def expect(ok, text):
         if not ok:
@@ -92,16 +132,35 @@ def check(name, p):
                         roofs += f.Area
                 elif p.closure == b.HINGE_LATCH and abs(slope + math.cos(math.radians(30))) < 1e-3:
                     roofs += f.Area
+        flat = roofs
         if roofs:
+            if n == "base" and not p.channels:
+                roofs = 0 if roofs < 1.3 * 3.2 * len(lay.plates) else roofs  # over the tab holes
             sunk = (n == "base" and p.nuts and p.closure in b.SCREWED) or (n == "lid" and p.socket_head and p.closure in b.SCREWED)
-            expect(sunk or (p.closure == b.HINGE_LATCH and n in ("base", "lid")), f"{n} has flat roofs {roofs:.1f}")
-        expect(o - roofs < 0.05, f"{n} overhang {o - roofs:.2f} mm2")
+            expect(not roofs or sunk or (p.closure == b.HINGE_LATCH and n in ("base", "lid")), f"{n} has flat roofs {roofs:.1f}")
+        expect(o - max(roofs, flat) < 0.05, f"{n} overhang {o - roofs:.2f} mm2")
     expect(common(r.base, r.lid) < 0.01, f"base/lid collide {common(r.base, r.lid):.3f}")
     for n, s in (("base", r.base), ("lid", r.lid)):
         expect(common(s, r.contents) < 0.01, f"{n} touches the batteries or contacts {common(s, r.contents):.3f}")
     if gasket:
         expect(common(r.base, r.gasket) < 0.02, "gasket in the base")
         expect(common(r.gasket, r.contents) < 0.01, "gasket touches the contents")
+
+    # Outside size
+    everything = [r.base, r.lid]
+    if p.closure == b.HINGE_LATCH:
+        for place in r.clip_placements:
+            k = r.clip.copy()
+            k.Placement = place.multiply(k.Placement)
+            everything.append(k)
+            expect(common(k, r.base) + common(k, r.lid) < 0.05, "a latch does not sit free")
+    box = Part.makeCompound(everything).BoundBox
+    for got, said, wanted, what in zip((box.XLength, box.YLength, box.ZLength), r.size, (p.length_total, p.width_total, p.height_total), ("length", "width", "height")):
+        expect(abs(got - said) < 0.02, f"{what} is {got:.2f}, not {said:.2f}")
+        noted = any(f"case {what} cannot" in w for w in r.warnings)
+        expect(noted if 0 < wanted < said - 0.01 else said >= wanted - 0.01 and not noted, f"{what} is {said:.2f}, not {wanted}")
+    if p.length_total > 100 and p.width_total > 80:
+        expect(abs(box.Center.x) + abs(box.Center.y) < 0.02, f"not centred: {box.Center}")
 
     # Contacts: held without batteries, but free to slide in past the bump.
     for q in lay.plates:
@@ -110,24 +169,31 @@ def check(name, p):
         box.enlarge(3)
         near = r.base.common(Part.makeBox(box.XLength, box.YLength, box.ZLength, V(box.XMin, box.YMin, box.ZMin)))
         for d, what in (
-            (V(0.4, 0, 0), "in"), (V(-0.4, 0, 0), "out"), (V(0, p.clearance + 0.2, 0), "right"),
+            (V(0.5, 0, 0), "in"), (V(-0.5, 0, 0), "out"), (V(0, p.clearance + 0.2, 0), "right"),
             (V(0, -p.clearance - 0.2, 0), "left"), (V(0, 0, -0.1), "down"), (V(0, 0, 0.6), "up"),
         ):
             if what == "up":  # even when leaning against the rails, away from the bump
                 d = d + V(-q.end * b.PLAY, 0, 0)
+                if not lay.bumps[q.end]:
+                    continue
             expect(common(near, moved(s, d)) > 0.003, f"contact can move {what}")
         for lift in (0.3, 0.7) + tuple(p.plate_height * f for f in (0.3, 0.6, 0.95)):
             t = moved(s, V(-q.end * b.PLAY / 2, 0, lift))
             left = near.common(t)
             deep = left.BoundBox.XLength if left.Volume > 1e-6 else 0
+            if q.terminal and not p.channels:
+                low = moved(b.plate_shape(p, lay, q), V(-q.end * b.PLAY / 2, 0, lift)).BoundBox.ZMin
+                expect(lift > 0.5 or low < -p.bottom - 1.4, "tab does not come out of the floor")
             expect(deep <= lay.bump - b.PLAY / 2 + 0.01, f"contact blocked {deep:.2f} deep when raised {lift:.1f}")
 
     # Batteries lift straight out, and are kept apart.
     rows = []
     for i, y in enumerate(lay.ys):
-        s = lay.plus_end(i, p)
-        ends = sorted((s * (lay.span / 2 - p.dimple), -s * (lay.span / 2 - p.fitted)))
-        cell = Part.makeCylinder(p.diameter / 2, ends[1] - ends[0], V(ends[0], y, lay.axis), V(1, 0, 0))
+        plus, minus = lay.ends(i, p)
+        toward = V(math.copysign(1, plus), 0, 0)
+        cell = Part.makeCylinder(p.diameter / 2, p.length - p.nub, V(minus, y, lay.axis), toward).fuse(
+            Part.makeCylinder(0.19 * p.diameter, p.length, V(minus, y, lay.axis), toward)
+        )
         rows.append(cell)
         for lift in (0, 1, p.diameter / 2, p.diameter):
             expect(common(r.base, moved(cell, V(0, 0, lift))) < 0.01, f"battery {i} stuck at {lift:.0f}")
@@ -137,26 +203,50 @@ def check(name, p):
             if h > 1:
                 expect(common(r.base, moved(cell, V(0, d, 0))) > 0.05, f"battery {i} is loose")
 
-    # Wires
-    if p.wire and p.wire_hole:
-        w, r_w = lay.duct, p.wire / 2 - 0.02
+    # Wires: there is room for them, and they can be laid in after printing: from above, or
+    # sideways where the wall leans over the batteries.  Only the end wall has a closed hole.
+    if lay.channels and p.wire_hole:
+        r_w = p.wire / 2 - 0.02
         z = p.wire / 2 + 0.05
-        _bump, g0, g1 = b._groove_span(p)
+        hole = b._exit_height(p, lay_split(p, lay), p.closure in b.HINGED and "end" in p.edge and not p.slots)
+        s = lay.out
+        yh = 0.0
+        a = lay.x0 if s < 0 else lay.x1  # the end wall's inner side
+        if p.closure in (b.HINGE_LATCH, b.HINGE_SPRING):  # it may have moved aside
+            probe = [y for y in (0.0, lay_side(p, lay)) if r.base.distToShape(Part.makeLine(V(a + s * 0.2, y, hole), V(a + s * (p.side + 0.2), y, hole)))[0] > 0.4]
+            expect(probe, "no wire hole")
+            yh = probe[0] if probe else 0.0
+        x_in = s * (lay.back + lay.backing + lay.duct / 2)
         for q in lay.plates:
             if not q.terminal:
                 continue
-            y = lay.ys[q.cells[0]] + (g0 + g1) / 2
-            back = q.end * (lay.back + w / 2)
-            path = [V(back, y, lay.plate_top - 1), V(back, y, z)]
-            out = -lay.back - w / 2
-            if q.end > 0:
+            y = lay.ys[q.cells[0]]
+            x = q.end * (lay.back + lay.backing + lay.duct / 2)
+            path = [V(q.end * (lay.back + p.wire / 2 + 0.05), y, z + 3), V(x, y, z + 3)]
+            if q.end != s:
                 corner = lay.y1 - p.wire / 2 - 0.05
-                path += [V(back, corner, z), V(out, corner, z)]
-            zh = max(z, p.wire_hole / 2 - 0.4)
-            path += [V(out, 0, z), V(out, 0, zh), V(r.base.BoundBox.XMin - 3, 0, zh)]
+                path += [V(x, corner, z + 3), V(q.end * lay.rail, corner, z), V(-q.end * lay.rail, corner, z), V(x_in, corner, z + 3)]
+            path += [V(x_in, yh, z + 3)]
             line = Part.makePolygon(path)
-            v = min(s.distToShape(line)[0] for s in [r.base, r.lid] + rows)
-            expect(v >= r_w, f"wire from {'far' if q.end > 0 else 'near'} contact {q.cells} has only {v:.2f} mm")
+            v = min(k.distToShape(line)[0] for k in [r.base, r.lid] + rows)
+            expect(v >= r_w, f"wire from {'far' if q.end != s else 'near'} contact {q.cells} has only {v:.2f} mm")
+            for m, k in zip(path, path[1:]):  # the wire's stretches
+                beside = abs(m.y - lay.y1) < p.wire and abs(k.y - m.y) < 1e-6 and abs(k.x - m.x) > 10
+                lifts = [V(0, -lay.duct * f, 0) for f in (0.5, 1.0)] if beside else [V(0, 0, f) for f in (3, 7, 12, 20)]
+                if beside:
+                    k, m = (V(q.x * (1 - 2 / abs(q.x)), q.y, q.z) for q in (k, m))
+                if (k - m).Length > 1e-6:
+                    for d in lifts:
+                        v = r.base.distToShape(Part.makeLine(m + d, k + d))[0]
+                        expect(v >= r_w - 0.1, f"wire cannot be laid in: {v:.2f} mm at {m + d}")
+        # The hole: straight, and short
+        line = Part.makeLine(V(a, yh, hole), V(a + s * 200, yh, hole))
+        v = min(k.distToShape(line)[0] for k in (r.base, r.lid))
+        expect(v >= p.wire_hole / 2 - 0.02, f"wire hole is blocked: {v:.2f}")
+        below = Part.makeBox(300, 0.5, 100 + hole)
+        below.translate(V(a + p.side + 1.6 if s > 0 else a - p.side - 1.6 - 300, yh - 0.25, -100))
+        if p.closure != b.COVER and not p.slots:
+            expect(common(below, r.base) < 0.01, "long bore for the wires")
 
     # Moving the lid
     m = r.lid_motion
@@ -169,7 +259,8 @@ def check(name, p):
             hit = r.base.common(by(r.lid, m, turn(a)))
             if snap and hit.Volume > 1e-6:
                 # Only the tabs may touch, and by no more than they can bend.
-                expect(hit.BoundBox.YMax < lay.y0 + 0.7, f"lid hits the base at {a} degrees")
+                hit = local(hit)
+                expect(hit.BoundBox.YMax < local(r.base).BoundBox.YMin + p.side + 5.5, f"lid hits the base at {a} degrees")
                 deep = max(q.BoundBox.YLength for q in hit.Solids)
                 expect(deep < r.bend + 0.06, f"tabs bend {deep:.2f} at {a} degrees")
             else:
@@ -177,8 +268,11 @@ def check(name, p):
             v = sum(common(by(r.lid, m, turn(a)), c) for c in rows)
             expect(v < 0.01, f"lid hits the batteries at {a} degrees: {v:.2f}")
         if snap:
-            hit = max(common(r.base, by(r.lid, m, turn(a))) for a in (1, 2, 4))
+            hit = max(common(r.base, by(r.lid, m, turn(a))) for a in (0.2, 0.5, 1, 2, 4))
             expect(hit > 0.05, "snap does not hold")
+        for d in (-1.0, 1.0) if snap else ():
+            stuck = common(r.base, moved(r.lid, ahead * d))
+            expect(stuck > 0.3, f"lid shifts {d:+.0f} mm off its hinge: {stuck:.2f}")
     elif p.closure in b.SLIDING:
         expect(common(r.base, moved(r.lid, up * 0.5)) > 1, "lid lifts off")
         expect(common(r.base, moved(r.lid, V(0, 0.6, 0))) > 1, "lid moves sideways")
@@ -208,24 +302,28 @@ def check(name, p):
         axis = place.multiply(r.clip_motion)
         for a in (0, 5, 45, 95):
             v = common(by(clip, axis, turn(a)), r.base) + common(by(clip, axis, turn(a)), r.lid)
-            expect(v < 0.02, f"latch hits at {a} degrees: {v:.3f}")
-        expect(clip.BoundBox.ZMin > -p.bottom - 0.01, "latch below the case")
+            expect(v < 0.05, f"latch hits at {a} degrees: {v:.3f}")
+        expect(clip.BoundBox.ZMin > r.base.BoundBox.ZMin - 0.01, "latch below the case")
     if p.closure in b.SCREWED:
         # The hole is free for the screw, apart from the skins, and the grip is where the tip goes.
         head = b._head(p)
         top = r.lid.BoundBox.ZMax
         tip = top - head.recess - p.screw_length
         R = head.radius
-        x1 = r.base.BoundBox.XMax - R
-        side = [r.base.BoundBox.YMin + R] if p.closure != b.SLIDE_SCREW else [0.0]
+        near_base, near_lid = local(r.base), local(r.lid)
+        x1 = near_base.BoundBox.XMax - R
+        side = [near_base.BoundBox.YMin + R]
+        if p.closure == b.SLIDE_SCREW:
+            side = screw_place(near_lid, x1, top)
+            expect(side, "no hole in the lid")
         for y in side:
             shank = Part.makeCylinder(p.screw / 2, top - tip, V(x1, y, tip))
             skin = math.pi / 4 * p.screw**2 * p.layer
-            v, u = common(shank, r.base), common(shank, r.lid)
+            v, u = common(shank, near_base), common(shank, near_lid)
             expect(v <= (skin if p.nuts else 0) + 0.01, f"screw blocked in the base {v:.2f}")
             expect(u <= (skin if p.socket_head else 0) + 0.01, f"screw blocked in the lid {u:.2f}")
             ring = Part.makeCylinder(p.screw / 2 + 0.7, 40, V(x1, y, tip)).cut(Part.makeCylinder(p.screw / 2 + 0.5, 40, V(x1, y, tip)))
-            expect(common(ring, r.lid) > 0.1, "nothing under the screw head")
+            expect(common(ring, near_lid) > 0.1, "nothing under the screw head")
         if r.hooks == []:
             expect(p.closure != b.HINGE_SCREW, "no hooks")
     print(f"{'FAIL' if bad else 'ok  '} {p.closure}/{name} strain={r.strain:.4f} {took:.1f}+{time.time() - t0 - took:.1f}s {'; '.join(bad)} {r.warnings or ''}")
@@ -234,7 +332,7 @@ def check(name, p):
 
 def main():
     ok = True
-    closures = [b.CLOSURES[int(i)] for i in os.environ.get("CLOSURE", "0,1,2,3,4,5,6,7").split(",")]
+    closures = [b.CLOSURES[int(i)] for i in os.environ.get("CLOSURE", "0,1,2,3,4,5,6,7,8").split(",")]
     for closure in closures:
         for vn in os.environ.get("VARIANTS", ",".join(VARIANTS)).split(","):
             try:

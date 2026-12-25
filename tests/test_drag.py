@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Drags parts of the assembly with the mouse.
 
-Run with: freecad tests/test_drag.py   (env WHICH=snap, clips or latch; TILT=1; SHOTS=folder)
+Run with: freecad tests/test_drag.py   (env WHICH=snap, clips, latch, slide, hinge or slots; TILT=1; SHOTS=folder)
 """
 
 import faulthandler
@@ -166,11 +166,13 @@ def run():
 
 
 def batteries():
-    """WHICH=slide or hinge: the lid of a battery case."""
+    """WHICH=slide, hinge or slots: the lid of a battery case."""
     Gui.getMainWindow().resize(1300, 900)
     doc = App.newDocument("DragTest")
     case = battery_case.create(doc)
-    case.Closure = battery.SLIDE_SNAP if WHICH == "slide" else battery.HINGE_OUT
+    case.Closure = {"slide": battery.SLIDE_SNAP, "slots": battery.HINGE_SPRING}.get(WHICH, battery.HINGE_OUT)
+    if WHICH == "slots":
+        case.HingeStyle = "Slots inside"
     doc.recompute()
     wait(500)
     view = Gui.ActiveDocument.ActiveView

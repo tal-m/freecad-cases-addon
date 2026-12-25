@@ -2,12 +2,13 @@
 """Pure geometry for battery cases: numbers in, solids out.
 
 The batteries lie side by side along X, on a floor at z = 0, and the lid is on top.  Contact
-plates stand in slots at both ends.  Lids, gasket, hooks and latches share the code of the
-outline case; what is outside the inner rectangle comes from there.
+plates stand in slots at both ends.  Everything inside is laid out in that frame.  The closures
+are built in a frame turned so that the hinge is always at the back (+Y), and turned back at the
+end.  Lids, gasket, hooks and latches share the code of the outline case.
 """
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -17,6 +18,7 @@ import Part
 from .geometry import (
     MAX_STRAIN,
     TARGET_STRAIN,
+    Tab,
     CaseError,
     Outline,
     Params,
@@ -27,9 +29,11 @@ from .geometry import (
     _hinge_motion,
     _hook_shapes,
     _hooks_and_latches,
+    _latch_reach,
     _latch_sizes,
     _nut,
     _place_hooks,
+    _placed,
 )
 
 V = App.Vector
@@ -68,12 +72,14 @@ HINGE_SCREW = "Hinged lid, screws"
 HINGE_IN = "Hinged lid, inside snap"
 HINGE_OUT = "Hinged lid, outside snap"
 HINGE_LATCH = "Hinged lid, latch"
+HINGE_SPRING = "Hinged lid, spring catch"
 COVER = "Cover over the box"
-CLOSURES = [SCREWS, SLIDE_SNAP, SLIDE_SCREW, HINGE_SCREW, HINGE_IN, HINGE_OUT, HINGE_LATCH, COVER]
+CLOSURES = [SCREWS, SLIDE_SNAP, SLIDE_SCREW, HINGE_SCREW, HINGE_IN, HINGE_OUT, HINGE_SPRING, HINGE_LATCH, COVER]
 SLIDING = (SLIDE_SNAP, SLIDE_SCREW)
 SCREWED = (SCREWS, SLIDE_SCREW, HINGE_SCREW)
-HINGED = (HINGE_SCREW, HINGE_IN, HINGE_OUT, HINGE_LATCH)
-SNAPPED = (SLIDE_SNAP, HINGE_IN, HINGE_OUT, COVER)
+HINGED = (HINGE_SCREW, HINGE_IN, HINGE_OUT, HINGE_SPRING, HINGE_LATCH)
+SNAPPED = (SLIDE_SNAP, HINGE_IN, HINGE_OUT, HINGE_SPRING, COVER)
+EDGES = {"Back": 90, "Front": 270, "Left end": 180, "Right end": 0}  # where the hinge is
 
 ROOM = 0.5  # play of a battery in its bay, on the diameter
 PLAY = 0.25  # of a contact plate in its slot, on the thickness
@@ -98,18 +104,33 @@ def insert_defaults(d):
     return tuple(round(v, 1) for v in _table(INSERTS, d))
 
 
+# How far the plus nub stands out at least, IEC 60086.  Rechargeable lithium ones may be flat.
+NUBS = {"AAAA": 0.7, "AAA": 0.8, "AA": 1.0, "A": 1.0, "C": 1.5, "D": 1.5, "N": 0.5, "A23": 0.5, "A27": 0.5, "CR2": 0.6, "CR123A": 0.6}
+
+
 def contact_defaults(d):
-    """Typical contact plate for a battery of this diameter; real ones vary a lot."""
+    """Contacts for a battery of this diameter: measured ones for AAA and AA, scaled for others."""
     half = lambda v: round(2 * v) / 2
-    size = half(0.8 * d)
-    free = max(6.0, half(0.5 * d))
+    big, small = max(0.0, d - 14.5), min(1.0, d / 10.5)
+    width, height = half(8 * small + 0.4 * big), half(9 * small + 0.4 * big)
+    # AAA 21 mm, AA 24 mm
+    double = d + 1.3 + width + float(np.interp(d, (10.5, 14.5), (1.2, 0.2)))
+    free = round(8.5 + 0.2 * big, 1)
     return dict(
-        width=size,
-        height=size,
-        thickness=0.4 if d < 16 else 0.5,
-        dimple=1.2 if d < 16 else 1.5,
+        width=width,
+        height=height,
+        double=half(double),
+        thickness=1.0,
+        metal=0.3,
+        dimple=round(1.6 + 0.025 * (d - 10.5), 1),
+        dimple_base=round(5 + 0.25 * (d - 10.5), 1),
+        dimple_top=round(2.5 + 0.25 * (d - 10.5), 1),
+        spring_width=round(5.2 * small + 0.35 * big, 1),
         spring=free,
-        fitted=half(free / 2),
+        solid=round(free * 2.25 / 8.5, 2),
+        tab=2.66,
+        # Longer for thick batteries, to come out below the floor
+        tab_length=max(7.0, float(math.ceil((d - height) / 2 + 4.2))) if d > 14.5 else 7.0,
     )
 
 
@@ -120,17 +141,30 @@ class BatteryParams:
     count: int = 1
     parallel: bool = False
     divider: float = 5.0  # height of the walls between the batteries
+    nub: float = 1.0  # how far the plus nub stands out
     # Contacts
     pitch: float = 15.8  # from spring to dimple on a double plate, and between batteries
-    plate_width: float = 11.5
-    double_width: float = 27.3
-    plate_height: float = 11.5
-    plate_thickness: float = 0.4
-    dimple: float = 1.2
-    spring: float = 7.5
-    fitted: float = 4.0  # the spring's length with a battery in place
+    plate_width: float = 8.0
+    double_width: float = 24.0
+    plate_height: float = 9.0
+    plate_thickness: float = 1.0  # of the slot it needs, with the folded edges
+    metal: float = 0.3
+    dimple: float = 1.7  # its top above the back of the plate
+    dimple_base: float = 6.0
+    dimple_top: float = 3.5
+    spring_width: float = 5.2
+    spring: float = 8.5
+    solid: float = 2.25  # length of the spring when fully compressed
+    fitted: float = 4.75  # the spring's length with a battery in place
+    tab: float = 2.66  # width of the solder tab
+    tab_length: float = 7.0
+    channels: bool = False  # wires inside the box, instead of tabs through its floor
     wire: float = 1.6
     wire_hole: float = 3.6
+    # Smallest outside dimensions; zero for as small as possible
+    length_total: float = 0.0  # along the batteries
+    width_total: float = 0.0
+    height_total: float = 0.0
     # Case
     side: float = 2.0
     bottom: float = 1.2
@@ -139,8 +173,11 @@ class BatteryParams:
     nozzle: float = 0.4
     layer: float = 0.2
     clearance: float = 0.15
+    floor: float = 0.0  # set by build(): the bottom thickness before raising the floor
     # Closure
     closure: str = SCREWS
+    edge: str = "Back"  # with the hinge
+    slots: bool = False  # tongues on the lid in slots in the wall, instead of hooks outside
     engagement: float = 0.4
     tab_width: float = 12.0
     tab_spacing: float = 40.0
@@ -163,6 +200,8 @@ class BatteryResult(Result):
     bend: float = 0.0  # how far the snap tabs flex
     plates: list = field(default_factory=list)
     layout: object = None
+    size: tuple = ()  # outside: length, width, height
+    turn: object = field(default_factory=App.Placement)  # from the closure's frame
 
 
 @dataclass
@@ -200,6 +239,10 @@ class Layout:
             ("Contact height", p.plate_height),
             ("Contact thickness", p.plate_thickness),
             ("Dimple height", p.dimple),
+            ("Metal thickness", p.metal),
+            ("Contact tab width", p.tab),
+            ("Spring diameter", p.spring_width),
+            ("Dimple base diameter", p.dimple_base),
             ("Fitted spring length", p.fitted),
             ("Nozzle diameter", p.nozzle),
             ("Layer height", p.layer),
@@ -215,6 +258,11 @@ class Layout:
             ("Divider height", p.divider),
             ("Wire diameter", p.wire),
             ("Wire hole", p.wire_hole),
+            ("Nub height", p.nub),
+            ("Contact tab length", p.tab_length),
+            ("Case length", p.length_total),
+            ("Case width", p.width_total),
+            ("Case height", p.height_total),
         ):
             _need(value >= 0, f"{name} cannot be negative.")
         _need(1 <= p.count <= 6, "A battery case holds 1 to 6 batteries.")
@@ -222,6 +270,9 @@ class Layout:
         for name, value in (("Bottom", p.bottom), ("Top", p.top)):
             _need(value >= 2 * p.layer - 1e-6, f"{name} thickness must be at least two layers.")
         _need(p.plate_width > 3 * OVERLAP + 1, "The contacts are too narrow to hold.")
+        _need(p.metal <= p.plate_thickness, "Contact thickness includes the metal, so it cannot be less.")
+        _need(p.dimple > p.metal, "Dimple height is measured from the back of the contact, so it must exceed the metal.")
+        _need(p.edge in EDGES, "Unknown hinge edge.")
 
         n, c = p.nozzle, p.clearance
         if p.side < 2 * n - 1e-6:
@@ -231,6 +282,10 @@ class Layout:
         if p.fitted >= p.spring:
             res.warnings.append(
                 "The springs are not compressed: the fitted spring length should be below the free one."
+            )
+        if p.fitted <= p.solid:
+            res.warnings.append(
+                f"The springs cannot be compressed to {p.fitted:g} mm; their shortest length is {p.solid:g} mm."
             )
         N, d = p.count, p.diameter
         self.bay = d + ROOM
@@ -245,18 +300,26 @@ class Layout:
         self.divider = p.divider
 
         # Along X.  The plates are pushed against what is behind them.
-        self.span = p.dimple + p.length + p.fitted
-        self.back = self.span / 2 + p.plate_thickness  # rear of the plates
-        self.front = self.span / 2 - PLAY  # the rails' side that touches the plates
-        room = p.dimple - PLAY - 0.1  # or a battery would meet the rails before the dimple
+        self.back = (p.dimple + p.length + p.fitted + p.metal) / 2  # rear of the plates
+        self.front = self.back - p.plate_thickness - PLAY  # the rails' side that touches the plates
+        # The rails end before the battery's shoulder, or before its rear end at the spring.
+        room = p.dimple + p.nub - p.plate_thickness - PLAY - 0.05
+        room = min(room, p.fitted + p.metal - p.plate_thickness - PLAY - 0.5)
         rail = min(max(2 * n, 0.8), room)
-        if rail < n:
+        if rail < n - 1e-6:
             rail = n
             res.warnings.append(
-                f"The dimples are low, so a flat-topped battery may touch the plastic before the contact; "
-                f"{_up(n + PLAY + 0.1):.2f} mm or more would clear it."
+                "The dimples are low, so a flat-topped battery may touch the plastic before the contact; "
+                f"{_up(n + PLAY + 0.05 + p.plate_thickness - p.nub):.2f} mm or more would clear it."
             )
         self.rail = self.front - rail  # the rails' other side
+        free = p.plate_width / 2
+        if N > 1 and not p.parallel:
+            free = min(free, (p.double_width - p.pitch) / 2)
+        wide = max(p.spring_width, p.dimple_base) / 2
+        self.overlap = min(OVERLAP, max(0.4, free - wide - 0.1))
+        if free - self.overlap < wide:
+            res.warnings.append("The springs or dimples are too wide for these contacts, and may touch the plastic.")
 
         # Heights
         self.axis = max(d, p.plate_height) / 2
@@ -267,23 +330,50 @@ class Layout:
         self.rim = self.plate_top + 0.1 + 2 * self.bump + 0.15  # lowest edge of the base
         self.ceiling = self.axis + d / 2 + 0.3
 
-        # Contacts and the wires to them
+        # Contacts, and the wires to them.  Wires are laid from above: behind the contacts is a
+        # trench that is open at the top, and so is the way past them along the side wall.
+        self.out = 1 if p.closure in HINGED and p.edge == "Right end" else -1  # where wires leave
         self.plates = self._plates(p)
-        self.run = p.parallel or N % 2 == 1  # a wire from the far end to the hole
+        self.channels = p.channels and p.wire > 0
+        self.run = self.channels and (p.parallel or N % 2 == 1)  # a wire from the far end
         self.duct = p.wire + 0.3
-        self.ducts = {
-            e: self.duct if p.wire > 0 and any(q.terminal for q in self.plates if q.end == e) else 0.0
-            for e in (-1, 1)
+        self.backing = 2 * n  # wall between the plates and a trench
+        self.slit = max(p.tab + 2 * c + 0.2, p.wire + 0.3)  # in it, for a tab or wire
+        self.trench = {
+            e: self.channels and any(q.terminal for q in self.plates if q.end == e) for e in (-1, 1)
         }
-        if p.wire > 0 and self.run and p.wire > 0.1716 * d + 0.25:
-            res.warnings.append(
-                f"The wire is too thick to run beside these batteries; up to {0.1716 * d + 0.25:.1f} mm fits."
-            )
-        self.x0 = -(self.back + self.ducts[-1])
-        self.x1 = self.back + self.ducts[1]
-        self.half = max(self.ys[-1] + self.bay / 2, max(q.y1 for q in self.plates) + c)
-        self.guard = 0.0  # room in front of the batteries for tabs inside the wall
-        self.y0, self.y1 = -self.half, self.half
+        deep = {e: self.backing + self.duct if self.trench[e] else 0.0 for e in (-1, 1)}
+        self.x0 = -(self.back + deep[-1])
+        self.x1 = self.back + deep[1]
+        edge = max(q.y1 for q in self.plates) + c
+        self.half = max(self.ys[-1] + self.bay / 2, edge)
+        self.y0 = self.y1 = self.half
+        self.y0 = -self.half
+        if self.run:
+            R, r = d / 2, p.wire / 2 + 0.05
+            beside = 2 * math.sqrt(R * r) - R + r - ROOM / 2  # for a wire below the last battery
+            self.y1 = max(self.half, edge + 2 * n + self.duct, self.ys[-1] + self.bay / 2 + beside)
+        # Bumps that hold the plates down, beside the slit if there is one
+        w = p.plate_width / 2
+        self.bumps = {}
+        for e in (-1, 1):
+            if self.trench[e]:
+                a, b = self.slit / 2 + 0.3, w - 0.4
+                h = min(0.8, (b - a) / 2)
+                if h < 0.3:
+                    self.bumps[e] = []
+                else:
+                    self.bumps[e] = [(-(a + h), h), (a + h, h)]
+            else:
+                self.bumps[e] = [(0.0, min(1.5, 0.13 * p.plate_width))]
+        if self.channels and self.slit > p.plate_width - 2:
+            raise CaseError("The contact tabs or wires are too wide for these contacts.")
+        if not p.channels and p.tab_length > 0:
+            short = self.seat + p.floor + 1.5 - p.tab_length
+            if short > 1e-6:
+                res.warnings.append(
+                    f"The contact tabs barely reach through the floor; they should be {_up(short):.1f} mm longer."
+                )
 
     def _plates(self, p):
         N, c = p.count, p.clearance
@@ -293,7 +383,7 @@ class Layout:
                 groups = [(i,) for i in range(N)]
             else:
                 # At the wires' end the first battery is alone; at the other end it has a partner.
-                start = 1 if end < 0 else 0
+                start = 1 if end == self.out else 0
                 groups = [(0,)] if start else []
                 groups += [tuple(range(i, min(i + 2, N))) for i in range(start, N, 2)]
             for g in groups:
@@ -312,7 +402,12 @@ class Layout:
 
     def plus_end(self, i, p):
         """Where battery i has its plus."""
-        return -1 if p.parallel or i % 2 == 0 else 1
+        return self.out if p.parallel or i % 2 == 0 else -self.out
+
+    def ends(self, i, p):
+        """x of battery i's plus and minus end."""
+        s = self.plus_end(i, p)
+        return s * (self.back - p.dimple), -s * (self.back - p.metal - p.fitted)
 
 
 # --------------------------------------------------------------------------
@@ -342,74 +437,42 @@ def _x_prism(yz, x0, x1):
     return _prism([V(x0, y, z) for y, z in yz], V(x1 - x0, 0, 0))
 
 
-def _groove_span(p):
-    """Where the wire soldered to the back of a plate slides down, from the battery's axis."""
-    bump = min(1.5, 0.13 * p.plate_width)
-    return bump, bump + 0.3, p.plate_width / 2 - 0.9
-
-
-def _insides(p, lay, split, res):
+def _insides(p, lay, split):
     """(solids to add to the empty base, solids to cut from it)"""
     c, e = p.clearance, 0.2  # e: overlap with the walls, so that everything merges
     y0, y1 = lay.y0 - e, lay.y1 + e
-    adds, cuts, notches = [], [], []
+    if lay.run:
+        y1 = lay.y1 - lay.duct  # the rest is left open for the wire
+    adds, cuts, slits = [], [], []
     if lay.lift > 1e-6:
         adds.append(_block(-lay.rail, lay.rail, y0, y1, -e, lay.lift))
-    bump, g0, g1 = _groove_span(p)
-    if p.wire > 0 and g1 - g0 < p.wire:
-        res.warnings.append(
-            f"The wire is thicker than the {g1 - g0:.1f} mm groove behind the contacts."
-        )
+    if lay.run and lay.y1 > lay.half + 0.05:
+        # Keeps the last battery in line, above the wire; its underside is a 45 degree slope.
+        z, over = lay.duct, lay.y1 - lay.half
+        if split > z + over + 1:
+            x = max(1.0, lay.rail - 6)
+            adds.append(_x_prism([(lay.y1 + e, z - e), (lay.half, z + over), (lay.half, split), (lay.y1 + e, split)], -x, x))
     for end in (-1, 1):
-        duct = lay.ducts[end]
         back, front, rail = lay.back, lay.front, lay.rail
+        rear = back + (lay.backing if lay.trench[end] else e)
         plates = [q for q in lay.plates if q.end == end]
-        if duct:
-            adds.append(_block(end * back, end * (back + duct + e), y0, y1, -e, split))
-            h = lay.duct
-            notches.append(
-                _y_prism(
-                    [
-                        (end * (back + duct), 0),
-                        (end * (back + duct), h),
-                        (end * back, h + duct),
-                        (end * (back - 0.01), h + duct + 0.01),
-                        (end * (back - 0.01), 0),
-                    ],
-                    lay.y0,
-                    lay.y1,
-                )
-            )
+        if lay.trench[end]:
+            adds.append(_block(end * back, end * rear, y0, y1, -e, split))
             for q in plates:
                 if q.terminal:
-                    y = lay.ys[q.cells[0]]
-                    notches.append(_block(end * (back - 0.01), end * (back + duct), y + g0, y + g1, 0, split + 1))
-            if end < 0 and p.wire_hole > 0:
-                h, r = p.wire_hole + 0.2, p.wire_hole / 2
-                notches.append(
-                    _y_prism(
-                        [
-                            (-back - duct, 0),
-                            (-back - duct, h),
-                            (-back, h + duct),
-                            (-back + 0.01, h + duct + 0.01),
-                            (-back + 0.01, 0),
-                        ],
-                        -r,
-                        r,
-                    )
-                )
+                    y, h = lay.ys[q.cells[0]], lay.slit / 2
+                    slits.append(_block(end * (back - 0.01), end * (rear + 0.01), y - h, y + h, 0, split + 1))
         # Between the plates, and between them and the side walls
         edges = [(y0, None)] + [(q.y1 + c, q) for q in plates]
         nexts = [(q.y0 - c, q) for q in plates] + [(y1, None)]
         for (a, qa), (b, qb) in zip(edges, nexts):
             if b > a + 1e-6:
-                adds.append(_block(end * front, end * (back + e), a, b, -e, split))
-            a, b = a - (c + OVERLAP if qa else 0), b + (c + OVERLAP if qb else 0)
+                adds.append(_block(end * front, end * rear, a, b, -e, split))
+            a, b = a - (c + lay.overlap if qa else 0), b + (c + lay.overlap if qb else 0)
             if b > a + 1e-6:
                 adds.append(_block(end * rail, end * front, a, b, -e, split))
         if lay.seat > 1e-6:  # what the plates stand on
-            adds.append(_block(end * rail, end * (back + e), y0, y1, -e, lay.seat))
+            adds.append(_block(end * rail, end * rear, y0, y1, -e, lay.seat))
         for q in plates:
             if len(q.cells) == 2:  # hold a double plate in the middle as well
                 mid = (q.y0 + q.y1) / 2
@@ -417,27 +480,21 @@ def _insides(p, lay, split, res):
             for i in q.cells:
                 # A plate bows over this bump on its way down and is then held below it.
                 z, h = lay.plate_top + 0.1, lay.bump
-                y = lay.ys[i]
-                adds.append(
-                    _y_prism(
-                        [
-                            (end * (back + 0.1), z - 0.1),
-                            (end * (back - h), z + h),
-                            (end * (back + 0.1), z + 2 * h + 0.1),
-                        ],
-                        y - bump,
-                        y + bump,
+                for at, half in lay.bumps[end]:
+                    y = lay.ys[i] + at
+                    adds.append(
+                        _y_prism(
+                            [
+                                (end * (back + 0.1), z - 0.1),
+                                (end * (back - h), z + h),
+                                (end * (back + 0.1), z + 2 * h + 0.1),
+                            ],
+                            y - half,
+                            y + half,
+                        )
                     )
-                )
-    if p.wire > 0 and lay.run:
-        # The far end's wire passes the contacts in the corner of the floor.
-        a, y = lay.duct, lay.y1
-        for end in (-1, 1):
-            notches.append(
-                _x_prism([(y, 0), (y, a), (y - a, 2 * a), (y - a, 0)], end * (lay.rail - 0.01), end * (lay.back + 0.01))
-            )
-        if lay.lift > 1e-6:
-            notches.append(_block(-lay.rail, lay.rail, y - a, y, 0, lay.lift + 0.01))
+            if q.terminal and not p.channels and p.tab_length > 0:
+                cuts += _tab_hole(p, lay, q)
     for y in lay.ys[1:]:
         mid = y - p.pitch / 2
         if lay.divider > 0:
@@ -445,11 +502,11 @@ def _insides(p, lay, split, res):
                 _block(-lay.rail - 0.1, lay.rail + 0.1, mid - lay.wall / 2, mid + lay.wall / 2, -e, min(lay.divider + lay.lift, split))
             )
     solid = adds[0].fuse(adds[1:]) if len(adds) > 1 else adds[0]
-    if notches:
-        solid = solid.cut(notches)
+    if slits:
+        solid = solid.cut(slits)
 
     # Plus and minus signs in the floor
-    depth = min(2 * p.layer, p.bottom - 2 * p.layer)
+    depth = min(2 * p.layer, p.floor - 2 * p.layer)
     if depth > 1e-6:
         a, w = 0.16 * p.diameter, max(0.8, 0.05 * p.diameter) / 2
         z = lay.lift - depth
@@ -462,13 +519,51 @@ def _insides(p, lay, split, res):
     return solid, cuts
 
 
-def _wire_exit(p, lay, x_outer):
-    """The hole for the wires, pointed so that it prints without a bridge."""
+def _tab_hole(p, lay, q):
+    """A hole in the floor for a contact's tab, and below a raised floor a pocket to reach it."""
+    y, h = lay.ys[q.cells[0]], p.tab / 2 + p.clearance + 0.1
+    cuts = [_block(q.end * lay.front, q.end * lay.back, y - h, y + h, -p.floor - 0.01, lay.seat + 0.01)]
+    deep = p.bottom - p.floor
+    if deep > 1e-6:
+        grow = min(6.0, deep)
+
+        def ring(g, z):
+            a, b = q.end * (lay.front - g), q.end * lay.back
+            points = [V(a, y - h - g, z), V(b, y - h - g, z), V(b, y + h + g, z), V(a, y + h + g, z)]
+            return Part.makePolygon(points + points[:1])
+
+        low = -p.floor - grow
+        cone = Part.makeLoft([ring(0, -p.floor), ring(grow, low)], True, True)
+        cuts.append(cone)
+        cuts.append(_block(q.end * (lay.front - grow), q.end * lay.back, y - h - grow, y + h + grow, -p.bottom - 1, low))
+    return cuts
+
+
+def _exit_height(p, split, low):
+    """Height of the wire hole: near the top, where a wire is easy to feed, if nothing is there."""
     r = p.wire_hole / 2
-    z, k = r + 0.2, r / math.sqrt(2)
-    hole = Part.makeCylinder(r, -lay.x0 + 0.01 - x_outer + 1 + 2 * lay.x0, V(x_outer - 1, 0, z), V(1, 0, 0))
-    roof = _x_prism([(-k, z + k), (0, z + 2 * k), (k, z + k), (0, z)], x_outer - 1, lay.x0 + 0.01)
-    return hole.fuse(roof)
+    return r + 0.2 if low else max(r + 0.2, split - 0.8 - math.sqrt(2) * r)
+
+
+def _wire_exit(p, lay, y, z, thick):
+    """The hole for the wires, pointed so that it prints without a bridge.
+
+    Only the innermost wall is a closed hole.  What is outside it gets a groove that is open
+    below, so that a wire never has to go through a long bore.
+    """
+    r, s = p.wire_hole / 2, lay.out
+    x = lay.x0 if s < 0 else lay.x1
+    k = r / math.sqrt(2)
+
+    def bore(a, b):
+        hole = Part.makeCylinder(r, abs(b - a), V(min(a, b), y, z), V(1, 0, 0))
+        return hole.fuse(_x_prism([(y - k, z + k), (y, z + 2 * k), (y + k, z + k), (y, z)], a, b))
+
+    cuts = [bore(x - s * 0.01, x + s * (thick + 1))]
+    if thick > p.side + 1.5:
+        a, b, w = x + s * p.side, x + s * 300, r + 0.3
+        cuts.append(_x_prism([(y - w, -p.bottom - 1), (y + w, -p.bottom - 1), (y + w, z + k - 0.3), (y, z + k - 0.3 + w), (y - w, z + k - 0.3)], a, b))
+    return cuts
 
 
 def _contents(p, lay):
@@ -476,21 +571,36 @@ def _contents(p, lay):
     shapes = []
     for i, y in enumerate(lay.ys):
         s = lay.plus_end(i, p)
-        plus, minus = s * (lay.span / 2 - p.dimple), -s * (lay.span / 2 - p.fitted)
+        plus, minus = lay.ends(i, p)
         out = V(s, 0, 0)
-        nub = 1.0
+        nub = max(p.nub, 0.01)
         body = Part.makeCylinder(p.diameter / 2, p.length - nub, V(minus, y, lay.axis), out)
         shapes.append(body.fuse(Part.makeCylinder(0.19 * p.diameter, nub, V(plus - s * nub, y, lay.axis), out)))
-        reach = min(0.38 * p.diameter, p.plate_width / 2 - OVERLAP - p.clearance - 0.2)
-        shapes.append(Part.makeCone(reach, 0.6 * reach, p.fitted, V(-s * lay.span / 2, y, lay.axis), out))
-        shapes.append(Part.makeCone(0.12 * p.diameter + 0.5, 0.12 * p.diameter, p.dimple, V(s * lay.span / 2, y, lay.axis), out * -1))
+        r = p.spring_width / 2
+        shapes.append(Part.makeCone(r, 0.8 * r, p.fitted, V(-s * (lay.back - p.metal), y, lay.axis), out))
+        a, b = p.dimple_base / 2, max(0.1, p.dimple_top / 2)
+        at, high = V(s * (lay.back - p.metal), y, lay.axis), p.dimple - p.metal
+        shapes.append(Part.makeCylinder(a, high, at, out * -1) if abs(a - b) < 1e-6 else Part.makeCone(a, b, high, at, out * -1))
     for q in lay.plates:
         shapes.append(plate_shape(p, lay, q))
     return Part.makeCompound(shapes)
 
 
 def plate_shape(p, lay, q):
-    return _block(q.end * lay.span / 2, q.end * lay.back, q.y0, q.y1, lay.seat, lay.plate_top)
+    """A sheet with a small fold at each side that fills the slot, and the tab if it is used."""
+    s, back = q.end, lay.back
+    parts = [_block(s * (back - p.metal), s * back, q.y0, q.y1, lay.seat, lay.plate_top)]
+    if p.plate_thickness > p.metal + 0.05:
+        for a, b in ((q.y0, q.y0 + p.metal), (q.y1 - p.metal, q.y1)):
+            parts.append(_block(s * (back - p.plate_thickness), s * back, a, b, lay.axis - 1, lay.axis + 1))
+    if q.terminal and not p.channels and p.tab_length > p.tab / 2:
+        y, r = lay.ys[q.cells[0]], p.tab / 2
+        x, z = min(s * (back - p.metal), s * back), lay.seat - p.tab_length + r
+        parts.append(_block(x, x + p.metal, y - r, y + r, z, lay.seat + 0.1))
+        parts.append(Part.makeCylinder(r, p.metal, V(x, y, z), V(1, 0, 0)))
+        solid = parts[0].fuse(parts[1:])
+        return solid.cut(Part.makeCylinder(min(0.5, r / 2), p.metal + 2, V(x - 1, y, z), V(1, 0, 0)))
+    return parts[0].fuse(parts[1:]) if len(parts) > 1 else parts[0]
 
 
 # --------------------------------------------------------------------------
@@ -598,21 +708,22 @@ def _snap_length(p, thickness, room, least=2.0):
     return max(least, min(room, math.sqrt(1.5 * thickness * p.engagement / TARGET_STRAIN)))
 
 
-def _snap_strain(thickness, bend, length, res):
+def _snap_strain(thickness, bend, length, res, factor=1.5, advice="A lower snap engagement or another closure helps."):
     res.bend = bend
-    res.strain = 1.5 * thickness * bend / length**2
+    res.strain = factor * thickness * bend / length**2
     if res.strain > MAX_STRAIN:
         risk = "are likely to break" if res.strain > 2 * MAX_STRAIN else "may wear or crack with frequent opening"
         res.warnings.append(
             f"The snap tabs are {length:.1f} mm long, bend {bend:.1f} mm and {risk} "
-            f"({100 * res.strain:.1f}% strain). A lower snap engagement or another closure helps."
+            f"({100 * res.strain:.1f}% strain). {advice}"
         )
 
 
-def _spots(p, lo, hi):
-    """(tab width, tab centres) spread over a straight stretch."""
-    width = min(p.tab_width, 0.7 * (hi - lo))
-    count = max(1, min(round((hi - lo) / p.tab_spacing), int((hi - lo) // (1.5 * width))))
+def _spots(p, lo, hi, beside=0.0):
+    """(tab width, tab centres) spread over a straight stretch, with room beside each."""
+    width = min(p.tab_width, 0.7 * (hi - lo), hi - lo - 2 * beside)
+    pitch = max(1.5 * width, width + 2 * beside + 1)
+    count = max(1, min(round((hi - lo) / p.tab_spacing), int((hi - lo) // pitch)))
     return width, [lo + (hi - lo) * (j + 0.5) / count for j in range(count)]
 
 
@@ -622,44 +733,156 @@ def _shift(shape, x, y, z=0.0):
     return s
 
 
-def _front_snaps(p, lay, inside, parting, top, res):
-    """(base cuts, base adds, lid adds) for tabs along the front, in frames whose out is -Y."""
+def _swing(axis, points, face, rim, outward):
+    """How far the lid's points near the front wall dig into it while the lid turns open.
+
+    face: y of the wall's surface.  outward: whether the wall is on its -Y side.
+    """
+    ay, az = axis
+    worst = 0.0
+    for k in range(120):
+        t = 0.01 * k
+        for y, z in points:
+            y, z = y - ay, z - az
+            y, z = ay + y * math.cos(t) + z * math.sin(t), az - y * math.sin(t) + z * math.cos(t)
+            if z < rim:
+                worst = max(worst, face - y if outward else y - face)
+    return worst
+
+
+RIB, BESIDE = 3.0, 4.6  # width of the stops beside a tab, and all the room they need
+
+
+def _stops(p, x, half, front, deep, axis, parting, forward):
+    """Small ribs on the lid, at both sides of a tab, that keep it from shifting off its hinge.
+
+    They stand in the tab's pocket against its rear wall or, if forward, against the front one.
+    """
+    c, t, g = p.clearance, 3 * p.nozzle, p.gasket
+    if forward:
+        # The front of the lid swings out a little as it rises, so the ribs lean back.
+        lean = min(0.5, (axis[1] - parting + (g + t) / 2) / (axis[0] - front))
+        y = front + c
+        profile = [(y, 0.2), (y, 0), (y + lean * (g + t), -g - t), (y + t + 0.5 * g, -g - t), (y + t + 0.5 * g, 0.2)]
+    else:
+        y = front + deep - c
+        profile = [(y, 0.2), (y, -g), (y - t, -g - t), (y - t, 0.2)]
+    profile = [(y, parting + z) for y, z in profile]
+    return [_x_prism(profile, a, a + RIB) for a in (x - half - 1 - RIB, x + half + 1)]
+
+
+def _pocket_depth(p):
+    """Depth of the pockets for tabs or catches in front of the batteries."""
+    n, c = p.nozzle, p.clearance
+    if p.closure == HINGE_IN:
+        return 3 * n + 2 * c + p.engagement + 0.2
+    if p.closure == HINGE_SPRING:
+        return c + 4 * n + _spring_gap(p) + 0.6
+    if p.closure == HINGE_OUT and p.slots:
+        return 3 * n + 2 * c + 0.5 * p.gasket
+    return 0.0
+
+
+def _front_snaps(p, lo, hi, front, axis, parting, top, res):
+    """(base cuts, lid adds) for tabs along the front wall, whose inner side is at y = front."""
     n, c, e = p.nozzle, p.clearance, p.engagement
+    inside, deep = p.closure == HINGE_IN, _pocket_depth(p)
     skirt, depth, tail = 3 * n, e + c, max(2 * p.layer, n)
-    width, xs = _spots(p, -lay.rail + 1, lay.rail - 1)
+    width, xs = _spots(p, lo + 0.5, hi - 0.5, BESIDE if deep else 0.0)
     half = width / 2
     room = parting - depth - tail - (0.5 if inside else 2.0 - p.bottom)
     least = p.gasket + depth + p.layer
     length = _snap_length(p, skirt, room, max(2.0, least))
     ridge = parting - length
-    # The lid turns about a line below its edge, so the tabs do not leave straight up: at first
-    # they swing outward a little, and later back in.
-    arm = 11 * n + c / 2
-    away = lay.y1 - lay.y0 + 2 * p.side + 5 * n
-    low = length + depth
-    swing = max(0.0, low - arm) ** 2 if inside else arm**2 - max(0.0, arm - low) ** 2
-    _snap_strain(skirt, e + max(0.0, swing / (2 * away) - c / 2), length, res)
-    groove = ridge - c
+    groove, low = ridge - c, ridge - depth - tail
+    _need(p.side - depth >= n, f"Side wall thickness must be at least {_up(depth + n):.2f} mm for these snaps.")
+    cuts = []
     if inside:
-        y = lay.y0
-        sheet = [(-c - skirt, ridge - depth - tail), (-c, ridge - depth - tail), (-c, parting), (0.2, parting), (0.2, top), (-c - skirt, top)]
+        y = front
+        sheet = [(-c - skirt, low), (-c, low), (-c, parting), (0.2, parting), (0.2, top), (-c - skirt, top)]
         wedge = [(-c - 0.3, ridge - depth - 0.3), (e, ridge), (-c - 0.3, ridge + depth + 0.3)]
         notch = [(-0.2, groove - depth - 0.2), (depth, groove), (-0.2, groove + depth + 0.2)]
         # A lip to lift the lid by
-        grip = 7.0
-        lip = _extrude([(p.side - 0.2, parting), (p.side + 2.5, parting), (p.side + 2.5, top), (p.side - 0.2, top)], -grip, grip)
-        lids = [_shift(lip, (lay.x0 + lay.x1) / 2, y)]
-        _need(p.side - depth >= n, f"Side wall thickness must be at least {_up(depth + n):.2f} mm for these snaps.")
+        grip = min(7.0, (hi - lo) / 2)
+        lip = _extrude([(p.side - 0.2, parting), (p.side + LIP, parting), (p.side + LIP, top), (p.side - 0.2, top)], -grip, grip)
+        lids = [_shift(lip, (lo + hi) / 2, y)]
+        points = [(y - e, ridge), (y + c, low)]
     else:
-        y = lay.y0 - p.side
-        sheet = [(c, ridge - depth - tail), (c + skirt, ridge - depth - tail), (c + skirt, top), (-0.2, top), (-0.2, parting), (c, parting)]
+        y = front - p.side
+        sheet = [(c, low), (c + skirt, low), (c + skirt, top), (-0.2, top), (-0.2, parting), (c, parting)]
         wedge = [(c + 0.3, ridge - depth - 0.3), (-e, ridge), (c + 0.3, ridge + depth + 0.3)]
         notch = [(0.2, groove - depth - 0.2), (-depth, groove), (0.2, groove + depth + 0.2)]
         lids = []
-        _need(p.side - depth >= n, f"Side wall thickness must be at least {_up(depth + n):.2f} mm for these snaps.")
-    cuts = [_shift(_extrude(notch, -half - n, half + n), x, y) for x in xs]
-    lids += [_shift(_extrude(q, -half, half), x, y) for x in xs for q in (sheet, wedge)]
+        points = [(y + e, ridge), (y - c, low)]
+    # The lid turns, so the tabs do not leave straight up and may bend a little more.
+    bend = max(e, _swing(axis, points, y, parting - p.gasket, inside))
+    advice = "A lower snap engagement or another closure helps."
+    if inside and p.slots:
+        advice = "With slots inside, the lid swings forward as it opens; a spring catch or an outside snap bends less."
+    _snap_strain(skirt, bend, length, res, advice=advice)
+    for x in xs:
+        cuts.append(_shift(_extrude(notch, -half - n, half + n), x, y))
+        lids += [_shift(_extrude(q, -half, half), x, y) for q in (sheet, wedge)]
+        if deep:
+            bottom = low - 0.5 if inside else parting - p.gasket - 3 * n - 0.5
+            cuts.append(_block(x - half - BESIDE, x + half + BESIDE, front, front + deep, bottom, top + 1))
+            lids += _stops(p, x, half, front, deep, axis, parting, not inside)
     return cuts, lids
+
+
+LIP = 2.5  # how far the lip of an inside snap stands out
+
+
+def _spring_gap(p):
+    """Between the legs of a spring catch, where they are widest; a slot hinge needs more travel."""
+    return 3.0 if p.slots else 2.0
+
+
+def _spring_catch(p, xs, width, front, axis, parting, top, res):
+    """(base cuts, lid cuts, lid adds) for V-shaped springs that click into the front wall.
+
+    The outer leg carries a tooth and, through a notch in the wall, a pad to push it in with.  It
+    starts level with the top of the lid, on the printer's bed, so the V prints without support.
+    """
+    n, c = p.nozzle, p.clearance
+    leg, catch = 2 * n, 1.5 * p.engagement
+    depth, deep = catch + c, _pocket_depth(p)
+    _need(p.side - depth >= n, f"Side wall thickness must be at least {_up(depth + n):.2f} mm for this catch.")
+    pad = parting - p.gasket - min(2.0 if p.slots else 3.0, 0.22 * parting)
+    sill = pad - 0.3  # the wall's edge below the pad
+    tooth = sill - max(1.0, 3 * p.layer) - catch
+    room = tooth - (0.3 - p.bottom + p.floor)
+    least = depth + 2 * leg
+    _need(room >= least, "The case is too low for a spring catch with this engagement.")
+    length = max(least, min(room, 1.2 * math.sqrt(0.75 * leg * catch / TARGET_STRAIN)))
+    tip = tooth - length
+    inner = c + leg  # the outer leg's rear side
+    rear = inner + _spring_gap(p)
+    lean = 0.25 * length  # of the outer leg, so that its end clears the wall when the lid turns
+    bend = tooth - depth - 0.3
+    v = [
+        (-c, pad + 0.2), (-c, bend), (-c - lean, tip + 0.6 * leg), (-c - lean - 0.6 * leg, tip), (-inner - lean - 0.2, tip),
+        (-rear - leg, parting), (-rear - leg, parting + 0.3), (-rear, parting + 0.3), (-rear, parting),
+        (-inner - lean, tip + 1.6 * leg), (-inner, bend), (-inner, pad + 0.2),
+    ]
+    push = [(-inner, pad), (p.side, pad), (p.side, top), (-inner, top)]
+    wedge = [(-c - 0.3, tooth - depth - 0.3), (catch, tooth), (-c - 0.3, tooth + depth + 0.3)]
+    socket = [(-0.2, tooth - c - depth - 0.2), (depth, tooth - c), (-0.2, tooth - c + depth + 0.2)]
+    half, slot = width / 2, 0.4
+    swing = _swing(axis, [(front - catch, tooth), (front + c + lean, tip)], front, sill, True)
+    _snap_strain(leg, max(catch, swing), length, res, 0.75)
+    base, lid, adds = [], [], []
+    for x in xs:
+        a, b = x - half - slot, x + half + slot
+        base += [
+            _block(x - half - BESIDE, x + half + BESIDE, front, front + deep, tip - 0.3, top + 1),
+            _block(a, b, front - p.side - 1, front + 0.01, sill, top + 1),
+            _shift(_extrude(socket, -half - slot, half + slot), x, front),
+        ]
+        lid.append(_block(a, b, front - p.side - 1, front + rear, parting - 1, top + 1))
+        adds += [_shift(_extrude(q, -half, half), x, front) for q in (v, push, wedge)]
+        adds += _stops(p, x, half, front, deep, axis, parting, False)
+    return base, lid, adds
 
 
 def _latch_level(p, q, parting, ceiling, res):
@@ -684,119 +907,307 @@ def _latch_level(p, q, parting, ceiling, res):
     return top - p.top, drop
 
 
-def build(p):
-    """Build all parts of a battery case."""
-    res = BatteryResult()
-    lay = Layout(p, res)
-    res.layout, res.plates = lay, lay.plates
-    _need(p.closure in CLOSURES, "Unknown closure.")
-    n, c = p.nozzle, p.clearance
-    gasket, side = p.gasket, p.side
-    if p.closure in SLIDING and gasket > 0:
-        gasket = 0.0
-        res.warnings.append("A sliding lid would drag the gasket along, so there is none.")
-    if p.closure == HINGE_IN:
-        # The tabs hang between the front wall and a low wall that keeps the batteries off them.
-        lay.guard = 3 * n + 2 * c + p.engagement + 0.2
-        lay.y0 -= lay.guard + 2 * n
-    head = _head(p) if p.closure in SCREWED else None
+@dataclass
+class _Levels:
+    gasket: float
+    split: float  # top of the base's rim
+    parting: float  # underside of the lid
+    ceiling: float  # of the hollow in the lid
+    top: float
+    drop: float = 0.0  # of the latches
 
+
+def _tongue(p):
+    """(length, thickness at its end, room above it) of the tongues of a slot hinge."""
+    return 3 * p.nozzle, 2 * p.layer, math.sqrt(2) * p.clearance
+
+
+def _levels(p, lay, head, gasket):
     split = max(lay.rim, lay.divider + lay.lift)
     parting = split + gasket
     ceiling = max(lay.ceiling, parting)
-    if head and p.closure != SLIDE_SCREW:
-        ceiling = max(ceiling, parting + head.lid - p.top)
     if p.closure in SLIDING:
-        split = parting = ceiling
-
-    q = Params(
-        total_height=ceiling, split_height=split, nozzle=n, layer=p.layer, side=side, bottom=p.bottom,
-        top=p.top, gasket=gasket, clearance=c, engagement=p.engagement, tab_width=p.tab_width,
-        tab_spacing=p.tab_spacing, hooks=True, latch_count=p.latch_count, flat_latch=p.flat_latch,
-        screw_diameter=p.screw, screw_length=p.latch_screw_length, nut_clearance=p.nut_clearance,
-        teardrop=True, hinge_angle=90.0,
-    )
+        thick = max(p.top, head.lid if head else 0)
+        return _Levels(gasket, ceiling, ceiling, ceiling, ceiling + thick)
+    if head:
+        # Over low contacts the lid would be deep.  Split higher if the screws would not reach.
+        if p.nuts:
+            grip = _nut(p.screw)[1] + 2.5
+        else:
+            grip = 0.8 * p.insert_length
+        parting = max(parting, min(ceiling, ceiling + p.top - head.recess - p.screw_length + grip))
+        split = parting - gasket
+        ceiling = max(ceiling, parting + head.lid - p.top)
+    if p.closure in HINGED and p.slots:
+        ceiling = max(ceiling, parting + sum(_tongue(p)) + 0.6 - p.top)
+    drop = 0.0
     if p.closure == HINGE_LATCH:
-        ceiling, q.latch_drop = _latch_level(p, q, parting, ceiling, res)
-        q.total_height = ceiling
-    top = ceiling + p.top
+        q = _shared(p, gasket)
+        ceiling, drop = _latch_level(p, q, parting, ceiling, None)
+    return _Levels(gasket, split, parting, ceiling, ceiling + p.top, drop)
 
-    inner = _rectangle(lay.x0, lay.x1, lay.y0, lay.y1)
-    cavity = inner.prism(0, 0, top + 1)
-    solid, marks = _insides(p, lay, split, res)
-    if lay.guard:
-        solid = solid.fuse(
-            _block(-lay.rail - 0.1, lay.rail + 0.1, lay.y0 + lay.guard, lay.y0 + lay.guard + 2 * n, -0.2, min(max(lay.divider, 2.0) + lay.lift, split))
-        )
+
+def _shared(p, gasket, lev=None):
+    """The parameters for the code shared with the outline case."""
+    return Params(
+        total_height=lev.ceiling if lev else 0, split_height=lev.split if lev else 0, nozzle=p.nozzle,
+        layer=p.layer, side=p.side, bottom=p.bottom, top=p.top, gasket=gasket, clearance=p.clearance,
+        engagement=p.engagement, tab_width=p.tab_width, tab_spacing=p.tab_spacing, hooks=True,
+        latch_count=p.latch_count, flat_latch=p.flat_latch, screw_diameter=p.screw,
+        screw_length=p.latch_screw_length, nut_clearance=p.nut_clearance, teardrop=True,
+        hinge_angle=90.0, latch_drop=lev.drop if lev else 0.0,
+    )
+
+
+@dataclass
+class _Rect:
+    x0: float
+    x1: float
+    y0: float
+    y1: float
+
+    def grown(self, left=0.0, right=0.0, front=0.0, back=0.0):
+        return _Rect(self.x0 - left, self.x1 + right, self.y0 - front, self.y1 + back)
+
+    def turned(self, m):
+        a, b = m.multVec(V(self.x0, self.y0)), m.multVec(V(self.x1, self.y1))
+        return _Rect(min(a.x, b.x), max(a.x, b.x), min(a.y, b.y), max(a.y, b.y))
+
+    def outline(self):
+        return _rectangle(self.x0, self.x1, self.y0, self.y1)
+
+
+@dataclass
+class _Plan:
+    """One way to arrange a closure around the box."""
+
+    shell: _Rect  # the case is this, plus the side walls
+    reach: tuple  # outermost parts beyond the shell: left, right, front, back
+    beside: bool = False  # screws or latches are where they are not in the preferred place
+
+    def total(self):
+        s, (a, b, f, k) = self.shell, self.reach
+        return s.grown(a, b, f, k)
+
+
+def _stretch(lo, hi, want):
+    """Extend a range to a wanted size, centred on zero as far as possible."""
+    if hi - lo >= want - 1e-9:
+        return lo, hi
+    lo2 = min(lo, -want / 2)
+    if lo2 + want < hi:
+        lo2 = hi - want
+    return lo2, lo2 + want
+
+
+def _at_least(rect, wide=0.0, high=0.0):
+    x0, x1 = _stretch(rect.x0, rect.x1, wide)
+    y0, y1 = _stretch(rect.y0, rect.y1, high)
+    return _Rect(x0, x1, y0, y1)
+
+
+def _raised_wall(p, gasket):
+    """(rim below the lid's edge, thickness of the wall with the slots behind it)"""
+    return (p.side if gasket > 0 else 2 * p.nozzle), max(_tongue(p)[0] + 0.3 + 2 * p.nozzle, BEVEL + 2 * p.nozzle)
+
+
+def _plans(p, lay, inner, head, gasket, exit_beside):
+    """Possible arrangements, the usual one first.  exit_beside: wires leave at the left or right."""
+    n, c, w = p.nozzle, p.clearance, p.side
+    kind = p.closure
+    if kind in SLIDING:
+        thick = max(p.top, head.lid if head else 0)
+        rail = min(thick, max(1.2, 3 * n))
+        w = max(w, rail + c * math.sqrt(2) + 2 * n)
+        zone = 2 * head.radius if head else 0.0
+        plans = [_Plan(inner.grown(right=zone), (w,) * 4)]
+        if head:
+            plans.append(_Plan(inner.grown(front=zone, back=zone), (w,) * 4, True))
+        return plans
+    if kind == COVER:
+        return [_Plan(inner, (w + c + max(3 * n, 1.2),) * 4)]
+    if kind == SCREWS:
+        zone = 2 * head.radius
+        hole = p.wire_hole / 2 + 0.8 + zone if lay.channels else 0.0
+        half = max(hole, zone + n) - w
+        ends = inner.grown(zone, zone)
+        ends.y0, ends.y1 = min(ends.y0, -half), max(ends.y1, half)
+        return [_Plan(ends, (w,) * 4), _Plan(inner.grown(0, 0, zone, zone), (w,) * 4, True)]
+
+    if p.slots:
+        back = sum(_raised_wall(p, gasket))
+    else:
+        back = w + 9 * n + c
+    deep = _pocket_depth(p)
+    if kind == HINGE_SCREW:
+        zone = 2 * head.radius
+        ends = inner.grown(zone, zone)
+        if exit_beside and lay.channels:
+            ends.y0 = min(ends.y0, w - p.wire_hole / 2 - 0.8 - zone)
+        reach = (w, w, w, back)
+        plans = [_Plan(ends, reach), _Plan(_at_least(inner.grown(front=zone), 2 * zone + n - 2 * w), reach)]
+        return plans if exit_beside else plans[::-1]  # at the ends of the batteries
+    if kind == HINGE_IN:
+        # Between the pockets and the batteries is a wall.
+        return [_Plan(_at_least(inner.grown(front=deep + 2 * n), 2 * BESIDE + 7), (w, w, w + LIP, back))]
+    if kind == HINGE_OUT:
+        shell = inner.grown(front=deep + 2 * n) if deep else inner
+        return [_Plan(_at_least(shell, 2 * BESIDE + 7 if deep else 0), (w, w, w + c + 3 * n, back))]
+    if kind == HINGE_SPRING:
+        reach = (w, w, w, back)
+        wall = w if gasket > 0 else 2 * n
+        end = w + _catch_width(p, True) + 2 * BESIDE
+        return [
+            _Plan(_at_least(inner.grown(front=deep + wall), 2 * BESIDE + 7), reach),
+            _Plan(inner.grown(end, end), reach, True),
+        ]
+    q = _shared(p, gasket)
+    out = _latch_reach(q)
+    front = _at_least(inner, p.latch_screw_length + 3.5 - 2 * w)
+    # Beside the batteries: the corners of the case step back to make room for two latches.
+    room = p.latch_screw_length + _nut_room(q)
+    corner = inner.grown(room, room)
+    behind = p.wire_hole + 1.2 if exit_beside and lay.channels else 4.0 - w
+    corner.y0 = min(corner.y0, corner.y1 - behind - out + w)
+    return [_Plan(front, (w, w, w + out, back)), _Plan(corner, (w, w, w, back), True)]
+
+
+def _catch_width(p, beside=False):
+    return min(p.tab_width, 8.0) if beside else p.tab_width
+
+
+def _nut_room(q):
+    """Space beside a latch to put its nuts in."""
+    return _latch_sizes(q)["nut_depth"] + 1.0
+
+
+def _choose(plans, wide, high):
+    """The arrangement with the smallest footprint of at least this size, stretched to it."""
+    best = None
+    for plan in plans if wide or high else plans[:1]:
+        t = plan.total()
+        area = max(wide, t.x1 - t.x0) * max(high, t.y1 - t.y0)
+        if best is None or area < best[0] - 0.01:
+            best = area, plan, t
+    _area, plan, t = best
+    least = t.x1 - t.x0, t.y1 - t.y0
+    full = _at_least(t, wide, high)
+    a, b, f, k = plan.reach
+    shell = _Rect(full.x0 + a, full.x1 - b, full.y0 + f, full.y1 - k)
+    return replace(plan, shell=shell), full, least
+
+
+def _turned(shape, m):
+    return shape if m.isIdentity() else shape.transformed(m.toMatrix(), True)
+
+
+def build(p):
+    """Build all parts of a battery case."""
+    res = BatteryResult()
+    _need(p.closure in CLOSURES, "Unknown closure.")
+    p = replace(p, floor=p.bottom)
+    lay = Layout(p, res)
+    res.layout, res.plates = lay, lay.plates
+    n, c, side = p.nozzle, p.clearance, p.side
+    gasket = p.gasket
+    if p.closure in SLIDING and gasket > 0:
+        gasket = 0.0
+        res.warnings.append("A sliding lid would drag the gasket along, so there is none.")
+    p = replace(p, gasket=gasket)
+    head = _head(p) if p.closure in SCREWED else None
+    hinged = p.closure in HINGED
+
+    # Extra height goes below the batteries, where it also makes room for screws and latches.
+    lev = _levels(p, lay, head, gasket)
+    least_height = lev.top + p.floor
+    for _ in range(12):
+        bottom = max(p.floor, p.height_total - lev.top)
+        if abs(bottom - p.bottom) < 1e-7:
+            break
+        p = replace(p, bottom=bottom)
+        lev = _levels(p, lay, head, gasket)
+    split, parting, ceiling, top = lev.split, lev.parting, lev.ceiling, lev.top
+    q = _shared(p, gasket, lev)
+
+    # From here on the hinge is at the back.
+    angle = EDGES[p.edge] if hinged else 90
+    to = App.Placement(V(), App.Rotation(V(0, 0, 1), 90 - angle))
+    sideways = angle in (0, 180)
+    inner = _Rect(lay.x0, lay.x1, lay.y0, lay.y1).turned(to)
+    wide, high = p.length_total, p.width_total
+    if sideways:
+        wide, high = high, wide
+    plan, full, least = _choose(_plans(p, lay, inner, head, gasket, not sideways), wide, high)
+    s = plan.shell
+    size = [full.x1 - full.x0, full.y1 - full.y0]
+    if sideways:
+        size, least = size[::-1], least[::-1]
+    res.size = (*size, top + p.bottom)
+    for name, wanted, limit in zip(
+        ("length", "width", "height"), (p.length_total, p.width_total, p.height_total), (*least, least_height)
+    ):
+        if 0 < wanted < limit - 0.005:
+            res.warnings.append(f"The case {name} cannot be {wanted:g} mm; {limit:.1f} mm is the least with these parameters.")
+
+    cavity = _block(inner.x0, inner.x1, inner.y0, inner.y1, 0, top + 1)
+    solid, marks = _insides(p, lay, split)
+    solid, marks = _turned(solid, to), [_turned(m, to) for m in marks]
     # The lid is hollow only above the batteries: over the contacts it is solid, to keep them down.
     dome = None
     if ceiling > parting + 0.05:
-        dome = _block(-lay.rail, lay.rail, lay.y0, lay.y1, parting - 1, ceiling)
-    x_outer = lay.x0 - side
-    res.lid_motion = App.Placement()
+        R, up = p.diameter / 2, max(0.0, parting - lay.axis)
+        reach = min(R, math.sqrt(max(0.0, R * R - up * up)) + 0.6)
+        ends = [x for i in range(p.count) for x in lay.ends(i, p)]
+        dome = _block(
+            max(-lay.rail, min(ends) - 0.5), min(lay.rail, max(ends) + 0.5),
+            max(lay.y0, lay.ys[0] - reach), min(lay.y1, lay.ys[-1] + reach), parting - 1, ceiling,
+        )
+        dome = _turned(dome, to)
+    shell = s.outline()
+    ring = shell  # what the gasket goes around
+    if p.closure in (SCREWS, HINGE_SCREW, HINGE_SPRING) or plan.beside:
+        ring = inner.outline()
 
     if p.closure in SLIDING:
-        base, lid, x_outer = _sliding(p, lay, head, split, cavity, res)
-        top = lid.BoundBox.ZMax
+        base, lid = _sliding(p, inner, plan, head, split, cavity, res)
     elif p.closure == COVER:
-        base, lid = _cover(p, lay, inner, cavity, dome, split, parting, top, res)
-        x_outer = lay.x0 - side - c - max(3 * n, 1.2)
-    elif p.closure in (SCREWS, HINGE_SCREW):
-        R = head.radius
-        zone = 2 * R
-        # Wide enough for two screws beside the wire hole
-        wide = max(-lay.y0 + side, p.wire_hole / 2 + 0.8 + zone, zone + n)
-        high = max(lay.y1 + side, p.wire_hole / 2 + 0.8 + zone, zone + n)
-        shell = _rectangle(lay.x0 - zone, lay.x1 + zone, -wide + side, high - side)
-        x_outer = lay.x0 - zone - side
-        base = shell.prism(side, -p.bottom, split)
-        lid = shell.prism(side, parting, top)
-        if gasket > 0:
-            # The ends stop the lid, so that the screws cannot squeeze the gasket too far.
-            stop = shell.prism(side, split - 1, parting)
-            middle = _block(lay.x0 - side - 0.3, lay.x1 + side + 0.3, -wide - 1, high + 1, split - 2, parting + 1)
-            base = base.fuse(stop.cut(middle).Solids)
-        xs = (x_outer + R, lay.x1 + zone + side - R)
-        rows = (-wide + R, high - R) if p.closure == SCREWS else (-wide + R,)
-        base_cuts, lid_cuts = _screw_cuts(p, head, [(x, y) for x in xs for y in rows], parting, top, res)
-        base = base.cut([cavity] + base_cuts)
-        if dome:
-            lid_cuts.append(dome)
-        if p.closure == HINGE_SCREW:
-            hooks, _normal, _s = _place_hooks(shell, q)
-            ledges, hangers = _hook_shapes(q, hooks)
-            base = base.fuse(ledges).cut([_block(-500, 500, -500, 500, -p.bottom - 60, -p.bottom)] + base_cuts)
-            lid = lid.fuse(hangers).cut(_block(-500, 500, -500, 500, top, top + 60))
-            _hinge_motion(q, res, hooks)
-        lid = lid.cut(lid_cuts)
+        base, lid = _cover(p, s, cavity, dome, split, parting, top, res)
     else:
-        outer = inner.prism(side, -p.bottom, split)
-        lid_outer = inner.prism(side, parting, top)
-        hollow = dome or _block(0, 1, 0, 1, top + 5, top + 6)
-        if p.closure == HINGE_LATCH:
-            base, lid = _hooks_and_latches(inner, q, res, outer, cavity, lid_outer, hollow)
-        else:
-            hooks, _normal, _s = _place_hooks(inner, q)
-            ledges, hangers = _hook_shapes(q, hooks)
-            cuts, tabs = _front_snaps(p, lay, p.closure == HINGE_IN, parting, top, res)
-            below = _block(-500, 500, -500, 500, -p.bottom - 60, -p.bottom)
-            above = _block(-500, 500, -500, 500, top, top + 60)
-            base = outer.fuse(ledges).cut([cavity, below] + cuts)
-            lid = lid_outer.fuse(hangers).cut([hollow, above]).fuse(tabs)
-            _hinge_motion(q, res, hooks)
+        base, lid = _boxed(p, q, lay, inner, plan, head, lev, cavity, dome, gasket and ring is not shell, res)
 
-    base = base.fuse(solid).cut(marks) if marks else base.fuse(solid)
-    if p.wire_hole > 0:
-        base = base.cut(_wire_exit(p, lay, x_outer))
+    base = base.fuse(solid)
+    if marks:
+        base = base.cut(marks)
+    if lay.channels and p.wire_hole > 0:
+        at_hinge = sideways  # the wires leave at the end with the hinge
+        z = _exit_height(p, split, at_hinge and not p.slots)
+        y = 0.0
+        if plan.beside and p.closure in (HINGE_LATCH, HINGE_SPRING) and not sideways:
+            y = (inner.y1 - p.wire_hole / 2 - 0.4) * (1 if angle == 90 else -1)
+        t = full.turned(to.inverse())
+        thick = lay.x0 - t.x0 if lay.out < 0 else t.x1 - lay.x1
+        if p.closure == COVER:
+            wall = c + max(3 * n, 1.2)
+            thick -= wall
+            r = p.wire_hole / 2 + 0.5
+            lid = lid.cut(_block(t.x0 - 1, t.x0 + wall, -r, r, -p.bottom - 1, z + 1.5 * r))
+        base = base.cut([_turned(k, to) for k in _wire_exit(p, lay, y, z, thick)])
     # An unused gasket still needs a valid shape, because a Body cannot be empty.
-    res.gasket, retainer = _gasket(inner, q, res, gasket or 4 * p.layer)
+    res.gasket, retainer = _gasket(ring, q, res, gasket or 4 * p.layer)
     if gasket > 0 and retainer:
         base = base.fuse(retainer)
     if res.clip is None:
         res.clip = Part.makeBox(1, 1, 1)
         res.clip_placements = [App.Placement()]
-    res.base = _finish(base, "base")
-    res.lid = _finish(lid, "lid")
+    base, lid = _finish(base, "base"), _finish(lid, "lid")
+
+    # Back to the frame of the batteries
+    turn = to.inverse()
+    res.turn = turn
+    res.base, res.lid, res.gasket = (_turned(k, turn) for k in (base, lid, res.gasket))
+    if not turn.isIdentity():
+        res.clip_placements = [turn.multiply(k) for k in res.clip_placements]
+        res.lid_motion = turn.multiply(res.lid_motion)
     res.contents = _contents(p, lay)
     singles = sum(len(k.cells) == 1 for k in lay.plates)
     doubles = len(lay.plates) - singles
@@ -813,91 +1224,221 @@ def build(p):
     return res
 
 
-def _sliding(p, lay, head, split, cavity, res):
+def _slot_hinge(p, edge, lev, hooks, res):
+    """(solids to cut from the raised wall, tongues for the lid, solid to cut from the lid)
+
+    edge: y of the raised wall's inner side.  The lid's tongues have a sloping top, along which
+    they leave the slots when the front of the lid is lifted.  The lower the axis, the less the
+    front swings outward; the bevels on the wall and the lid make room for that.
+    """
+    c = p.clearance
+    long, thin, play = _tongue(p)
+    z, top = lev.parting, lev.top
+    half = hooks[0].width / 2
+    axis = edge + 0.8 * long, z + thin + long + 1.3
+    tongue = [(-c - 0.6, z), (0, z), (long, z + 0.2), (long, z + thin), (-c - 0.6, z + thin + long + c + 0.6)]
+    end, lip = long + 0.3, z + thin + long + play
+    slot = [(-0.01, z - 0.3), (end, z - 0.3), (end, z + thin + play - 0.3), (-0.01, lip + 0.01)]
+    # Exactly along the wall: hooks near a rounded corner may be a degree off, which is too much here.
+    outward = App.Rotation(V(0, 0, 1), 180)
+    place = lambda shape, t: _placed(shape, replace(t, placement=App.Placement(V(t.placement.Base.x, edge), outward)), 0)
+    everywhere = App.Placement(V(0, edge), outward)
+    whole = lambda points: _extrude(points, -500, 500).transformed(everywhere.toMatrix(), True)
+    cuts = [place(_extrude(slot, -half - c - 0.1, half + c + 0.1), t) for t in hooks]
+    crest = lip + 0.6
+    low = min(top, crest + BEVEL)
+    cuts.append(whole([(-1, crest - 1), (low - crest, low), (50, low), (50, top + 9), (-1, top + 9)]))
+    tongues = [place(_extrude(tongue, -half, half), t) for t in hooks]
+    start = crest - 0.3
+    bevel = whole([(-c + 1, start - 1), (-c - BEVEL, start + BEVEL), (-c - BEVEL, max(top, start + BEVEL) + 9), (-c + 1, max(top, start + BEVEL) + 9)])
+    res.hooks = hooks
+    res.lid_motion = App.Placement(V(hooks[0].placement.Base.x, *axis), outward * App.Rotation(V(0, 1, 0), 90))
+    res.lid_angle = 110.0 if top - axis[1] < 1.5 else 90.0  # a thick lid would then lie on the wall
+    return cuts, tongues, bevel
+
+
+BEVEL = 1.5  # of the wall and the lid at a slot hinge
+
+
+def _boxed(p, q, lay, inner, plan, head, lev, cavity, dome, stop, res):
+    """Base and lid for the closures whose lid lies on the rim: screws, and everything hinged."""
+    n, c, side = p.nozzle, p.clearance, p.side
+    s, split, parting, top = plan.shell, lev.split, lev.parting, lev.top
+    outline = s.outline()
+    x0, x1, front = s.x0 - side, s.x1 + side, s.y0 - side
+    base_cuts, lid_cuts, lid_adds, hangers = [cavity], [dome] if dome else [], [], None
+    hinged = p.closure in HINGED
+    hooks = _place_hooks(outline, q)[0] if hinged else []
+    back = s.y1 + side
+    if hinged and p.slots:
+        rim, wall = _raised_wall(p, p.gasket)
+        back = s.y1 + rim
+        slots, hangers, bevel = _slot_hinge(p, back, lev, hooks, res)
+        whole = _rectangle(s.x0, s.x1, s.y0, back + wall - side)
+        beyond = lambda y: _block(x0 - 1, x1 + 1, y, back + wall + 1, split - 2, top + 1)
+        base = whole.prism(side, -p.bottom, split).fuse(whole.prism(side, split - 0.2, top).common(beyond(back)))
+        base_cuts += slots
+        lid = whole.prism(side, parting, top).cut([beyond(back - c), bevel])
+    else:
+        whole = outline
+        base = outline.prism(side, -p.bottom, split)
+        lid = outline.prism(side, parting, top)
+        if hinged:
+            ledges, hangers = _hook_shapes(q, hooks)
+            _hinge_motion(q, res, hooks)
+    if stop:
+        # Beyond the gasket the base is higher and stops the lid, so that it cannot be squeezed too far.
+        room = lambda extra: side + 0.3 if extra > 0.3 + 2 * n else extra + side + 99
+        free = inner.grown(room(inner.x0 - s.x0), room(s.x1 - inner.x1), room(inner.y0 - s.y0), room(s.y1 - inner.y1))
+        plate = whole.prism(side, split - 1, parting).common(_block(x0, x1, front, back, split - 2, parting + 1))
+        higher = plate.cut(_block(free.x0, free.x1, free.y0, free.y1, split - 2, parting + 1)).Solids
+        if higher:
+            base = base.fuse(higher)
+    motion = res.lid_motion.Base
+    axis = motion.y, motion.z
+
+    if p.closure == HINGE_LATCH:
+        latches = None
+        if plan.beside:
+            length, out = p.latch_screw_length, _latch_reach(q)
+            step, width = front + out, length + _nut_room(q)
+            corners = [_block(a, b, front - 1, step, -p.bottom - 1, top + 1) for a, b in ((x0 - 1, x0 + width), (x1 - width, x1 + 1))]
+            base, lid = base.cut(corners), lid.cut(corners)
+            z = _latch_sizes(q)
+            latches = [
+                Tab(App.Placement(V(x, step), App.Rotation()), z["width"], 0.0, flip)
+                for x, flip in ((x0 + length / 2, False), (x1 - length / 2, True))
+            ]
+        nothing = _block(0, 1, 0, 1, top + 5, top + 6)
+        base, lid = _hooks_and_latches(
+            outline, q, res, base, cavity, lid, dome or nothing, latches, hangers if p.slots else None
+        )
+        return (base.cut(slots) if p.slots else base), lid
+
+    adds = [] if not hinged or p.slots else ledges
+    if hinged:
+        lid_adds += hangers
+    if head:
+        R = head.radius
+        xs = (x0 + R, x1 - R)
+        rows = (front + R, back - R) if p.closure == SCREWS else (front + R,)
+        cuts, more = _screw_cuts(p, head, [(x, y) for x in xs for y in rows], parting, top, res)
+        base_cuts += cuts
+        lid_cuts += more
+        lid = lid.fuse(lid_adds) if lid_adds else lid
+        lid_adds = []
+    elif p.closure == HINGE_SPRING:
+        if plan.beside:
+            width = _catch_width(p, True)
+            xs = [(s.x0 + inner.x0 - side) / 2, (s.x1 + inner.x1 + side) / 2]
+        else:
+            width, xs = _spots(p, s.x0 + 0.5, s.x1 - 0.5, BESIDE)
+        cuts, more, springs = _spring_catch(p, xs, width, s.y0, axis, parting, top, res)
+        base_cuts += cuts
+        lid = lid.fuse(lid_adds)
+        lid_cuts += more
+        lid_adds = springs
+    else:
+        cuts, tabs = _front_snaps(p, s.x0, s.x1, s.y0, axis, parting, top, res)
+        base_cuts += cuts
+        lid = lid.fuse(lid_adds)
+        lid_adds = tabs
+    below = _block(-500, 500, -500, 500, -p.bottom - 60, -p.bottom)
+    above = _block(-500, 500, -500, 500, top, top + 60)
+    base = (base.fuse(adds) if adds else base).cut(base_cuts + [below])
+    lid = lid.cut(lid_cuts + [above])
+    if lid_adds:
+        lid = lid.fuse(lid_adds)
+    return base, lid
+
+
+def _sliding(p, inner, plan, head, split, cavity, res):
     """A lid that slides along X in 45 degree grooves; it leaves at the end without wires."""
     n, c, e = p.nozzle, p.clearance, p.engagement
+    s, side = plan.shell, plan.reach[0]
     gap = c * math.sqrt(2)  # sideways, for the clearance across the sloping faces
     thick = max(p.top, head.lid if head else 0)
     rail = min(thick, max(1.2, 3 * n))
-    side = max(p.side, rail + gap + 2 * n)
-    zone = 2 * head.radius if head else 0.0
     top = split + thick
-    shell = _rectangle(lay.x0, lay.x1 + zone, lay.y0, lay.y1)
-    x_end = lay.x1 + zone + side
-    outer = shell.prism(side, -p.bottom, top)
-    b = lay.half
+    x_end = s.x1 + side
+    outer = s.outline().prism(side, -p.bottom, top)
+    b0, b1 = s.y0, s.y1
+    mid, b = (b0 + b1) / 2, (b1 - b0) / 2
 
     def slab(g, above):
         across = _x_prism(
-            [(-b - rail - g, split), (b + rail + g, split), (b + g, split + rail), (b + g, top + above), (-b - g, top + above), (-b - g, split + rail)]
+            [(b0 - rail - g, split), (b1 + rail + g, split), (b1 + g, split + rail), (b1 + g, top + above), (b0 - g, top + above), (b0 - g, split + rail)]
             if thick > rail + 1e-6 or above
-            else [(-b - rail - g, split), (b + rail + g, split), (b + g, top), (-b - g, top)],
-            lay.x0 - side - 1,
+            else [(b0 - rail - g, split), (b1 + rail + g, split), (b1 + g, top), (b0 - g, top)],
+            s.x0 - side - 1,
             x_end + 1,
         )
-        a = lay.x0
+        a = s.x0
         profile = [(a - rail - g, split), (x_end + 2, split), (x_end + 2, top + above), (a - g, top + above)]
         if thick > rail + 1e-6 or above:
             profile.append((a - g, split + rail))
-        return across.common(_y_prism(profile, -b - side - 1, b + side + 1))
+        return across.common(_y_prism(profile, b0 - side - 1, b1 + side + 1))
 
     base = outer.cut([cavity, slab(gap, 1.0)])
     lid = slab(0.0, 0.0).common(outer)
     res.lid_motion = App.Placement(V(), App.Rotation(V(0, 1, 0), 90))
     grip = x_end - side - 6
     if head:
-        base_cuts, lid_cuts = _screw_cuts(p, head, [(x_end - head.radius, 0.0)], split, top, res)
+        R = head.radius
+        at = (x_end - R, b1 - R) if plan.beside else (x_end - R, mid)
+        base_cuts, lid_cuts = _screw_cuts(p, head, [at], split, top, res)
         base, lid = base.cut(base_cuts), lid.cut(lid_cuts)
-        grip -= zone
+        grip -= 2 * R
     else:
         # A tongue between two slits lifts over the end wall; its ridge drops into a groove.
         depth, slot = e + c, 2 * n
-        x = lay.x1 + side / 2
+        x = x_end - side / 2
         width = min(12.0, 1.2 * b)
-        length = _snap_length(p, thick, 0.5 * (x_end - lay.x0))
+        length = _snap_length(p, thick, 0.5 * (x_end - s.x0))
         _snap_strain(thick, e, length, res)
         root = x - length
         lid = lid.cut(
-            [_block(root, x_end + 1, y, y + slot, split - 1, top + 1) for y in (-width / 2 - slot, width / 2)]
-        ).fuse(_y_prism([(x - e - 0.2, split + 0.2), (x, split - e), (x + e + 0.2, split + 0.2)], -width / 2, width / 2))
+            [_block(root, x_end + 1, y, y + slot, split - 1, top + 1) for y in (mid - width / 2 - slot, mid + width / 2)]
+        ).fuse(_y_prism([(x - e - 0.2, split + 0.2), (x, split - e), (x + e + 0.2, split + 0.2)], mid - width / 2, mid + width / 2))
         half = depth + 0.2
-        base = base.cut(_y_prism([(x - half, split + 0.2), (x, split - depth), (x + half, split + 0.2)], -width / 2 - slot, width / 2 + slot))
+        base = base.cut(_y_prism([(x - half, split + 0.2), (x, split - depth), (x + half, split + 0.2)], mid - width / 2 - slot, mid + width / 2 + slot))
         grip = root - 4
     ridge = min(0.5, thick / 3)
     lid = lid.cut(
         [
-            _y_prism([(x - ridge - 0.1, top + 0.1), (x, top - ridge), (x + ridge + 0.1, top + 0.1)], -0.6 * b, 0.6 * b)
+            _y_prism([(x - ridge - 0.1, top + 0.1), (x, top - ridge), (x + ridge + 0.1, top + 0.1)], mid - 0.6 * b, mid + 0.6 * b)
             for x in (grip, grip - 2.0, grip - 4.0)
         ]
     )
-    return base, lid, lay.x0 - side
+    return base, lid
 
 
-def _cover(p, lay, inner, cavity, dome, split, parting, top, res):
+def _cover(p, s, cavity, dome, split, parting, top, res):
     """A lid over the whole box, down to a flange, with snaps in its long sides."""
     n, c, e, w = p.nozzle, p.clearance, p.engagement, p.side
+    shell = s.outline()
     wall = max(3 * n, 1.2)
-    flange = max(1.0, 3 * p.layer)
+    flange = max(1.0, 3 * p.layer) - (p.bottom - p.floor)
     depth, tail, slot = e + c, max(2 * p.layer, n), 2 * n
     _need(w - depth >= n, f"Side wall thickness must be at least {_up(depth + n):.2f} mm for these snaps.")
     ridge = flange + tail + depth
     length = _snap_length(p, wall, parting - 1.0 - ridge)
     _snap_strain(wall, e, length, res)
-    base = inner.prism(w + c + wall, -p.bottom, flange).fuse(inner.prism(w, -p.bottom, split))
-    lid = inner.prism(w + c + wall, flange, top).cut(inner.prism(w + c, flange - 1, parting))
+    base = shell.prism(w + c + wall, -p.bottom, flange).fuse(shell.prism(w, -p.bottom, split))
+    lid = shell.prism(w + c + wall, flange, top).cut(shell.prism(w + c, flange - 1, parting))
     if dome:
         lid = lid.cut(dome)
-    width, xs = _spots(p, lay.x0, lay.x1)
+    width, xs = _spots(p, s.x0, s.x1)
     half = width / 2
     groove = ridge - min(c, 0.1)
     notches, slots, ridges = [], [], []
     for turn in (0, 180):
         for x in xs:
             def put(shape):
-                s = _shift(shape, x, lay.y0 - w)
+                k = _shift(shape, x, s.y0 - w)
                 if turn:
-                    s.rotate(V(), V(0, 0, 1), 180)
-                return s
+                    k.rotate(V((s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2), V(0, 0, 1), 180)
+                return k
 
             notches.append(put(_extrude([(0.2, groove - depth - 0.2), (-depth, groove), (0.2, groove + depth + 0.2)], -half - slot / 2, half + slot / 2)))
             ridges.append(put(_extrude([(c + 0.3, ridge - depth - 0.3), (-e, ridge), (c + 0.3, ridge + depth + 0.3)], -half, half)))
@@ -906,7 +1447,4 @@ def _cover(p, lay, inner, cavity, dome, split, parting, top, res):
                 for a in (-half - slot, half)
             ]
     lid = lid.cut(slots).fuse(ridges)
-    if p.wire_hole > 0:
-        r = p.wire_hole / 2 + 0.5
-        lid = lid.cut(_block(lay.x0 - w - c - wall - 1, lay.x0 - w, -r, r, flange - 1, p.wire_hole + 0.9))
     return base.cut([cavity] + notches), lid
