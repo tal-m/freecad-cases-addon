@@ -74,6 +74,7 @@ VARIANTS = {
     "latch_nogasket": dict(hooks=True, gasket=0),
     "latch_m2": dict(hooks=True, screw_diameter=2, screw_length=12, latch_count=2),
     "latch_n06": dict(hooks=True, nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=2.4),
+    "latch_short": dict(hooks=True, screw_length=8),
     "latch_side1": dict(hooks=True, hinge_side=1, side=1.2),
     "clips_nogasket": dict(clips=True, gasket=0),
 }

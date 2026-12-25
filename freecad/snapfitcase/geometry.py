@@ -827,9 +827,10 @@ def _hooks_and_latches(outline, p, res, base_outer, base_inner, lid_outer, lid_i
     if p.hinge_side < 0:
         raise CaseError("Hinge side cannot be negative.")
     z = _latch_sizes(p)
-    if z["width"] < 2.0:
+    least_width = 2 * n
+    if z["width"] < least_width - 1e-6:
         raise CaseError(
-            f"The screws must be at least {p.screw_length + 2.0 - z['width']:.1f} mm long for this "
+            f"The screws must be at least {math.ceil(10 * (p.screw_length + least_width - z['width']) - 1e-6) / 10:.1f} mm long for this "
             "diameter."
         )
     if z["width"] < 4.0:
