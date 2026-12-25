@@ -269,6 +269,17 @@ def check(name, wire, variant):
     expect(v < 0.02, f"base/lid collide {v:.3f}")
     v = common(r.base, r.gasket)
     expect(v < 0.02, f"base/gasket collide {v:.3f}")
+    if p.gasket > 0 and p.side >= 2:
+        # A lip on the base holds the gasket, level with the part that does not bend.
+        for d in (V(0.5, 0, 0), V(-0.5, 0, 0), V(0, 0.5, 0), V(0, -0.5, 0)):
+            expect(common(r.base, moved(r.gasket, d)) > 0.05, "gasket can slide off")
+        flat = [f.BoundBox.ZMin for f in r.gasket.Faces if f.BoundBox.ZLength < 1e-6]
+        level = min(q for q in flat if q > p.split_height + 0.01)
+        lip = [f for f in r.base.Faces if f.BoundBox.ZLength < 1e-6 and abs(f.BoundBox.ZMin - level) < 1e-6]
+        expect(sum(f.Area for f in lip) > 0.8 * p.nozzle * r.gasket.BoundBox.XLength, "lip is not level with the gasket")
+        expect(level < p.split_height + p.gasket - 0.1, "lip could touch the lid")
+        width = 2 * sum(f.Area for f in lip) / sum(w.Length for f in lip for w in f.Wires)
+        expect(width >= p.nozzle, f"lip is {width:.2f} mm wide, narrower than the nozzle")
     # Lifting the lid must meet resistance.
     lifted = moved(r.lid, up * (0.3 if p.clips else 0.5))
     if (p.side < 1.3 and not p.hooks) or p.split_height < 10:

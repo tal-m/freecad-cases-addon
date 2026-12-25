@@ -101,6 +101,8 @@ the lip at the bottom outward; for flat ones, put a fingertip behind the lower e
 ## Limits
 
 - The gasket is for splashes, not immersion.
+- A small lip on the inner edge of the base's rim holds the gasket in place, if the wall is wide
+  enough. Stretch the gasket around it.
 - The gasket is drawn as printed, so its lip overlaps the lid in the assembly view.
 - Holes inside the outline are ignored.
 - Ellipses and splines are replaced by arcs within 0.02 mm.

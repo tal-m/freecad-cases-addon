@@ -396,32 +396,42 @@ def _check(p, res):
 
 
 def _gasket(outline, p, res, thickness):
-    """Flat ring with a 45 degree lip, drawn as printed (lip not yet bent)."""
+    """(gasket, retaining lip for the base or None)
+
+    The gasket is a flat ring around a small lip on the inner edge of the base's rim, which a
+    closed ring cannot leave in either direction.  From the ring a thin sealing lip leans inward
+    at 45 degrees; it is drawn as printed, not yet bent by the lid.
+    """
     z = p.split_height
     foot_min = 2 * p.layer
     lip = 1.1 * p.nozzle
-    inset = 0.2
-    run = p.side - 0.1 - lip - inset  # horizontal room for the lip
+    run = p.side - lip - 0.3  # horizontal room for the sealing lip, which spreads when bent
     squeeze = min(p.nozzle, thickness / 4)
     rise = min(run, thickness + squeeze - foot_min)
-    if rise < 2 * p.nozzle:
-        if p.gasket > 0:
-            res.warnings.append(
-                "The gasket is too thin or the wall too narrow for a sealing lip, so the gasket "
-                "is a plain flat ring and seals less well."
-            )
-        return _finish(
-            outline.prism(p.side, z, z + thickness).cut(outline.prism(0, z - 1, z + thickness + 1)),
-            "gasket",
+    sealing = rise >= 2 * p.nozzle
+    if not sealing and p.gasket > 0:
+        res.warnings.append(
+            "The gasket is too thin or the wall too narrow for a sealing lip, so the gasket "
+            "is a plain flat ring and seals less well."
         )
-    foot = thickness + squeeze - rise
-    ring = outline.prism(p.side, z, z + foot).cut(outline.prism(0, z - 1, z + foot + 1))
-    # Start slightly inside the foot so the two really merge.
-    z1, h = z + foot, rise
-    outer = outline.beveled(inset + lip + h, z1, z1 + h + 1, h, top=False)
-    inner = outline.beveled(inset + h, z1, z1 + h + 1, h, top=False)
-    above = outline.prism(p.side + 1, z1 + h, z1 + h + 2)
-    return _finish(ring.fuse(outer.cut([inner, above])), "gasket")
+    foot = thickness + squeeze - rise if sealing else thickness
+
+    # The retaining lip is level with the part of the gasket that does not bend.
+    stop, gap = 1.2 * p.nozzle, 0.1
+    height = foot if sealing else thickness / 2
+    keep = p.side - stop - gap >= 2 * lip and height >= 2 * p.layer
+    inner = stop + gap if keep else 0
+    retainer = None
+    if keep:
+        # Starts inside the wall so that the two really merge.
+        retainer = outline.prism(stop, z - 0.2, z + height).cut(outline.prism(0, z - 1, z + height + 1))
+    ring = outline.prism(p.side, z, z + foot).cut(outline.prism(inner, z - 1, z + foot + 1))
+    if sealing:
+        low, top, d = z + foot - 0.2, z + foot + rise, p.side - 0.05  # rooted in the ring
+        outside = outline.beveled(d, low, top, rise, top=True)
+        inside = outline.beveled(d - lip, low, top, rise, top=True)
+        ring = ring.fuse(outside.cut(inside))
+    return _finish(ring, "gasket"), retainer
 
 
 def _snap(outline, p, res, base_outer, base_inner, lid_outer, lid_inner):
@@ -1042,8 +1052,10 @@ def build(wire, p):
     else:
         base, lid = _snap(outline, p, res, *shells)
         _clips(outline, p, res)
+    # An unused gasket still needs a valid shape, because a Body cannot be empty.
+    res.gasket, retainer = _gasket(outline, p, res, p.gasket or 4 * p.layer)
+    if p.gasket > 0 and retainer:
+        base = base.fuse(retainer)
     res.base = _finish(base, "base")
     res.lid = _finish(lid, "lid")
-    # An unused gasket still needs a valid shape, because a Body cannot be empty.
-    res.gasket = _gasket(outline, p, res, p.gasket or 4 * p.layer)
     return res
