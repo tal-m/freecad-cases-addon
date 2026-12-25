@@ -51,6 +51,7 @@ generated faces, so they stay put when the case changes.
 | Number of latches | *Hooks and latches:* how many latches opposite the hooks |
 | Latch style | *Hooks and latches:* *Pull lip* sticks out for an easy grip; *Flat* is level with its mounts and a little longer |
 | Screw diameter, length | *Hooks and latches:* length is without the head, and sets the latch width |
+| Teardrop holes | *Hooks and latches:* screw holes come to a 45 degree point in each part's printing direction, and nut pockets have a corner there. Turn off for short bridges instead |
 
 ## Hooks and latches
 
@@ -78,8 +79,8 @@ Scripts that create or change a case should call `freecad.snapfitcase.case.updat
 
 ## Print
 
-No supports are needed: overhangs are at most 45 degrees, apart from short bridges over the latch
-screw holes and nut pockets.
+No supports are needed: overhangs are at most 45 degrees, apart from the short roofs of
+the latch nut pockets, and short bridges over the screw holes if *Teardrop holes* is off.
 
 | Part | Material | Orientation |
 |---|---|---|

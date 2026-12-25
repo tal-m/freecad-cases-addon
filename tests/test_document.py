@@ -168,6 +168,11 @@ def latches():
     case.ScrewDiameter, case.ScrewLength = 2, 12
     model.update(doc)
     expect(case.TabCount == 1 and "2 screws M2 x 12" in case.Hardware, "formula and M2 screws: " + case.Hardware)
+    solid = doc.Base.Shape.Volume
+    expect(case.TeardropHoles, "a new case has teardrop holes")
+    case.TeardropHoles = False
+    model.update(doc)
+    expect(case.isValid() and doc.Base.Shape.Volume > solid, "round holes remove less")
     lip = doc.Base.Shape.BoundBox.united(doc.Clip.Shape.BoundBox).YLength
     case.LatchStyle = "Flat"
     model.update(doc)

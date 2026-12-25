@@ -129,6 +129,10 @@ def run():
     field("LatchStyle").setCurrentText("Flat")
     settle()
     expect(case.LatchStyle == "Flat" and case.isValid(), "flat latch from the panel")
+    before_volume = doc.Lid.Shape.Volume
+    field("TeardropHoles").setChecked(False)
+    settle()
+    expect(not case.TeardropHoles and doc.Lid.Shape.Volume > before_volume, "teardrop holes from the panel")
     shot("flat", "viewIsometric")
     button(QtWidgets.QDialogButtonBox.Cancel)
     expect(case.Closure == "Snap tabs", "cancel restores the previous closure")

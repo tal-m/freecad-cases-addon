@@ -46,6 +46,7 @@ class Params:
     flat_latch: bool = False  # a tail to pull from behind instead of a lip
     screw_diameter: float = 3.0
     screw_length: float = 16.0
+    teardrop: bool = False  # pointed screw holes, and nut pockets with a corner at the top
 
 
 @dataclass
@@ -705,18 +706,17 @@ def _latch_parts(p, z, rise, sag, tail):
     # Screw hole with a roof that prints as a short bridge, and a hexagonal nut pocket.
     rh = r + c
     k, q = rh / math.sqrt(2), rh * (math.sqrt(2) - 1)
+    if p.teardrop:
+        roof = [(out - k, k - rise), (out, 2 * k - rise), (out + k, k - rise)]
+    else:
+        roof = [(out - k, k - rise), (out - q, rh - rise), (out + q, rh - rise), (out + k, k - rise)]
     hole = Part.makeCylinder(rh, 2 * half + 2, V(-half - 1, -out, -rise), V(1, 0, 0)).fuse(
-        _extrude(
-            [(out - k, k - rise), (out - q, rh - rise), (out + q, rh - rise), (out + k, k - rise)],
-            -half - 1,
-            half + 1,
-        )
+        _extrude(roof, -half - 1, half + 1)
     )
     corner = z["nut_flats"] / math.sqrt(3)
-    hexagon = [
-        (out + corner * math.cos(i * math.pi / 3), -rise + corner * math.sin(i * math.pi / 3))
-        for i in range(6)
-    ]
+    first = math.pi / 6 if p.teardrop else 0.0  # a corner at the top, or a flat
+    angles = [first + i * math.pi / 3 for i in range(6)]
+    hexagon = [(out + corner * math.cos(a), -rise + corner * math.sin(a)) for a in angles]
     cuts = [hole, _extrude(hexagon, half - z["nut_depth"], half + 1)]
 
     # The latch hangs from the lid's screw and its jaw closes under the base's screw.

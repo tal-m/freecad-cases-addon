@@ -30,6 +30,7 @@ LABELS = {
     "LatchStyle": "Latch style",
     "ScrewDiameter": "Screw diameter",
     "ScrewLength": "Screw length",
+    "TeardropHoles": "Teardrop holes",
 }
 
 
@@ -58,6 +59,12 @@ class CasePanel:
                 widget.addItems(default)
                 widget.setCurrentText(getattr(case, name))
                 widget.currentTextChanged.connect(lambda text, n=name: self.set(n, text))
+            elif kind == "App::PropertyBool":
+                widget = QtWidgets.QCheckBox()
+                widget.setChecked(getattr(case, name))
+                QtCore.QObject.connect(  # by name, as below
+                    widget, QtCore.SIGNAL("toggled(bool)"), lambda on, n=name: self.set(n, on)
+                )
             else:
                 whole = kind == "App::PropertyInteger"
                 widget = loader.createWidget("Gui::IntSpinBox" if whole else "Gui::QuantitySpinBox")
@@ -129,7 +136,8 @@ class CasePanel:
         for name, widget in self.inputs.items():
             if self.has_formula(name):
                 widget.blockSignals(True)
-                widget.setProperty("value", getattr(self.case, name))
+                kind = "checked" if isinstance(widget, QtWidgets.QCheckBox) else "value"
+                widget.setProperty(kind, getattr(self.case, name))
                 widget.blockSignals(False)
 
     def report(self):

@@ -52,7 +52,12 @@ PARAMETERS = [
      "Nominal screw diameter, e.g. 2 for M2 or 3 for M3. Each latch takes two screws and nuts"),
     ("ScrewLength", "App::PropertyLength", "Latches", 16.0,
      "Screw length without the head. It sets the width of the latches"),
+    ("TeardropHoles", "App::PropertyBool", "Latches", True,
+     "Point the screw holes, and a corner of the nut pockets, in each part's printing direction, "
+     "instead of ending them in a short bridge"),
 ]
+# What a case saved before the parameter existed gets, so that it does not change.
+FOR_OLD_FILES = {"TeardropHoles": False}
 SHAPES = ("BaseShape", "LidShape", "GasketShape", "ClipShape")
 
 
@@ -138,7 +143,7 @@ class Case:
         # A formula by default: change or clear it like any other.
         obj.setExpression("SnapEngagement", "NozzleDiameter")
 
-    def _add_properties(self, obj):
+    def _add_properties(self, obj, restored=False):
         def add(kind, name, group, text, mode=0):
             if name in obj.PropertiesList:
                 return False
@@ -151,7 +156,7 @@ class Case:
         add("App::PropertyBool", "Reversed", "Case", "Build on the other side of the source plane")
         for name, kind, group, default, text in PARAMETERS:
             if add(kind, name, group, text):
-                setattr(obj, name, default)
+                setattr(obj, name, FOR_OLD_FILES.get(name, default) if restored else default)
         add("App::PropertyInteger", "TabCount", "Result", "Number of tabs, clips or latches", read_only)
         add("App::PropertyString", "Hardware", "Result", "Screws and nuts to buy", read_only)
         add("App::PropertyFloat", "TabStrainPercent", "Result",
@@ -167,7 +172,7 @@ class Case:
         add("App::PropertyPlacement", "ClipMotion", "Internal", "", hidden)
 
     def onDocumentRestored(self, obj):
-        self._add_properties(obj)
+        self._add_properties(obj, restored=True)
         if obj.getEnumerationsOfProperty("Closure") != CLOSURES:  # saved by an older version
             current = obj.Closure
             obj.Closure = CLOSURES
@@ -197,6 +202,7 @@ class Case:
                 flat_latch=obj.LatchStyle == LATCH_STYLES[1],
                 screw_diameter=obj.ScrewDiameter.Value,
                 screw_length=obj.ScrewLength.Value,
+                teardrop=obj.TeardropHoles,
             ),
         )
         obj.Frame = frame

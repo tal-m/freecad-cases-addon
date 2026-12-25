@@ -79,6 +79,10 @@ VARIANTS = {
     "flat_nogasket": dict(hooks=True, flat_latch=True, gasket=0),
     "flat_m2": dict(hooks=True, flat_latch=True, screw_diameter=2, screw_length=12),
     "flat_n06": dict(hooks=True, flat_latch=True, nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=2.4),
+    "drop": dict(hooks=True, teardrop=True, latch_count=2),
+    "drop_flat_m2": dict(hooks=True, teardrop=True, flat_latch=True, screw_diameter=2, screw_length=12),
+    "drop_m4": dict(hooks=True, teardrop=True, screw_diameter=4, screw_length=20, gasket=0),
+    "drop_n06": dict(hooks=True, teardrop=True, nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=2.4),
     "latch_side1": dict(hooks=True, hinge_side=1, side=1.2),
     "clips_nogasket": dict(clips=True, gasket=0),
 }
@@ -244,8 +248,17 @@ def check(name, wire, variant):
         o = overhang(s, u)
         if p.hooks and n in ("base", "lid"):
             spans = bridges(s, u, s.BoundBox.ZMin if u.z > 0 else s.BoundBox.ZMax)
-            expect(len(spans) == 3 * len(r.tabs), f"{n} has {len(spans)} bridges")
+            expect(len(spans) == (0 if p.teardrop else 3 * len(r.tabs)), f"{n} has {len(spans)} bridges")
             o -= sum(spans)
+            if p.teardrop:  # the two upper sides of each nut pocket slope 30 degrees
+                roofs = [
+                    f.Area
+                    for f in s.Faces
+                    if f.Surface.TypeId == "Part::GeomPlane"
+                    and abs(f.normalAt(0, 0).dot(u) + math.cos(math.radians(30))) < 1e-3
+                ]
+                expect(len(roofs) == 2 * len(r.tabs), f"{n} has {len(roofs)} nut pocket roofs")
+                o -= sum(roofs)
         expect(o < 0.05, f"{n} overhang {o:.2f} mm2")
     inner = g.Outline(wire).prism(0, 0, p.total_height)
     for n in ("base", "lid", "gasket"):
