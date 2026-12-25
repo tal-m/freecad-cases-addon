@@ -62,6 +62,20 @@ under the one in the base. The *Hardware* property lists what to buy. Plain nuts
 their pockets when the screw length is as entered. Tighten the screws only until snug; the latch
 must turn freely. A drop of thread locker keeps the nuts in place.
 
+## Open and close it in FreeCAD
+
+Double-click *Snap-fit case* in the tree, then drag the parts with the mouse:
+
+- **Snap tabs:** the lid slides up, and stops when closed.
+- **Separate clips:** each clip slides off along the wall, and stops when seated. The lid slides up.
+- **Hooks and latches:** each latch turns on its screw, and the lid turns open on the hooks.
+
+Joints do not know about collisions, so FreeCAD lets you open the lid with the clips or latches
+still closed. Changing the case closes it again.
+
+Scripts that create or change a case should call `freecad.snapfitcase.case.update(doc)` instead of
+`doc.recompute()`, so that clips and latches are added as needed.
+
 ## Print
 
 No supports are needed: overhangs are at most 45 degrees, apart from short bridges over the latch
@@ -88,13 +102,14 @@ the lip at the bottom outward; for flat ones, put a fingertip behind the lower e
 - The gasket is drawn as printed, so its lip overlaps the lid in the assembly view.
 - Holes inside the outline are ignored.
 - Ellipses and splines are replaced by arcs within 0.02 mm.
-- "Other clips" in the tree only displays the clip at its other positions.
+- "Clip 2", "Latch 2" and so on in the tree are links to the first one, so there is one body to print.
 
 ## Tests
 
     freecadcmd tests/test_geometry.py    # CASES=rect,ell VARIANTS=snap,clips to limit
     freecadcmd tests/test_document.py    # PART=basics to limit
     freecad tests/test_gui.py            # drives the real panel, then exits
+    freecad tests/test_drag.py           # drags parts with the mouse; WHICH=snap, clips or latch
 
 ## License
 

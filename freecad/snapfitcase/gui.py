@@ -119,6 +119,8 @@ class CasePanel:
 
     def recompute(self):
         self.doc.recompute()
+        if model.arrange(self.case):
+            self.doc.recompute()
         self.show_formula_results()
         self.report()
 
@@ -168,6 +170,36 @@ def edit(case):
     case.Document.openTransaction("Edit snap-fit case")
     Gui.Control.showDialog(CasePanel(case))
     return True
+
+
+class Arranger:
+    """Adds and removes clips after a change made outside the panel, such as in a spreadsheet."""
+
+    def __init__(self):
+        self.waiting = set()
+
+    def slotRecomputedDocument(self, doc):
+        # Objects cannot be added while the recompute is still finishing.
+        if doc.Name not in self.waiting and doc.findObjects("App::FeaturePython"):
+            self.waiting.add(doc.Name)
+            QtCore.QTimer.singleShot(0, lambda name=doc.Name: self.run(name))
+
+    def run(self, name):
+        self.waiting.discard(name)
+        doc = App.listDocuments().get(name)
+        if doc is None or doc.Recomputing:
+            return
+        cases = [o for o in doc.Objects if isinstance(getattr(o, "Proxy", None), model.Case)]
+        if not cases:
+            return
+        own = not doc.HasPendingTransaction
+        if own:
+            doc.openTransaction("Update clips and latches")
+        changed = any([model.arrange(c) for c in cases])
+        if changed:
+            doc.recompute()
+        if own:
+            doc.commitTransaction() if changed else doc.abortTransaction()
 
 
 class ViewProviderCase:

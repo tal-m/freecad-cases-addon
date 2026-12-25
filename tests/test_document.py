@@ -40,6 +40,19 @@ def rectangle(doc, a, b):
     return sk
 
 
+def copies(doc):
+    return [o for o in doc.Objects if o.TypeId == "App::Link"]
+
+
+def clip_shapes(doc):
+    return [Part.getShape(o) for o in [doc.Clip] + copies(doc)]
+
+
+def turned(axis, angle):
+    step = App.Placement(V(), App.Rotation(V(0, 0, 1), angle))
+    return axis.multiply(step).multiply(axis.inverse())
+
+
 def basics():
     doc = App.newDocument("CaseTest")
     sk = rectangle(doc, 60, 40)
@@ -82,10 +95,10 @@ def closures():
     base, lid, gasket, clip = (doc.getObject(n) for n in ("Base", "Lid", "Gasket", "Clip"))
     case.GasketThickness = 1.6
     case.Closure = "Separate clips"
-    doc.recompute()
+    model.update(doc)
     expect(gasket.Tip.InUse and clip.Tip.InUse, "gasket and clips become active")
-    expect(case.TabCount == 1 + len(doc.OtherClips.Shape.Solids), "one clip per position")
-    shapes = [clip.Shape] + doc.OtherClips.Shape.Solids
+    expect(case.TabCount == 1 + len(copies(doc)) > 2, "one clip per position")
+    shapes = clip_shapes(doc)
     expect(all(s.common(base.Shape).Volume < 0.02 for s in shapes), "clips sit in place in the assembly")
 
     # Extra features on a generated body survive a change.
@@ -106,9 +119,23 @@ def closures():
     expect((c - V(0, -1, 0)).Length < 1e-6, "case follows a moved, tilted sketch")
 
     # The solver must put a displaced lid back.
-    lid.Placement = App.Placement(V(3, 4, 5), App.Rotation(10, 20, 30))
+    lid.Placement = case.Frame.multiply(App.Placement(V(3, 4, 5), App.Rotation(10, 20, 30)))
     code = asm.solve()
-    expect(code == 0 and lid.Placement.isIdentity(1e-5), f"joints hold the lid (solver {code}, {lid.Placement})")
+    local = case.Frame.inverse().multiply(lid.Placement)
+    expect(code == 0 and abs(local.Base.x) + abs(local.Base.y) + local.Rotation.Angle < 1e-5, f"the lid can only slide ({code}, {local})")
+    # An open lid stays open until the case changes.
+    lid.Placement = case.Frame.multiply(App.Placement(V(0, 0, 12), App.Rotation()))
+    doc.recompute()
+    local = case.Frame.inverse().multiply(lid.Placement)
+    expect(near(local.Base.z, 12), "an open lid stays open")
+    case.TotalHeight = 33
+    model.update(doc)
+    expect(lid.Placement.isSame(case.Frame, 1e-6), "a change closes the case")
+    joints = [j for j in doc.Joints.Group if getattr(j, "CasePart", "") == "Clip"]
+    expect(len(joints) == case.TabCount and all(j.JointType == "Slider" and j.Reference1[0] == base for j in joints), "every clip slides on the base")
+    case.Closure = "Snap tabs"
+    model.update(doc)
+    expect(not copies(doc) and len(doc.Joints.Group) == 4, "clips and their joints are removed")
 
 
 
@@ -118,28 +145,36 @@ def latches():
     case = model.create(doc, sk)
     case.Closure = "Hooks and latches"
     case.LatchCount = 2
-    doc.recompute()
+    model.update(doc)
     expect(all(o.isValid() for o in doc.Objects) and case.TabCount == 2, "hooks and latches build")
     expect("4 screws M3 x 16" in case.Hardware, "hardware: " + case.Hardware)
-    expect(doc.Clip.Label == "Latch" and "latches" in doc.OtherClips.Label, "bodies are renamed")
-    parts = [doc.Clip.Shape] + doc.OtherClips.Shape.Solids
+    expect(doc.Clip.Label == "Latch" and [o.Label for o in copies(doc)] == ["Latch 2"], "bodies are renamed")
+    parts = clip_shapes(doc)
     expect(len(parts) == 2 and all(s.common(doc.Base.Shape).Volume + s.common(doc.Lid.Shape).Volume < 0.02 for s in parts), "latches sit in place")
     front = min(s.BoundBox.YMin for s in parts)
     expect(front < -8 and doc.Base.Shape.BoundBox.YMax < 60, "latches in front, hooks at the back")
+    joints = {(j.CasePart, j.CaseIndex): j for j in doc.Joints.Group if "CasePart" in j.PropertiesList}
+    expect(all(j.JointType == "Revolute" for j in joints.values()) and joints["Clip", 1].Reference1[0] == doc.Lid, "the lid is hinged and carries the latches")
+    opened = turned(case.LidMotion, 60)
+    for o in [doc.Lid, doc.Clip] + copies(doc):
+        o.Placement = opened.multiply(o.Placement)
+    code = doc.SnapFitAssembly.solve()
+    expect(code == 0 and doc.Lid.Placement.isSame(opened, 1e-5), "the solver accepts the open lid")
+    expect(sum(s.common(doc.Base.Shape).Volume for s in [doc.Lid.Shape] + clip_shapes(doc)) < 0.02, "the open lid and latches are clear of the base")
     case.HingeSide = 1
-    doc.recompute()
+    model.update(doc)
     expect(doc.Clip.Shape.BoundBox.YMax > 55, "hinge side 1 swaps them")
     case.setExpression("LatchCount", "TotalHeight > 20 mm ? 1 : 2")
     case.ScrewDiameter, case.ScrewLength = 2, 12
-    doc.recompute()
+    model.update(doc)
     expect(case.TabCount == 1 and "2 screws M2 x 12" in case.Hardware, "formula and M2 screws: " + case.Hardware)
     lip = doc.Base.Shape.BoundBox.united(doc.Clip.Shape.BoundBox).YLength
     case.LatchStyle = "Flat"
-    doc.recompute()
+    model.update(doc)
     flat = doc.Base.Shape.BoundBox.united(doc.Clip.Shape.BoundBox).YLength
     expect(case.isValid() and flat < lip - 4, f"flat latch is slimmer: {lip:.1f} -> {flat:.1f}")
     case.Closure = "Separate clips"
-    doc.recompute()
+    model.update(doc)
     expect(doc.Clip.Label == "Clip" and case.Hardware == "", "back to clips")
 
 

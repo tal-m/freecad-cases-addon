@@ -162,6 +162,9 @@ class Case:
         add("App::PropertyPlacement", "Frame", "Internal", "", hidden)
         add("App::PropertyPlacement", "ClipPlacement", "Internal", "", hidden)
         add("App::PropertyPlacementList", "ClipPlacements", "Internal", "", hidden)
+        add("App::PropertyPlacement", "LidMotion", "Internal", "", hidden)
+        add("App::PropertyAngle", "LidAngle", "Internal", "", hidden)
+        add("App::PropertyPlacement", "ClipMotion", "Internal", "", hidden)
 
     def onDocumentRestored(self, obj):
         self._add_properties(obj)
@@ -203,6 +206,9 @@ class Case:
         obj.ClipShape = result.clip
         obj.ClipPlacements = result.clip_placements
         obj.ClipPlacement = result.clip_placements[0]
+        obj.LidMotion = result.lid_motion
+        obj.LidAngle = result.lid_angle
+        obj.ClipMotion = result.clip_motion
         obj.TabCount = len(result.tabs)
         obj.Hardware = result.hardware
         obj.TabStrainPercent = round(100 * result.strain, 2)
@@ -234,10 +240,8 @@ def _follow_use(obj, target):
     if obj.Part == "Clip" and used and target is not None:
         # The same body holds clips or latches; keep its name right unless the user renamed it.
         name = EXTRA_PART[obj.Case.Closure]
-        plural = {"Clip": "clips", "Latch": "latches"}
-        labels = {n: n if target is not obj else f"Other {plural[n]} (display only)" for n in plural}
-        if target.Label in labels.values() and target.Label != labels[name]:
-            target.Label = labels[name]
+        if target.Label in EXTRA_PART.values() and target.Label != name:
+            target.Label = name
     if used != obj.InUse:
         obj.InUse = used
         if App.GuiUp and target is not None and target.ViewObject:
@@ -257,6 +261,7 @@ class PartFeature:
     def execute(self, obj):
         obj.Shape = getattr(obj.Case, obj.Part + "Shape").copy()
         _follow_use(obj, obj.getParentGeoFeatureGroup())
+        _close(obj.Case, obj.Part)
 
     def dumps(self):
         return None
@@ -266,15 +271,7 @@ class PartFeature:
 
 
 class ClipCopies:
-    """Shows the clip Body at the remaining positions. For display, not for printing."""
-
-    def __init__(self, obj, case, body):
-        obj.Proxy = self
-        obj.addProperty("App::PropertyLinkGlobal", "Case", "Case", "The case this belongs to")
-        obj.addProperty("App::PropertyLinkGlobal", "Clip", "Case", "The Body to repeat")
-        obj.addProperty("App::PropertyString", "Part", "Case", "", 1)
-        obj.addProperty("App::PropertyBool", "InUse", "Case", "", 1)
-        obj.Case, obj.Clip, obj.Part, obj.InUse = case, body, "Clip", True
+    """The further clips in files saved before version 0.4; arrange() replaces it."""
 
     def execute(self, obj):
         copies = []
@@ -295,6 +292,196 @@ class ClipCopies:
 
 
 # --------------------------------------------------------------------------
+# Moving parts
+# --------------------------------------------------------------------------
+
+LATCH_ANGLE = 100.0  # how far a latch turns before it meets the lid
+FIXED, REVOLUTE, SLIDER = "Fixed", "Revolute", "Slider"
+
+
+def _structure(case):
+    """(assembly, joint group, {part: Body}, {index: moving clip}, {(part, index): joint})"""
+    asm = case.getParentGeoFeatureGroup()
+    if asm is None:
+        return None
+    members = asm.Group
+    group = next((o for o in members if o.TypeId == "Assembly::JointGroup"), None)
+    if group is None:
+        return None
+    bodies = {}
+    for body in members:
+        if body.TypeId == "PartDesign::Body":
+            for o in body.Group:
+                if "Case" in o.PropertiesList and "Part" in o.PropertiesList and o.Case == case:
+                    bodies[o.Part] = body
+    if not {"Base", "Lid", "Gasket", "Clip"} <= set(bodies):
+        return None
+    clips = {
+        o.CaseIndex: o
+        for o in members
+        if o.TypeId == "App::Link" and "CaseIndex" in o.PropertiesList
+    }
+    clips[0] = bodies["Clip"]
+    joints = {
+        (o.CasePart, o.CaseIndex): o for o in group.Group if "CaseIndex" in o.PropertiesList
+    }
+    return asm, group, bodies, clips, joints
+
+
+def _put(obj, name, value):
+    """Set a property only if it changes, so that nothing is recomputed needlessly."""
+    old = getattr(obj, name)
+    if isinstance(value, App.Placement):
+        same = old.isSame(value, 1e-9)
+    elif isinstance(value, float):
+        same = abs(old.Value - value) < 1e-9
+    else:
+        same = old == value
+    if not same:
+        setattr(obj, name, value)
+    return not same
+
+
+def _set_joint(joint, kind, at, motion, angle):
+    _put(joint, "JointType", kind)
+    _put(joint, "Placement1", at.multiply(motion))
+    _put(joint, "Placement2", motion)
+    _put(joint, "AngleMax", angle)
+
+
+def _has_formula(obj, name):
+    return any(path.lstrip(".") == name for path, _ in obj.ExpressionEngine)
+
+
+def _close(case, part):
+    """After the case has changed, close it and tell the joints where they are now."""
+    found = _structure(case)
+    if found is None:
+        return
+    asm, _group, bodies, clips, joints = found
+    if _has_formula(asm, "Placement"):
+        return  # from before version 0.4, not arranged yet
+    latches = case.Closure == LATCHES
+    if part != "Clip":
+        # The parts carry the sketch's placement, not the assembly: FreeCAD 26.3 cannot drag
+        # parts properly in an assembly that is itself rotated.
+        _put(bodies[part], "Placement", case.Frame)
+        if part == "Lid" and ("Lid", 0) in joints:
+            kind = REVOLUTE if latches else SLIDER
+            angle = case.LidAngle.Value if latches else 0.0
+            _set_joint(joints["Lid", 0], kind, App.Placement(), case.LidMotion, angle)
+        return
+    for i, placement in enumerate(case.ClipPlacements):
+        if i in clips:
+            _put(clips[i], "Placement", case.Frame.multiply(placement))
+        if ("Clip", i) in joints:
+            kind = REVOLUTE if latches else SLIDER
+            _set_joint(joints["Clip", i], kind, placement, case.ClipMotion, LATCH_ANGLE)
+
+
+def _new_joint(group, name, part, index, body1, body2):
+    import JointObject
+
+    joint = group.newObject("App::FeaturePython", name)
+    JointObject.Joint(joint, JointObject.JointTypes.index(SLIDER))
+    joint.addProperty("App::PropertyString", "CasePart", "Case", "The part this moves", 4)
+    joint.addProperty("App::PropertyInteger", "CaseIndex", "Case", "", 4)
+    joint.CasePart, joint.CaseIndex = part, index
+    # The connectors are set from the case, not from faces, whose names change.
+    joint.Detach1 = joint.Detach2 = True
+    # Not via the assembly: that would make it depend on its own content.
+    joint.Reference1 = [body1, ["", ""]]
+    joint.Reference2 = [body2, ["", ""]]
+    # A slider uses the length limit and a hinge the angles.
+    joint.LengthMin, joint.EnableLengthMin = 0, True
+    joint.AngleMin, joint.EnableAngleMin, joint.EnableAngleMax = 0, True, True
+    if App.GuiUp:
+        JointObject.ViewProviderJoint(joint.ViewObject)
+        joint.ViewObject.Visibility = False
+    return joint
+
+
+def arrange(case):
+    """Match the moving parts and joints to the case.  Returns whether anything changed.
+
+    A recompute cannot add or remove objects, so this is done after it, and another recompute
+    is needed if it returns True.  In the GUI both happen by themselves.
+    """
+    found = _structure(case)
+    if found is None or not case.isValid() or not case.ClipPlacements:
+        return False
+    asm, group, bodies, clips, joints = found
+    doc = case.Document
+    changed = False
+
+    # Files from before version 0.4
+    for o in list(asm.Group):
+        if isinstance(getattr(o, "Proxy", None), ClipCopies):
+            doc.removeObject(o.Name)
+            changed = True
+    for o in (asm, bodies["Clip"]):
+        if _has_formula(o, "Placement"):
+            o.setExpression("Placement", None)
+            changed = True
+    _put(asm, "Placement", App.Placement())
+    if ("Lid", 0) not in joints:
+        for o in list(group.Group):
+            if getattr(o, "JointType", "") == FIXED and o.Reference2 and o.Reference2[0] == bodies["Lid"]:
+                doc.removeObject(o.Name)
+        _new_joint(group, "LidJoint", "Lid", 0, bodies["Base"], bodies["Lid"])
+        changed = True
+
+    used = in_use(case, "Clip")
+    name = EXTRA_PART.get(case.Closure, "Clip")
+    count = len(case.ClipPlacements) if used else 1
+    for i in sorted(set(clips) | {i for part, i in joints if part == "Clip"}):
+        if i >= count:
+            for o in (joints.pop(("Clip", i), None), clips.pop(i, None)):
+                if o is not None:
+                    doc.removeObject(o.Name)
+            changed = True
+    for i in range(1, count):
+        if i not in clips:
+            link = doc.addObject("App::Link", "ClipCopy")
+            link.LinkedObject = bodies["Clip"]
+            link.addProperty("App::PropertyInteger", "CaseIndex", "Case", "", 4)
+            link.CaseIndex = i
+            link.Label = f"{name} {i + 1}"
+            asm.addObject(link)
+            clips[i] = link
+            changed = True
+        elif clips[i].Label in [f"{n} {i + 1}" for n in EXTRA_PART.values() if n != name]:
+            clips[i].Label = f"{name} {i + 1}"
+    # Clips slide on the base; latches turn on the lid and go with it.
+    carrier = bodies["Lid" if case.Closure == LATCHES else "Base"]
+    for i in range(count):
+        joint = joints.get(("Clip", i))
+        if joint is None:
+            joint = _new_joint(group, "ClipJoint", "Clip", i, carrier, clips[i])
+            changed = True
+        elif joint.Reference1[0] != carrier:
+            joint.Reference1 = [carrier, ["", ""]]
+            changed = True
+    if changed:
+        for part in bodies:
+            _close(case, part)
+    what = "hinge" if case.Closure == LATCHES else "slide"
+    for (part, i), joint in _structure(case)[4].items():
+        label = f"{'Lid' if part == 'Lid' else name + ' ' + str(i + 1)} {what}"
+        if joint.Label != label:
+            joint.Label = label
+    return changed
+
+
+def update(doc):
+    """Recompute and arrange every case in the document."""
+    doc.recompute()
+    cases = [o for o in doc.Objects if isinstance(getattr(o, "Proxy", None), Case)]
+    if any([arrange(c) for c in cases]):
+        doc.recompute()
+
+
+# --------------------------------------------------------------------------
 # Building the document structure
 # --------------------------------------------------------------------------
 
@@ -309,7 +496,8 @@ COLOURS = {
 def create(doc, obj, subs=()):
     """Create a case from a source object and optional sub-element names.
 
-    Returns the Case.  The document still needs a recompute.
+    Returns the Case.  The document still needs a recompute, or update() to also add the
+    further clips or latches.
     """
     import JointObject
 
@@ -323,7 +511,6 @@ def create(doc, obj, subs=()):
     case.Label = "Case parameters"
     case.Source = (obj, list(subs) or [""])
     asm.addObject(case)
-    asm.setExpression("Placement", f"{case.Name}.Frame")
 
     bodies = {}
     for part in ("Base", "Lid", "Gasket", "Clip"):
@@ -334,11 +521,6 @@ def create(doc, obj, subs=()):
         PartFeature(feature, case, part)
         body.Tip = feature
         bodies[part] = body
-    bodies["Clip"].setExpression("Placement", f"{case.Name}.ClipPlacement")
-    copies = doc.addObject("Part::FeaturePython", "OtherClips")
-    copies.Label = "Other clips (display only)"
-    ClipCopies(copies, case, bodies["Clip"])
-    asm.addObject(copies)
 
     if App.GuiUp:
         from . import gui
@@ -348,24 +530,19 @@ def create(doc, obj, subs=()):
             gui.ViewProviderPart(body.Tip.ViewObject)
             body.ViewObject.ShapeAppearance = App.Material(DiffuseColor=COLOURS[part])
             body.Tip.ViewObject.ShapeAppearance = App.Material(DiffuseColor=COLOURS[part])
-        copies.ViewObject.Proxy = 0
-        copies.ViewObject.ShapeAppearance = App.Material(DiffuseColor=COLOURS["Clip"])
 
     ground = joints.newObject("App::FeaturePython", "GroundedJoint")
     JointObject.GroundedJoint(ground, bodies["Base"])
-    fixed = []
-    for part in ("Lid", "Gasket"):
-        joint = joints.newObject("App::FeaturePython", part + "Fixed")
-        JointObject.Joint(joint, 0)
-        joint.Label = part + " fixed"
-        # Referring to origins, which never move, instead of faces, which do.
-        # Not via the assembly: that would make it depend on its own content.
-        joint.Reference1 = [bodies["Base"], ["", ""]]
-        joint.Reference2 = [bodies[part], ["", ""]]
-        fixed.append(joint)
+    gasket = joints.newObject("App::FeaturePython", "GasketFixed")
+    JointObject.Joint(gasket, 0)
+    gasket.Label = "Gasket fixed"
+    # Referring to origins, which never move, instead of faces, which do.
+    gasket.Reference1 = [bodies["Base"], ["", ""]]
+    gasket.Reference2 = [bodies["Gasket"], ["", ""]]
     if App.GuiUp:
         JointObject.ViewProviderGroundedJoint(ground.ViewObject)
-        for joint in fixed:
-            JointObject.ViewProviderJoint(joint.ViewObject)
-            joint.ViewObject.Visibility = False
+        JointObject.ViewProviderJoint(gasket.ViewObject)
+        gasket.ViewObject.Visibility = False
+    _new_joint(joints, "LidJoint", "Lid", 0, bodies["Base"], bodies["Lid"])
+    _new_joint(joints, "ClipJoint", "Clip", 0, bodies["Base"], bodies["Clip"])
     return case

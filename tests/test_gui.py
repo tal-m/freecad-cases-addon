@@ -119,7 +119,7 @@ def run():
     wait(300)
     field("Closure").setCurrentText("Separate clips")
     settle()
-    expect(doc.Clip.ViewObject.Visibility and doc.OtherClips.ViewObject.Visibility, "clips shown")
+    expect(doc.Clip.ViewObject.Visibility and sum(o.TypeId == "App::Link" for o in doc.Objects) == case.TabCount - 1, "clips shown")
     shot("clips", "viewIsometric")
     field("Closure").setCurrentText("Hooks and latches")
     field("LatchCount").setProperty("value", 2)

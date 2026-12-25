@@ -84,6 +84,56 @@ VARIANTS = {
 }
 
 
+def motions(r, p):
+    """The joints' motions must keep parts clear of each other, and stop where they should."""
+    faults = []
+
+    def moved_by(shape, motion, step):
+        s = shape.copy()
+        s.Placement = motion.multiply(step).multiply(motion.inverse()).multiply(s.Placement)
+        return s
+
+    def turn(a):
+        return App.Placement(V(), App.Rotation(V(0, 0, 1), a))
+
+    def slide(d):
+        return App.Placement(V(0, 0, d), App.Rotation())
+
+    clip = r.clip.copy()
+    clip.Placement = r.clip_placements[0].multiply(clip.Placement)
+    axis = r.clip_placements[0].multiply(r.clip_motion)
+    if p.hooks:
+        if not 90 <= r.lid_angle <= 110:
+            faults.append(f"lid angle {r.lid_angle:.0f}")
+        for a in (1, 3, 8, 20, 50, 90, r.lid_angle):
+            v = common(r.base, moved_by(r.lid, r.lid_motion, turn(a)))
+            if v > 0.02:
+                faults.append(f"lid hits the base at {a:.0f} degrees: {v:.3f}")
+        if common(r.base, moved_by(r.lid, r.lid_motion, turn(-2))) < 0.5:
+            faults.append("lid can turn past closed")
+        low = moved_by(r.lid, r.lid_motion, turn(r.lid_angle)).BoundBox.ZMin
+        if low < -p.bottom - 0.5:
+            faults.append(f"open lid goes through the table: {low:.1f}")
+        for a in (5, 45, 100):
+            q = moved_by(clip, axis, turn(a))
+            v = common(q, r.lid) + common(q, r.base)
+            if v > 0.02:
+                faults.append(f"latch joint hits at {a} degrees: {v:.3f}")
+        if common(moved_by(clip, axis, turn(-5)), r.base) + common(moved_by(clip, axis, turn(-5)), r.lid) > 50:
+            faults.append("latch axis is off")
+    elif p.clips:
+        width = clip.BoundBox.DiagonalLength
+        for d in (0.5, 2, 5, 10, width):
+            q = moved_by(clip, axis, slide(d))
+            v = common(q, r.lid) + common(q, r.base)
+            if v > 0.02:
+                faults.append(f"clip hits sliding off {d:.1f}: {v:.3f}")
+        q = moved_by(clip, axis, slide(-1.5))
+        if common(q, r.lid) + common(q, r.base) < 0.05:
+            faults.append("clip does not wedge")
+    return "; ".join(faults)
+
+
 def slices(shape, along, positions):
     result = []
     for x in positions:
@@ -209,6 +259,8 @@ def check(name, wire, variant):
     lifted = moved(r.lid, up * (0.3 if p.clips else 0.5))
     if (p.side < 1.3 and not p.hooks) or p.split_height < 10:
         expect(any("side wall" in w or "tabs are only" in w for w in r.warnings), "no warning given")
+    fault = motions(r, p)
+    expect(not fault, fault)
     if p.hooks:
         out = r.hooks[0].placement.Rotation.multVec(V(0, -1, 0))
         expect(common(r.base, lifted) > 0.3 * len(r.hooks), "hooks do not hold the lid down")

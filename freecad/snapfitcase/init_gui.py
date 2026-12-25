@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: MIT
+import FreeCAD as App
 import FreeCADGui as Gui
 
 from . import gui
@@ -17,5 +18,6 @@ class SnapFitCaseWorkbench(Gui.Workbench):
         return "Gui::PythonWorkbench"
 
 
+App.addDocumentObserver(gui.Arranger())
 Gui.addCommand("SnapFitCase_Create", gui.CreateCase())
 Gui.addWorkbench(SnapFitCaseWorkbench())

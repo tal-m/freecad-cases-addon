@@ -1,0 +1,178 @@
+# SPDX-License-Identifier: MIT
+"""Drags parts of the assembly with the mouse.
+
+Run with: freecad tests/test_drag.py   (env WHICH=snap, clips or latch; TILT=1; SHOTS=folder)
+"""
+
+import faulthandler
+import math
+import os
+import time
+import traceback
+
+import FreeCAD as App
+import FreeCADGui as Gui
+import Part
+from freecad.snapfitcase import case as model
+from PySide import QtCore, QtGui, QtWidgets
+
+V = App.Vector
+OUT = os.environ.get("SHOTS", "/tmp")
+KIND = {"snap": model.SNAP, "clips": model.CLIPS, "latch": model.LATCHES}[os.environ.get("WHICH", "latch")]
+TILT = os.environ.get("TILT", "") == "1"
+START = time.time()
+log = open(os.path.join(OUT, "gui.log"), "w")
+
+
+def say(text):
+    log.write(f"{time.time() - START:5.1f}s {text}\n")
+    log.flush()
+
+
+def expect(ok, text):
+    say(("ok   " if ok else "FAIL ") + text)
+
+
+def wait(ms):
+    loop = QtCore.QEventLoop()
+    QtCore.QTimer.singleShot(ms, loop.quit)
+    loop.exec()
+
+
+def drag(start, path, measure, name):
+    """Press at a point in space, move through others, and return the measure at each."""
+    view = Gui.ActiveDocument.ActiveView
+    port = view.graphicsView().viewport()
+    ratio = port.devicePixelRatio()
+    left, none = QtCore.Qt.LeftButton, QtCore.Qt.NoButton
+
+    def pixel(p):
+        x, y = view.getPointOnViewport(p)
+        return x / ratio, port.height() - y / ratio
+
+    def send(kind, at, button, buttons):
+        p = QtCore.QPointF(*at)
+        g = QtCore.QPointF(port.mapToGlobal(p.toPoint()))
+        event = QtGui.QMouseEvent(kind, p, g, button, buttons, QtCore.Qt.NoModifier)
+        QtWidgets.QApplication.sendEvent(port, event)
+
+    Gui.Selection.clearSelection()
+    last = pixel(start)
+    for d in (6, 3, 0):
+        send(QtCore.QEvent.MouseMove, (last[0] + d, last[1]), none, none)
+        wait(60)
+    send(QtCore.QEvent.MouseButtonPress, last, left, left)
+    wait(30)
+    result = []
+    for target in map(pixel, path):
+        for k in range(1, 9):
+            at = [a + (b - a) * k / 8 for a, b in zip(last, target)]
+            send(QtCore.QEvent.MouseMove, at, none, left)
+            wait(8)
+        last = target
+        result.append(measure())
+    wait(100)
+    Gui.getMainWindow().grab().save(os.path.join(OUT, name + ".png"))
+    send(QtCore.QEvent.MouseButtonRelease, last, left, none)
+    wait(60)
+    Gui.Selection.clearSelection()
+    return [round(r, 1) for r in result]
+
+
+def run():
+    Gui.getMainWindow().resize(1300, 900)
+    doc = App.newDocument("DragTest")
+    sk = doc.addObject("Sketcher::SketchObject", "Outline")
+    p = [V(*q) for q in ((0, 0), (90, 0), (90, 50), (0, 50))]
+    sk.addGeometry([Part.LineSegment(p[i], p[(i + 1) % 4]) for i in range(4)])
+    if TILT:
+        sk.Placement = App.Placement(V(5, 6, 7), App.Rotation(V(1, 0, 0), 90))
+    doc.recompute()
+    case = model.create(doc, sk)
+    case.GasketThickness, case.Closure, case.LatchCount = 1.6, KIND, 2
+    doc.recompute()
+    wait(500)  # the further clips are added by themselves
+    links = [o for o in doc.Objects if o.TypeId == "App::Link"]
+    expect(len(links) == (case.TabCount - 1 if KIND != model.SNAP else 0), f"{len(links)} copies")
+    expect(all(o.isValid() for o in doc.Objects), "everything is valid")
+
+    def at(x, y, z):
+        return case.Frame.multVec(V(x, y, z))
+
+    def look(*rotations):
+        turn = case.Frame.Rotation
+        for axis, angle in rotations:
+            turn = turn * App.Rotation(V(*axis), angle)
+        view = Gui.ActiveDocument.ActiveView
+        view.setCameraOrientation(turn.Q)
+        Gui.SendMsgToActiveView("ViewFit")
+        wait(200)
+        view.getCameraNode().height.setValue(150)
+        wait(100)
+
+    def move(body, start, carrier):
+        """The body's motion since the start, relative to its carrier."""
+        now = carrier.Placement.inverse().multiply(body.Placement)
+        return now.multiply(start.inverse())
+
+    def angle(m):
+        a = math.degrees(m.Rotation.Angle)  # opening turns about -X here
+        return a if m.Rotation.Axis.x <= 0 else 360 - a
+
+    front = ((1, 0, 0), 70), ((0, 1, 0), -15)
+    side = ((0, 0, 1), -60), ((1, 0, 0), 80)
+    Gui.ActiveDocument.setEdit(doc.SnapFitAssembly.Name)
+    closed = App.Placement()
+    if KIND != model.LATCHES:
+        look(*front)
+        y = doc.SnapFitCase.LidShape.BoundBox.YMin
+
+        def height():
+            m = move(doc.Lid, closed, doc.Base)
+            return m.Base.z if abs(m.Base.x) + abs(m.Base.y) + m.Rotation.Angle < 1e-4 else -99
+
+        up, down = drag(at(45, y, 24), [at(45, y, 40), at(45, y, 5)], height, "lid")
+        expect(up > 10 and down == 0, f"lid slides up and stops at the bottom: {up}, {down}")
+    else:
+        look(*side)
+        path = [at(45, *q) for q in ((0, 60), (30, 90), (70, 100), (140, 60), (170, -20))]
+        got = drag(at(45, -2, 27), path, lambda: angle(move(doc.Lid, closed, doc.Base)), "lid_open")
+        expect(got == sorted(got) and got[0] > 20, f"lid turns open: {got}")
+        expect(abs(got[-1] - case.LidAngle.Value) < 0.2, f"and stops at {case.LidAngle.Value:.0f}")
+    case.touch()
+    doc.recompute()
+    wait(200)
+
+    if KIND != model.SNAP:
+        carrier = doc.Lid if KIND == model.LATCHES else doc.Base
+        home = case.ClipPlacement
+        s = doc.Clip.Shape.copy()
+        s.Placement = case.Frame.inverse().multiply(doc.Clip.Placement)
+        box = s.BoundBox
+        if KIND == model.CLIPS:
+            look(*front)
+            x, y, z = box.Center.x, box.YMin, box.ZMin + 5
+            off, on = drag(at(x, y, z), [at(x + 20, y, z), at(x - 20, y, z)], lambda: move(doc.Clip, home, carrier).Base.x, "clip")
+            expect(off > 15 and on == 0, f"clip slides off and stops when seated: {off}, {on}")
+        else:
+            look(*side)
+            x, y, z = box.XMax, box.YMin + 5.5, box.ZMin + 14
+            path = [at(x, y - 15, z + 3), at(x, y - 40, z + 40), at(x, y + 10, z + 40)]
+            got = drag(at(x, y, z), path, lambda: angle(move(doc.Clip, home, carrier)), "latch")
+            expect(10 < got[0] < got[1] < 90 and abs(got[2] - 100) < 0.2, f"latch turns and stops at 100: {got}")
+    Gui.ActiveDocument.resetEdit()
+
+
+def main():
+    faulthandler.dump_traceback_later(50, file=log)
+    try:
+        run()
+    except Exception:
+        say("FAIL crashed\n" + traceback.format_exc())
+    faulthandler.cancel_dump_traceback_later()
+    say("DONE")
+    log.close()
+    os._exit(0)
+
+
+QtCore.QTimer.singleShot(1500, main)

@@ -64,6 +64,10 @@ class Result:
     clip_placements: list = field(default_factory=list)
     tabs: list = field(default_factory=list)
     hooks: list = field(default_factory=list)
+    # How the parts move.  Z is the direction of opening, or the axis it turns about.
+    lid_motion: object = field(default_factory=App.Placement)
+    lid_angle: float = 0.0  # largest opening angle of a hinged lid
+    clip_motion: object = field(default_factory=App.Placement)  # in the clip's own frame
     hardware: str = ""
     strain: float = 0.0
     warnings: list = field(default_factory=list)
@@ -604,6 +608,9 @@ def _clips(outline, p, res, base_outer=None, base_inner=None, lid_outer=None, li
         res.clip_placements = [App.Placement()]
         return None
     res.tabs = tabs
+    # Clips come off the way they went on: along the wall.
+    off = App.Placement(V(), App.Rotation(V(0, 1, 0), 90))
+    res.clip_motion = to_print.inverse() * off
     res.clip_placements = [
         t.placement.multiply(App.Placement(V(0, 0, parting), App.Rotation())).multiply(to_print)
         for t in tabs
@@ -996,6 +1003,18 @@ def _hooks_and_latches(outline, p, res, base_outer, base_inner, lid_outer, lid_i
         for t in latches
     ]
     res.tabs, res.hooks = latches, hooks
+
+    # The lid turns about a line outside and below the hooks' toes: from there the toes leave
+    # along the ledge's 45 degree face and nothing on the lid moves down onto the base.
+    out, depth = 5 * n, 3 * n + 8 * n + c / 2
+    turn = App.Rotation(V(0, 1, 0), 90)
+    h = hooks[0].placement
+    res.lid_motion = App.Placement(h.multVec(V(0, -out, parting - depth)), h.Rotation * turn)
+    # Stop before the lid's top edge would reach the table.
+    above, table = top - parting + depth, parting - depth - bot
+    res.lid_angle = min(110.0, math.degrees(math.acos(max(-1.0, -max(table, 0.0) / above))))
+    pivot = App.Placement(V(0, -z["out"], parting + rise), turn.inverted())
+    res.clip_motion = res.clip_placements[0].inverse() * latches[0].placement * pivot
     count = 2 * len(latches)
     res.hardware = f"{count} screws M{p.screw_diameter:g} x {length:g} mm and {count} nuts"
     return base, lid
