@@ -209,53 +209,14 @@ class BatteryCase(model.Case):
         for name, formula in FORMULAS.items():
             obj.setExpression(name, formula)
 
-    def _add_properties(self, obj, restored=False):
-        def add(kind, name, group, text, mode=0):
-            if name in obj.PropertiesList:
-                return False
-            obj.addProperty(kind, name, group, text, mode)
-            return True
-
-        for name, kind, group, default, text in PARAMETERS:
-            if add(kind, name, group, text):
-                setattr(obj, name, default)
+    def _add_properties(self, obj):
+        add = obj.addProperty
+        self._add_parameters(obj)
         add("App::PropertyPlacement", "Frame", "Case", "Where the case stands")
         add("App::PropertyString", "Contacts", "Result", "Battery contacts to buy", 1)
         add("App::PropertyString", "Size", "Result", "Outside length, width and height", 1)
         self._add_results(add)
         add("Part::PropertyPartShape", "ContentsShape", "Internal", "", 4)
-
-    def onDocumentRestored(self, obj):
-        old = "MetalThickness" not in obj.PropertiesList  # from version 0.7.0
-        self._add_properties(obj, restored=True)
-        if old:
-            self._from_0_7_0(obj)
-        for name, options in (("BatteryType", TYPES), ("Closure", battery.CLOSURES), ("Connections", CONNECTIONS)):
-            if obj.getEnumerationsOfProperty(name) != options:  # saved by an older version
-                current = getattr(obj, name)
-                setattr(obj, name, options)
-                setattr(obj, name, current)
-
-    @staticmethod
-    def _from_0_7_0(obj):
-        """Keep the sizes and the wire channels.  Dimples used to be measured from the plate's front."""
-        obj.Connections = CONNECTIONS[1]
-        for path, formula in obj.ExpressionEngine:
-            # A default formula then, a size of its own now
-            if path.lstrip(".") == "DoubleContactWidth" and formula.replace(" ", "") == "BatterySpacing+ContactWidth":
-                obj.setExpression("DoubleContactWidth", None)
-        thickness = obj.ContactThickness.Value
-        obj.MetalThickness = thickness
-        dimple = next((e for path, e in obj.ExpressionEngine if path.lstrip(".") == "DimpleHeight"), None)
-        if dimple:
-            obj.setExpression("DimpleHeight", f"({dimple}) + ContactThickness")
-        else:
-            obj.DimpleHeight = obj.DimpleHeight.Value + thickness
-        usual = battery.contact_defaults(obj.BatteryDiameter.Value)
-        for name in ("ContactTabWidth", "ContactTabLength", "DimpleBase", "DimpleTop", "SpringDiameter", "SpringCompressed"):
-            setattr(obj, name, usual[CONTACT_SIZES[name]])
-        obj.SpringCompressed = min(obj.SpringCompressed.Value, 0.6 * obj.SpringFitted.Value)
-        obj.NubHeight = battery.NUBS.get(obj.BatteryType, 0.0)
 
     def onChanged(self, obj, name):
         """Fill in the usual sizes for a newly chosen battery or screw."""

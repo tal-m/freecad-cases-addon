@@ -79,7 +79,7 @@ def shown(case):
         return battery_case.shown(case)
     latch = case.Closure == model.LATCHES
     names = ("LatchStyle", "ScrewDiameter", "ScrewLength", "NutClearance", "TeardropHoles")
-    return {"Latches": case.Closure in model.HINGED, **{name: latch for name in names}}
+    return {"Hinge and latches": case.Closure in model.HINGED, **{name: latch for name in names}}
 
 
 def enabled(case):
@@ -106,7 +106,7 @@ class CasePanel:
         self.groups = groups = {}
         for name, kind, group, default, tip in case.Proxy.PARAMETERS:
             if group not in groups:
-                box = QtWidgets.QGroupBox("Hinge and latches" if group == "Latches" else group)
+                box = QtWidgets.QGroupBox(group)
                 groups[group] = QtWidgets.QFormLayout(box)
                 layout.addWidget(box)
             if kind == "App::PropertyEnumeration":

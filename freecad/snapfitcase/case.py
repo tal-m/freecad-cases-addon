@@ -45,28 +45,26 @@ PARAMETERS = [
      "Approximate distance between tabs, clips or hooks"),
     ("SnapEngagement", "App::PropertyLength", "Closure", 0.4,
      "How far the snap or latch must flex to close. More holds harder"),
-    ("HingeSide", "App::PropertyInteger", "Latches", 0,
+    ("HingeSide", "App::PropertyInteger", "Hinge and latches", 0,
      "Side with the hinge: 0 is the longest suitable side, 1 the next, and so on"),
-    ("HingeStyle", "App::PropertyEnumeration", "Latches", HINGES,
+    ("HingeStyle", "App::PropertyEnumeration", "Hinge and latches", HINGES,
      "Hooks: on the lid, under ledges on the base. Slots: tabs on the lid go into slots behind it; "
      "they stick out less, but the lid's back wall tips up to 2 mm into the case as it opens"),
-    ("LatchCount", "App::PropertyInteger", "Latches", 1,
+    ("LatchCount", "App::PropertyInteger", "Hinge and latches", 1,
      "Number of latches or spring catches opposite the hinge"),
-    ("LatchStyle", "App::PropertyEnumeration", "Latches", LATCH_STYLES,
+    ("LatchStyle", "App::PropertyEnumeration", "Hinge and latches", LATCH_STYLES,
      "Pull lip: a lip that sticks out. Flat: level with its mounts, opened with a finger behind "
      "its lower end"),
-    ("ScrewDiameter", "App::PropertyLength", "Latches", 3.0,
+    ("ScrewDiameter", "App::PropertyLength", "Hinge and latches", 3.0,
      "Nominal screw diameter, e.g. 2 for M2 or 3 for M3. Each latch takes two screws and nuts"),
-    ("ScrewLength", "App::PropertyLength", "Latches", 16.0,
+    ("ScrewLength", "App::PropertyLength", "Hinge and latches", 16.0,
      "Screw length without the head. It sets the width of the latches"),
-    ("NutClearance", "App::PropertyLength", "Latches", 0.15,
+    ("NutClearance", "App::PropertyLength", "Hinge and latches", 0.15,
      "Gap per side around the nuts. Raise it if they are hard to push in, lower it if they fall out"),
-    ("TeardropHoles", "App::PropertyBool", "Latches", True,
+    ("TeardropHoles", "App::PropertyBool", "Hinge and latches", True,
      "Point the screw holes, and a corner of the nut pockets, in each part's printing direction, "
      "instead of ending them in a short bridge"),
 ]
-# What a case saved before the parameter existed gets, so that it does not change.
-FOR_OLD_FILES = {"TeardropHoles": False}
 SHAPES = ("BaseShape", "LidShape", "GasketShape", "ClipShape")
 
 
@@ -169,25 +167,23 @@ class Case:
         self._add_properties(obj)
         # Formulas by default: change or clear them like any other.
         obj.setExpression("SnapEngagement", "NozzleDiameter")
+        obj.setExpression("NutClearance", "FitClearance")
 
-    def _add_properties(self, obj, restored=False):
-        def add(kind, name, group, text, mode=0):
-            if name in obj.PropertiesList:
-                return False
-            obj.addProperty(kind, name, group, text, mode)
-            return True
-
+    def _add_properties(self, obj):
+        add = obj.addProperty
         read_only = 1
         add("App::PropertyLinkSubGlobal", "Source", "Case",
             "Sketch, face or closed edges giving the inner outline")
         add("App::PropertyBool", "Reversed", "Case", "Build on the other side of the source plane")
-        for name, kind, group, default, text in PARAMETERS:
-            if add(kind, name, group, text):
-                setattr(obj, name, FOR_OLD_FILES.get(name, default) if restored else default)
-                if name == "NutClearance":
-                    obj.setExpression(name, "FitClearance")
+        self._add_parameters(obj)
         add("App::PropertyInteger", "TabCount", "Result", "Number of tabs, clips, latches or spring catches", read_only)
+        add("App::PropertyPlacement", "Frame", "Internal", "", 4)
         self._add_results(add)
+
+    def _add_parameters(self, obj):
+        for name, kind, group, default, text in self.PARAMETERS:
+            obj.addProperty(kind, name, group, text)
+            setattr(obj, name, default)
 
     @staticmethod
     def _add_results(add):
@@ -198,19 +194,11 @@ class Case:
         add("App::PropertyString", "Notes", "Result", "Warnings from the last recompute", read_only)
         for name in SHAPES:
             add("Part::PropertyPartShape", name, "Internal", "", hidden)
-        add("App::PropertyPlacement", "Frame", "Internal", "", hidden)
         add("App::PropertyPlacement", "ClipPlacement", "Internal", "", hidden)
         add("App::PropertyPlacementList", "ClipPlacements", "Internal", "", hidden)
         add("App::PropertyPlacement", "LidMotion", "Internal", "", hidden)
         add("App::PropertyAngle", "LidAngle", "Internal", "", hidden)
         add("App::PropertyPlacement", "ClipMotion", "Internal", "", hidden)
-
-    def onDocumentRestored(self, obj):
-        self._add_properties(obj, restored=True)
-        if obj.getEnumerationsOfProperty("Closure") != CLOSURES:  # saved by an older version
-            current = obj.Closure
-            obj.Closure = CLOSURES
-            obj.Closure = current
 
     def execute(self, obj):
         frame, wire, sources, warnings = read_source(obj.Source, obj.Reversed)
@@ -315,33 +303,12 @@ class PartFeature:
         return None
 
 
-class ClipCopies:
-    """The further clips in files saved before version 0.4; arrange() replaces it."""
-
-    def execute(self, obj):
-        copies = []
-        if in_use(obj.Case, "Clip"):
-            local = obj.Clip.Tip.Shape
-            for placement in obj.Case.ClipPlacements[1:]:
-                s = local.copy()
-                s.Placement = placement.multiply(s.Placement)
-                copies.append(s)
-        obj.Shape = Part.makeCompound(copies) if copies else Part.Shape()
-        _follow_use(obj, obj)
-
-    def dumps(self):
-        return None
-
-    def loads(self, state):
-        return None
-
-
 # --------------------------------------------------------------------------
 # Moving parts
 # --------------------------------------------------------------------------
 
 LATCH_ANGLE = 100.0  # how far a latch turns before it meets the lid
-FIXED, REVOLUTE, SLIDER = "Fixed", "Revolute", "Slider"
+REVOLUTE, SLIDER = "Revolute", "Slider"
 
 
 def _structure(case):
@@ -404,8 +371,6 @@ def _close(case, part):
     if found is None:
         return
     asm, _group, bodies, clips, joints = found
-    if _has_formula(asm, "Placement"):
-        return  # from before version 0.4, not arranged yet
     hinged, latches = case.Proxy.hinged(case), case.Proxy.extra_part(case) == "Latch"
     if part != "Clip":
         # The parts carry the sketch's placement, not the assembly: FreeCAD 26.3 cannot drag
@@ -459,23 +424,7 @@ def arrange(case):
     doc = case.Document
     changed = False
 
-    # Files from before version 0.4
-    for o in list(asm.Group):
-        if isinstance(getattr(o, "Proxy", None), ClipCopies):
-            doc.removeObject(o.Name)
-            changed = True
-    for o in (asm, bodies["Clip"]):
-        if _has_formula(o, "Placement"):
-            o.setExpression("Placement", None)
-            changed = True
     _put(asm, "Placement", App.Placement())
-    if ("Lid", 0) not in joints:
-        for o in list(group.Group):
-            if getattr(o, "JointType", "") == FIXED and o.Reference2 and o.Reference2[0] == bodies["Lid"]:
-                doc.removeObject(o.Name)
-        _new_joint(group, "LidJoint", "Lid", 0, bodies["Base"], bodies["Lid"])
-        changed = True
-
     used = in_use(case, "Clip")
     name = case.Proxy.extra_part(case) or "Clip"
     latches = name == "Latch"
