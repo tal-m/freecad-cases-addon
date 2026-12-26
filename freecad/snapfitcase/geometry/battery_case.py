@@ -14,6 +14,9 @@ from .screws import counted
 from .solids import FAR, UP, V, block, finished, need, placeholder, turned, without
 
 
+PARALLEL = "Batteries in parallel must be the same type and equally charged, or one can overheat the other."
+
+
 def build(p):
     result = BatteryResult()
     need(p.closure in CLOSURES, "Unknown closure.")
@@ -25,6 +28,7 @@ def build(p):
         p = replace(p, gasket=0.0)
     head = battery_screws.head(p)
     p, lev, least_height = _raised(p, lay, head)
+    result.rim = lev.split
 
     # The closures have the hinge, or the front of a drawer, at the back.
     angle = EDGES[p.edge] if p.hinged else EDGES[p.bare] if p.drawer else 90
@@ -56,9 +60,9 @@ def build(p):
 
     _turn_back(result, to.inverse())
     result.contents = battery_inside.contents(p, lay)
-    result.contacts = _contacts(p, lay)
+    result.contacts = contacts(p, lay)
     if p.parallel and p.count > 1:
-        result.warnings.append("Batteries in parallel must be the same type and equally charged, or one can overheat the other.")
+        result.warnings.append(PARALLEL)
     return result
 
 
@@ -128,7 +132,8 @@ def _turn_back(result, turn):
         result.lid_motion = turn * result.lid_motion
 
 
-def _contacts(p, lay):
+def contacts(p, lay):
+    """What to buy."""
     if p.parallel:
         return f"{p.count} spring and {p.count} dimple contacts"
     doubles = sum(len(plate.cells) == 2 for plate in lay.plates)

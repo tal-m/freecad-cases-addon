@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import FreeCAD as App
 
-from .case import Case
+from .case import Case, in_words
 from .parameters import HIDDEN, number, put
 
 LATCH_ANGLE = 100.0  # how far a latch turns before it meets the lid
@@ -61,9 +61,10 @@ def close(case, part):
         # The parts carry the sketch's placement, not the assembly: FreeCAD 26.3 cannot drag
         # parts properly in an assembly that is itself rotated.
         put(found.bodies[part], "Placement", case.Frame)
-        if part == "Lid" and ("Lid", 0) in joints:
-            hinged = case.Proxy.hinged(case)
-            _set(joints["Lid", 0], hinged, App.Placement(), case.LidMotion, number(case.LidAngle) if hinged else 0.0)
+        if part in case.Proxy.LIDS and (part, 0) in joints:
+            hinged = case.Proxy.hinged(case, part)
+            angle = number(getattr(case, part + "Angle")) if hinged else 0.0
+            _set(joints[part, 0], hinged, App.Placement(), getattr(case, part + "Motion"), angle)
         return
     latches = case.Proxy.clip_name(case) == "Latch"
     for i, placement in enumerate(case.ClipPlacements):
@@ -194,8 +195,11 @@ def _label(case, found, name):
         if i and clip.Label in [f"{other} {i + 1}" for other in CLIP_NAMES]:
             put(clip, "Label", f"{name} {i + 1}")
     for (part, i), joint in found.joints.items():
-        turns = case.Proxy.hinged(case) if part == "Lid" else name == "Latch"
-        put(joint, "Label", f"{'Lid' if part == 'Lid' else f'{name} {i + 1}'} {'hinge' if turns else 'slide'}")
+        if part == "Clip":
+            turns, label = name == "Latch", f"{name} {i + 1}"
+        else:
+            turns, label = case.Proxy.hinged(case, part), in_words(part)
+        put(joint, "Label", f"{label} {'hinge' if turns else 'slide'}")
 
 
 def arrange_all(doc):

@@ -673,6 +673,74 @@ def fastened():
     become(["4 screws"], ["would do"], BoardToTray=14, FastenWith="Nuts", BoardToBottom=5)
 
 
+def beside():
+    """The batteries beside the board, under the same lid or their own"""
+    doc = App.newDocument("Beside")
+    sk = board_sketch(doc, 70, 50)
+    doc.recompute()
+    case = board_case.create(doc, sk)
+    joints.update(doc)
+    expect(doc.Tray.Tip.InUse and not doc.BatteryLid.Tip.InUse, "stacked: a tray, no battery lid")
+    base, marks = doc.Base, []
+
+    def become(hardware=(), notes=(), **values):
+        for name, value in values.items():
+            setattr(case, name, value)
+        joints.update(doc)
+        lost = [o.Name for o in doc.Objects if not o.isValid()]
+        lost += [q.Label for first, q, _pad in marks if named(first.Shape, q.Label.split("#")[0].removeprefix("On ")) != q.AttachmentSupport[0][1][0]]
+        shapes = [base.Shape.copy(), doc.Lid.Shape.copy(), case.ContentsShape.copy()]
+        if doc.BatteryLid.Tip.InUse:
+            shapes.append(doc.BatteryLid.Shape.copy())
+        for q in shapes:
+            q.Placement = App.Placement()
+        clash = max(a.common(b).Volume for i, a in enumerate(shapes) for b in shapes[i + 1 :])
+        expect(not lost and clash < 8.1, f"{values}: {lost or ''} {clash:.2f} {case.Size} {case.TrayAt}")
+        expect(all(h in case.Hardware for h in hardware) and all(n in case.Notes for n in notes), f"  {case.Hardware}; {case.Notes}")
+        expect(doc.BoardAssembly.solve() == 0 and all(b.Placement.isSame(case.Frame, 1e-6) for b in (base, doc.Lid, doc.BatteryLid)), "  joints agree")
+
+    one, two = boards.LAYOUTS[1:]
+    become(["4 screws M3 x 6", "4 heat-set"], Layout=one)
+    expect(not doc.Tray.Tip.InUse and not doc.BatteryLid.Tip.InUse and not case.Notes, f"one lid: no tray, no battery lid {case.Notes}")
+    marks += [build_on(base, n) for n in ("Bottom", "Floor")]
+    shown = case.Proxy.shown(case)
+    expect(shown["WireDiameter"] and shown["BatterySide"] and not shown["Tray"] and not shown["BatteryLidType"], "settings in use are shown")
+    become(BatterySide="Left")
+    become(BatteriesRun="Toward the board", GasketThickness=1.6)
+    expect(case.TrayAt.startswith("Left"), case.TrayAt)
+
+    become([], ["battery lid has none"], Layout=two)
+    joint = lambda: joints.structure(case).joints["BatteryLid", 0]
+    expect(doc.BatteryLid.Tip.InUse and joint().JointType == "Slider" and joint().Label == "Battery lid slide", f"two lids: {joint().Label}")
+    become(GasketThickness=0, BatterySide="Automatic", BatteriesRun="Automatic", BatteryCount=3)
+    become(["for the battery lid"], BatteryLidType=batteries.SCREWS)
+    expect(case.Proxy.shown(case)["LidScrewLength"], "screws of the battery lid are shown")
+    become(BatteryLidType=batteries.HINGE_SPRING, HingeStyle="Slots", BatteryCount=2)
+    expect(joint().JointType == "Revolute" and case.BatteryLidAngle.Value > 80 and joint().Label == "Battery lid hinge", f"hinged battery lid {case.BatteryLidAngle}")
+    expect(case.Proxy.shown(case)[outline_case.HINGE] and not case.Proxy.shown(case)["HingeSide"], "with its hinge style")
+    become(Closure=outline_case.LATCHES)
+    become(BoardToBottom=12, SideWallThickness=3)
+    become(Connections="No contact wiring")
+    case.Closure = outline_case.CLIPS
+    joints.update(doc)
+    expect(not case.isValid() and "separate clips" in case.getStatusString(), f"refused: {case.getStatusString()}")
+    become(Closure=outline_case.SNAP)
+
+    port = presets.create(doc.FrontPlane, "", "USB-C socket")
+    become(BoardToTray=15)
+    expect(port.isValid() and base.Tip == port and "lid is in front" in port.Notes, f"an opening for the board, behind the lid's skirt: {port.Notes}")
+
+    path = os.path.join(tempfile.mkdtemp(), "beside.FCStd")
+    doc.saveAs(path)
+    App.closeDocument(doc.Name)
+    doc = App.openDocument(path)
+    case, base = doc.BoardCase, doc.Base
+    marks = []
+    become(BatteryCount=1, Connections="Connected to the board")
+    become(Layout=boards.STACKED)
+    expect(doc.Tray.Tip.InUse and not doc.BatteryLid.Tip.InUse, "and back to a tray")
+
+
 def drawn(body, face, shapes):
     """A sketch on the plane of a face of a board case, with circles (x, y, radius) and rectangles (x, y, w, h)"""
     sk = body.newObject("Sketcher::SketchObject", face + "Sketch")
@@ -897,8 +965,8 @@ def ready_made():
 
 
 try:
-    for name in os.environ.get("PART", "basics,closures,latches,springs,names,recovery,sources,batteries,boards,fastened,openings,openings_others,presets").split(","):
-        {"basics": basics, "closures": closures, "latches": latches, "springs": springs, "names": names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "boards": board_cases, "fastened": fastened, "openings": cut_open, "openings_others": cut_others, "presets": ready_made}[name]()
+    for name in os.environ.get("PART", "basics,closures,latches,springs,names,recovery,sources,batteries,boards,fastened,beside,openings,openings_others,presets").split(","):
+        {"basics": basics, "closures": closures, "latches": latches, "springs": springs, "names": names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "boards": board_cases, "fastened": fastened, "beside": beside, "openings": cut_open, "openings_others": cut_others, "presets": ready_made}[name]()
 except Exception:
     failures += 1
     traceback.print_exc()

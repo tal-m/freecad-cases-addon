@@ -5,7 +5,7 @@ import FreeCAD as App
 import Part
 
 from . import assembly, naming, parameters, source
-from .case import Proxy
+from .case import Proxy, in_words
 from .geometry import cutouts
 from .geometry.cutouts import BEVELLED, SKIN, STYLES, WINDOW
 from .geometry.solids import UP, CaseError, need
@@ -129,8 +129,9 @@ def _others(obj):
     case = obj.Case
     proxy = case.Proxy
     found = [(side.lower(), getattr(case, side + "Shape")) for side in SIDES if side != obj.Side and proxy.uses(case, side)]
+    found += [(in_words(part).lower(), getattr(case, part + "Shape")) for part in ("BatteryLid", "Tray") if part in proxy.PARTS and proxy.uses(case, part)]
     if "Tray" in proxy.PARTS:
-        found += [("battery tray", case.TrayShape), ("board or its screws", case.ContentsShape)]
+        found.append(("board, its screws or the batteries", case.ContentsShape))
     if proxy.uses(case, "Clip") and case.ClipPlacements:
         clips = [case.ClipShape.copy() for _placement in case.ClipPlacements]
         for clip, placement in zip(clips, case.ClipPlacements):

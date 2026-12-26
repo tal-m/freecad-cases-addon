@@ -241,4 +241,5 @@ def main():
     print("ALL OK" if good else "SOME FAILED")
 
 
-main()
+if "BOARD_HELPERS" not in os.environ:  # test_beside.py uses the functions above
+    main()

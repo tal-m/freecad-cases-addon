@@ -183,7 +183,7 @@ class CellCase(Case):
         obj.addProperty("App::PropertyString", "Size", "Result", self.SIZE, READ_ONLY)
 
     def shown(self, obj):
-        several, wired = obj.BatteryCount > 1, obj.Connections == THROUGH_FLOOR
+        several, wired = obj.BatteryCount > 1, obj.Connections not in (CHANNELS, UNWIRED)
         return {
             "ContactTabLength": wired,
             "ContactTabWidth": wired,
@@ -212,7 +212,7 @@ def cells(obj):
             fitted="SpringFitted", tab="ContactTabWidth",
         ),
         parallel=obj.Wiring == PARALLEL,
-        tab_length=obj.ContactTabLength.Value if obj.Connections == THROUGH_FLOOR else 0.0,
+        tab_length=0.0 if obj.Connections in (CHANNELS, UNWIRED) else obj.ContactTabLength.Value,
     )
 
 
@@ -255,7 +255,7 @@ class BatteryCase(CellCase):
     def clip_name(self, obj):
         return "Latch" if obj.Closure == HINGE_LATCH else None
 
-    def hinged(self, obj):
+    def hinged(self, obj, lid="Lid"):
         return obj.Closure in HINGED
 
     def uses(self, obj, part):

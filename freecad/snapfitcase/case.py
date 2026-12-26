@@ -6,6 +6,8 @@ recompute come from FreeCAD itself.  It computes all shapes once; one PartDesign
 then picks up its own part, see assembly.py.
 """
 
+import re
+
 import FreeCAD as App
 
 from . import parameters
@@ -33,6 +35,7 @@ class Case(Proxy):
     START = {}  # values other than the defaults for a new one
     FORMULAS = {}  # for a new one: change or clear them like any other
     PARTS = ("Base", "Lid", "Gasket", "Clip")  # each has a Body, and a property with its shape
+    LIDS = ("Lid",)  # the parts among them that open by themselves
     MORE_SHAPES = ()  # shown in the assembly, but no Bodies
 
     def __init__(self, obj):
@@ -50,9 +53,9 @@ class Case(Proxy):
         add("App::PropertyFloat", "TabStrainPercent", "Result", "Estimated peak strain in a tab when it snaps", READ_ONLY)
         add("App::PropertyString", "Notes", "Result", "Warnings from the last recompute", READ_ONLY)
         for kind, names in (
-            ("App::PropertyPlacement", ("ClipPlacement", "LidMotion", "ClipMotion")),
+            ("App::PropertyPlacement", ["ClipPlacement", "ClipMotion", *(lid + "Motion" for lid in self.LIDS)]),
             ("App::PropertyPlacementList", ("ClipPlacements",)),
-            ("App::PropertyAngle", ("LidAngle",)),
+            ("App::PropertyAngle", [lid + "Angle" for lid in self.LIDS]),
             ("Part::PropertyPartShape", [part + "Shape" for part in (*self.PARTS, *self.MORE_SHAPES)]),
         ):
             for name in names:
@@ -61,15 +64,16 @@ class Case(Proxy):
     def store(self, obj, result, warnings, names):
         """Put a result into the properties.  names: an element map for each part."""
         for part in self.PARTS:
-            shape = getattr(result, part.lower())
-            shape.ElementMap = names[part.lower()]  # so that sketches stay on their faces
+            shape = getattr(result, field_of(part))
+            shape.ElementMap = names[field_of(part)]  # so that sketches stay on their faces
             setattr(obj, part + "Shape", shape)
         for part in self.MORE_SHAPES:
-            setattr(obj, part + "Shape", getattr(result, part.lower()))
+            setattr(obj, part + "Shape", getattr(result, field_of(part)))
         obj.ClipPlacements = result.clip_placements
         obj.ClipPlacement = result.clip_placements[0]
-        obj.LidMotion = result.lid_motion
-        obj.LidAngle = result.lid_angle
+        for lid in self.LIDS:
+            setattr(obj, lid + "Motion", getattr(result, field_of(lid) + "_motion"))
+            setattr(obj, lid + "Angle", getattr(result, field_of(lid) + "_angle"))
         obj.ClipMotion = result.clip_motion
         obj.Hardware = result.hardware
         obj.TabStrainPercent = round(100 * result.strain, 2)
@@ -84,7 +88,7 @@ class Case(Proxy):
         """What the Clip body holds: "Clip", "Latch", or None if it is not used."""
         return None
 
-    def hinged(self, obj):
+    def hinged(self, obj, lid="Lid"):
         return False
 
     def uses(self, obj, part):
@@ -106,6 +110,16 @@ class Case(Proxy):
     def summary(self, obj):
         """What to tell about a valid case."""
         return obj.Notes
+
+
+def in_words(part):
+    """BatteryLid: Battery lid"""
+    return re.sub(r"(?<=[a-z])[A-Z]", lambda m: " " + m.group().lower(), part)
+
+
+def field_of(part):
+    """The name of a part in the results of geometry: battery_lid"""
+    return in_words(part).lower().replace(" ", "_")
 
 
 def size_text(size):

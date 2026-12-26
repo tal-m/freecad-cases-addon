@@ -261,6 +261,16 @@ def board_cases():
     doc.Lid.ViewObject.Visibility = doc.Base.ViewObject.Visibility = False
     shot("board_inside", "viewIsometric")
     doc.Lid.ViewObject.Visibility = doc.Base.ViewObject.Visibility = True
+    expect(doc.Tray.ViewObject.Visibility and not doc.BatteryLid.ViewObject.Visibility, "a tray, and no battery lid")
+    field("Layout").setCurrentText("Side by side, separate battery lid")
+    settle()
+    expect(case.isValid() and doc.BatteryLid.ViewObject.Visibility and not doc.Tray.ViewObject.Visibility, "side by side: a battery lid, and no tray")
+    expect(field("BatteryLidType").isVisible() and not field("LidScrewHead").isVisible() and not field("TrayThickness").isVisible() and not field("BoardScrews").isVisible(), "with its own fields")
+    shot("beside", "viewIsometric")
+    field("Layout").setCurrentText("Stacked")
+    settle()
+    expect(case.isValid() and "Y -5.00" in case.TrayAt, "and back")
+    doc.Lid.ViewObject.Visibility = doc.Base.ViewObject.Visibility = True
     button(QtWidgets.QDialogButtonBox.Ok)
     expect(not Gui.Control.activeDialog() and case.isValid(), "OK closes the panel")
     outline = doc.RightOutline
@@ -410,7 +420,7 @@ def ready_made():
 
 
 def main():
-    faulthandler.dump_traceback_later(50, file=log)
+    faulthandler.dump_traceback_later(150, file=log)
     try:
         {"batteries": battery_cases, "closures": closures, "boards": board_cases, "openings": cut_open, "presets": ready_made}.get(os.environ.get("PART"), run)()
     except Exception:

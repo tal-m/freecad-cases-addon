@@ -304,14 +304,14 @@ def _in_cells(p, lay, placement, contact_top):
     return anchors
 
 
-def for_batteries(result, p):
-    """{part: element map} for battery_case.build()'s result.  Sides are those of the batteries."""
+def for_batteries(result, p, parts=("base", "lid", "gasket")):
+    """{part: element map} for battery_case.build()'s result, and the clip.  Sides are those of the batteries."""
     lay, inside = result.layout, result.layout.inside
     anchors = _along_walls("Latch", result.tabs, result.turn, 12, inside) + _along_walls("Hook", result.hooks, result.turn, 4, inside)
     anchors += _in_cells(p, lay, HERE, lay.rim + 0.1)
     walls = [(name, SIDES[name], edge) for name, edge in (("Front", -lay.y0), ("Back", lay.y1), ("Left", -lay.x0), ("Right", lay.x1))]
     maps = {"clip": _alone(result.clip)}
-    for part in ("base", "lid", "gasket"):
+    for part in parts:
         q = Names(getattr(result, part))
         low, high = q.shape.BoundBox.ZMin, q.shape.BoundBox.ZMax
         if part == "lid":
@@ -370,10 +370,26 @@ def for_board(result, p):
     ribs, fingers = _at_wall("Rib", result.ribs, result.inside), _at_wall("Finger", result.fingers, result.inside)
     posts = [_post(f, f.post, p.below + 0.1) for f in result.fixings if f.post]
     posts += [_post(h, max(h.off, h.half), result.levels.tray + 0.1) for h in result.holders]
+    more = posts + ribs + fingers
+    if p.beside:
+        more += _in_cells(result.cells, result.layout, result.turn, 99) + _beside(result)
     sides = list(zip(("Front", "Right", "Back", "Left"), result.ring.Edges))
-    maps = for_outline(result, result.shell, Outline(result.ring), sides, posts + ribs + fingers)
-    maps["tray"] = _for_tray(result, p, fingers)
+    maps = for_outline(result, result.shell, Outline(result.ring), sides, more)
+    maps["tray"] = _alone(result.tray) if p.beside else _for_tray(result, p, fingers)
+    box = result.battery_box
+    maps["battery_lid"] = for_batteries(box, result.cells, ("lid",))["lid"] if box else _alone(result.battery_lid)
     return maps
+
+
+def _beside(result):
+    """Anchors for the walls of the batteries' half, which reach beyond the hollow under the main lid."""
+    r = result.layout.inside
+    ends = (("BatteryLeft", -99, r.x0), ("BatteryRight", r.x1, 99))
+    across = (("BatteryFront", -99, r.y0), ("BatteryBack", r.y1, 99))
+    main = result.inside if result.battery_box else None  # with one lid all is in one hollow
+    anchors = [Anchor(name, result.turn, (a, -99, -99), (b, 99, 99), main) for name, a, b in ends]
+    anchors += [Anchor(name, result.turn, (r.x0, a, -99), (r.x1, b, 99), main) for name, a, b in across]
+    return anchors + [Anchor("Batteries", result.turn, (r.x0, r.y0, -99), (r.x1, r.y1, 99))]
 
 
 def _for_tray(result, p, fingers):

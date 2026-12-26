@@ -11,7 +11,7 @@ import Part
 from .batteries import BatteryParams
 from .screws import LENGTHS, around_insert, chosen_insert, clearance_radius, corner_radius, hexagon, largest_fitting, nut_size, socket_head
 from .shell import Params, Result
-from .solids import UP, V, need, prism, round_down, round_up
+from .solids import UP, V, need, placeholder, prism, round_down, round_up
 
 UNIT = "From the board into the tray"
 POSTS = "From the tray into the case"
@@ -19,6 +19,7 @@ THROUGH = "From below the case into the tray"
 NUT_BELOW = "From the tray, nut under the board"
 ROUTES = [UNIT, POSTS, THROUGH, NUT_BELOW]
 ROOF = 1.2  # least plastic between the board and a nut or screw head in a post below it
+STACKED, ONE_LID, TWO_LIDS = LAYOUTS = ["Stacked", "Side by side, one lid", "Side by side, separate battery lid"]
 SIDES = {"Left": V(-1, 0, 0), "Right": V(1, 0, 0), "Front": V(0, -1, 0), "Back": V(0, 1, 0)}
 
 
@@ -54,6 +55,15 @@ class BoardParams:
     rotation: int = None  # of the tray, in degrees; None to choose rotation and position
     x: float = 0.0  # the tray's centre from the board's, if the rotation is given
     y: float = 0.0
+    # Side by side
+    layout: str = STACKED
+    battery_side: str = ""  # of the board, one of SIDES; empty to choose one
+    toward: bool = None  # whether the batteries point at the board; None to choose
+
+    @property
+    def beside(self):
+        """Whether the batteries are beside the board instead of above it; there is no tray then."""
+        return self.layout != STACKED
 
     @property
     def in_one(self):
@@ -73,10 +83,17 @@ class BoardResult(Result):
     contents: Part.Shape = None  # board, screws, batteries and contacts, to look at
     contacts: str = ""
     size: tuple = ()
+    battery_lid: Part.Shape = field(default_factory=placeholder)  # and how it moves, as for the lid
+    battery_lid_motion: object = field(default_factory=App.Placement)
+    battery_lid_angle: float = 0.0
+    battery_box: Result = None  # the battery case that was joined to the board's, in its own frame
+    battery_side: str = ""
+    toward: bool = False
     rotation: int = 0
     offset: tuple = (0.0, 0.0)
     raised: float = 0.0  # by how much the batteries are, to make room for nuts or inserts
-    inside: object = None  # Rect of the hollow
+    inside: object = None  # Rect of the hollow, or of the part under the main lid
+    outer: object = None  # Rect of the whole case, without hinges and the like
     fixings: list = field(default_factory=list)
     levels: object = None
     fingers: list = field(default_factory=list)  # Spots
@@ -198,6 +215,8 @@ class Fixing(_Screw):
         self.inner = d / 2 + 0.2  # of the spacer
         thinnest = 2 * self.inner + self.wall
         self.outer = max(p.spacer or max(self.head, 2 * self.inner + 2 * max(1.2, 3 * p.shell.nozzle)), thinnest) / 2
+        if p.beside:  # no spacer, but the head is on the board
+            self.outer = self.head / 2
         self.post = 0.0  # radius of the post in the base
         self.beneath = 0.0  # what sticks out below the board
         self.longest = math.inf
@@ -230,7 +249,7 @@ class Fixing(_Screw):
 
     def _into_post(self, p):
         """It ends in an insert in the top of the post, or in a nut put into the bottom of the case."""
-        self.head_at = p.under + self.seat
+        self.head_at = p.below + p.thickness if p.beside else p.under + self.seat
         if p.nuts:
             self.post = self.nut_pocket + self.wall
             lowest, highest = p.shell.bed, p.below - ROOF - self.nut - 0.5

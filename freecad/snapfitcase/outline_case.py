@@ -73,7 +73,7 @@ class ShellCase(Case):
     def clip_name(self, obj):
         return {CLIPS: "Clip", LATCHES: "Latch"}.get(obj.Closure)
 
-    def hinged(self, obj):
+    def hinged(self, obj, lid="Lid"):
         return obj.Closure in HINGED
 
     def shown(self, obj):

@@ -1,23 +1,53 @@
 # SPDX-License-Identifier: MIT
-"""The parametric board case: a circuit board with a battery tray above it, in one box."""
+"""The parametric board case: a circuit board with batteries above or beside it, in one box."""
 
 import FreeCAD as App
 import Part
 
 from . import assembly, naming, parameters, source
-from .battery_case import CASE_LENGTH, CASE_WIDTH, CELL_FORMULAS, CELLS, THROUGH_FLOOR, UNWIRED, CellCase, cells
+from .battery_case import CASE_LENGTH, CASE_WIDTH, CELL_FORMULAS, CELLS, HEADS, SOCKET, UNWIRED, WIRES, CellCase, cells
 from .case import Proxy
 from .geometry import board_case
-from .geometry.batteries import BatteryParams
-from .geometry.boards import NUT_BELOW, ROUTES, UNIT, BoardParams, Hole
+from .geometry.batteries import CLOSURES, COVER, HINGE_LATCH, HINGED, LIDLESS, SCREWED, SLIDE_SNAP, BatteryParams
+from .geometry.boards import LAYOUTS, NUT_BELOW, ROUTES, STACKED, TWO_LIDS, UNIT, BoardParams, Hole
 from .geometry.cutouts import is_circle
+from .geometry.screws import usual_insert
 from .geometry.solids import V
-from .outline_case import CLOSING, LATCHES, SPLIT_HEIGHT, ShellCase, shell
-from .parameters import DISTANCE, FASTENERS, HIDDEN, INSERT, INSERTS, NUT_CLEARANCE, NUTS, PRINTING, READ_ONLY, USUAL_INSERT, WALLS, Parameter
+from .outline_case import CLOSING, HINGE, LATCHES, SPLIT_HEIGHT, ShellCase, shell
+from .parameters import (
+    DISTANCE, FASTENERS, HIDDEN, INSERT, INSERTS, NUT_CLEARANCE, NUTS, PRINTING, READ_ONLY, SCREW_DIAMETER, USUAL_INSERT, WALLS, Parameter,
+)
 
 SNAPS, SCREWS = HOLDING = ["Snaps", "Screws"]
 AUTOMATIC, MANUAL = PLACING = ["Automatic", "Manual"]
 PLACES = {"Bottom": "Base", "Front": "Base", "Back": "Base", "Left": "Base", "Right": "Base", "Top": "Lid"}
+ANY = "Automatic"
+ALONG, TOWARD = "Along the board", "Toward the board"
+WIRED = "Connected to the board"
+BATTERY_LIDS = [SLIDE_SNAP, *(c for c in CLOSURES if c not in (SLIDE_SNAP, COVER, HINGE_LATCH, *LIDLESS))]
+
+LAYOUT = [
+    Parameter(
+        "Layout", "Layout", LAYOUTS, "Layout",
+        "Stacked: the batteries are in a tray above the board, for the smallest footprint. "
+        "Side by side: they are next to the board, for a flat case without a tray. "
+        "With a separate battery lid the board stays covered while you change batteries",
+    ),
+    Parameter(
+        "BatterySide", "Layout", [ANY, "Right", "Left", "Back", "Front"], "Batteries at the",
+        "Side of the board. Automatic: where the case is smallest",
+    ),
+    Parameter("BatteriesRun", "Layout", [ANY, ALONG, TOWARD], "Batteries point", "Direction of the batteries. Automatic: where the case is smallest"),
+    Parameter(
+        "BatteryLidType", "Layout", BATTERY_LIDS, "Battery lid",
+        "How the battery lid closes. Engagement, tabs and hinge style are those of the main lid",
+    ),
+    SCREW_DIAMETER.but(name="LidScrewDiameter", group="Layout", label="Battery lid screw diameter"),
+    Parameter(
+        "LidScrewLength", "Layout", 8.0, "Battery lid screw length", "Without the head for a socket cap, with it for a countersunk screw"
+    ),
+    Parameter("LidScrewHead", "Layout", HEADS, "Battery lid screw head", "Countersunk heads need a thinner lid"),
+]
 
 BOARD = [
     Parameter("BoardThickness", "Board", 1.6, "Board thickness", "Thickness of the bare board"),
@@ -26,8 +56,9 @@ BOARD = [
         "Free height between the board and the bottom of the case: the tallest part on that side, or a display's distance from its window",
     ),
     Parameter(
-        "BoardToTray", "Board", 13.0, "Board to tray",
-        "Free height between the board and the battery tray, and the length of the spacers. Leave room for the solder tabs",
+        "BoardToTray", "Board", 13.0, "Board to tray or lid",
+        "Free height between the board and the battery tray, and the length of the spacers; leave room for the solder tabs. "
+        "Side by side: free height between the board and the lid",
     ),
     Parameter(
         "BoardScrews", "Board", ROUTES, "Screws go",
@@ -35,7 +66,7 @@ BOARD = [
         "From below the case into the tray: the same posts, with holes in the bottom. "
         "From the tray, nut under the board: one unit that comes apart from above",
     ),
-    Parameter("FastenWith", "Board", FASTENERS, "Screw into", "What the board's screws hold on to, in the tray or the posts"),
+    Parameter("FastenWith", "Board", FASTENERS, "Screw into", "What the board's screws hold on to, in the tray or the posts, and those of a battery lid"),
     Parameter(
         "BoardScrewLength", "Board", 0.0, "Screw length (0 = automatic)",
         "Length of the board's screws without the head; 0 for the shortest common one that fits. The mounting holes set their diameter",
@@ -69,19 +100,22 @@ class BoardCase(CellCase, ShellCase):
     TITLE = "Board case"
     REVERSED = "Board", "Bottom of the case on the other side of the sketch"  # group and label in the panel
     SIZE = CellCase.SIZE + ", without latches and hinges"
-    PARTS = (*CellCase.PARTS, "Tray")
+    PARTS = (*CellCase.PARTS, "Tray", "BatteryLid")
+    LIDS = ("Lid", "BatteryLid")
     MORE_SHAPES = ("Contents", "Spacers")
     PARAMETERS = [
+        *LAYOUT,
         *BOARD,
         *TRAY,
         *parameters.changed(
             CELLS,
             Connections=dict(
-                default=[THROUGH_FLOOR, UNWIRED],
-                tip="Tabs through the floor: the solder tabs of the plus and minus contacts reach below the tray. "
-                "No contact wiring: slots for the contacts, but no holes",
+                default=[WIRED, UNWIRED],
+                tip="Connected to the board: through the tray's floor by the solder tabs of the plus and minus contacts, "
+                "or by wires to a board beside the batteries. No contact wiring: slots for the contacts, but no holes",
             ),
         ),
+        next(p for p in WIRES if p.name == "WireDiameter"),
         CASE_LENGTH.but(tip="Outside length along the sketch's X, without latches and hinges; 0 for as short as possible"),
         CASE_WIDTH.but(tip="Outside width along the sketch's Y, without latches and hinges; 0 for as narrow as possible"),
         SPLIT_HEIGHT.but(
@@ -106,17 +140,38 @@ class BoardCase(CellCase, ShellCase):
         )
         add("App::PropertyBool", "Reversed", "Board", "Turn the case over, so that its bottom is on the other side of the sketch")
         super().add_properties(obj)
-        add("App::PropertyString", "TrayAt", "Result", "Where the tray is: its rotation, and the centre's distance from the board's", READ_ONLY)
+        add("App::PropertyString", "TrayAt", "Result", "Where the batteries are: their rotation, and the centre's distance from the board's", READ_ONLY)
         for name in ("Frame", *(face + "Plane" for face in PLACES)):
             add("App::PropertyPlacement", name, "Internal", "", HIDDEN)
 
+    def uses(self, obj, part):
+        if part == "Tray":
+            return obj.Layout == STACKED
+        if part == "BatteryLid":
+            return obj.Layout == TWO_LIDS
+        return super().uses(obj, part)
+
+    def hinged(self, obj, lid="Lid"):
+        return obj.BatteryLidType in HINGED if lid == "BatteryLid" else super().hinged(obj)
+
     def shown(self, obj):
-        in_one, nut_below = obj.BoardScrews in (UNIT, NUT_BELOW), obj.BoardScrews == NUT_BELOW
+        stacked, two_lids = obj.Layout == STACKED, obj.Layout == TWO_LIDS
+        in_one, nut_below = stacked and obj.BoardScrews in (UNIT, NUT_BELOW), stacked and obj.BoardScrews == NUT_BELOW
         held = in_one and obj.TrayHeldBy == SCREWS
         latch, manual = obj.Closure == LATCHES, obj.TrayPlacing == MANUAL
+        main_hinge = self.hinged(obj)
         return {
             **ShellCase.shown(self, obj),
             **CellCase.shown(self, obj),
+            **dict.fromkeys(("BatterySide", "BatteriesRun"), not stacked),
+            "BatteryLidType": two_lids,
+            HINGE: main_hinge or two_lids and self.hinged(obj, "BatteryLid"),  # for the hinge style
+            "HingeSide": main_hinge,
+            "LatchCount": main_hinge,
+            **dict.fromkeys(("LidScrewDiameter", "LidScrewLength", "LidScrewHead"), two_lids and obj.BatteryLidType in SCREWED),
+            **dict.fromkeys(("Tray", "BoardScrews", "SpacerDiameter"), stacked),
+            "WireDiameter": not stacked and obj.Connections == WIRED,
+            "ContactTabLength": stacked and obj.Connections == WIRED,
             "FastenWith": not nut_below,
             "TrayHeldBy": in_one,
             "HoldingScrewDiameter": held,
@@ -127,8 +182,17 @@ class BoardCase(CellCase, ShellCase):
 
     def params(self, obj):
         shown = self.shown(obj)
+        insert_hole, insert_length = usual_insert(obj.LidScrewDiameter.Value)
+        batteries = BatteryParams(
+            **cells(obj),
+            **parameters.values(obj, wire="WireDiameter", closure="BatteryLidType", screw="LidScrewDiameter", screw_length="LidScrewLength"),
+            channels=shown["WireDiameter"],
+            socket_head=obj.LidScrewHead == SOCKET,
+            insert_hole=insert_hole,
+            insert_length=insert_length,
+        )
         return BoardParams(
-            cells=BatteryParams(**cells(obj)),
+            cells=batteries,
             shell=shell(obj, total_height=0.0, split_height=0.0),
             **parameters.values(
                 obj, thickness="BoardThickness", below="BoardToBottom", above="BoardToTray", floor="TrayThickness", route="BoardScrews",
@@ -138,6 +202,9 @@ class BoardCase(CellCase, ShellCase):
             nuts=obj.FastenWith == NUTS,
             holder=obj.HoldingScrewDiameter.Value if shown["HoldingScrewDiameter"] else 0.0,
             rotation=int(obj.TrayRotation) if shown["TrayRotation"] else None,
+            layout=obj.Layout,
+            battery_side="" if obj.BatterySide == ANY else obj.BatterySide,
+            toward=None if obj.BatteriesRun == ANY else obj.BatteriesRun == TOWARD,
         )
 
     def compute(self, obj):
@@ -163,7 +230,8 @@ class BoardCase(CellCase, ShellCase):
         # The sketch is on the side of the board that faces the bottom.
         obj.Frame = found.frame * App.Placement(V(0, 0, -params.below), App.Rotation())
         x, y = result.offset
-        obj.TrayAt = f"{result.rotation} degrees, X {x:.2f} mm, Y {y:.2f} mm"
+        beside = f"{result.battery_side} of the board, " if result.battery_side else ""
+        obj.TrayAt = beside + f"{result.rotation} degrees, X {x:.2f} mm, Y {y:.2f} mm"
         for face, (placement, _lines) in result.faces.items():
             setattr(obj, face + "Plane", placement)
         self.store(obj, result, found.warnings, naming.for_board(result, params))

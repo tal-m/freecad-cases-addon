@@ -181,4 +181,5 @@ class BatteryResult(Result):
     contacts: str = ""
     layout: object = None
     size: tuple = ()  # outside: length, width, height
+    rim: float = 0.0  # height of the base's rim; a slot hinge or rails for a lid may go higher
     turn: object = field(default_factory=App.Placement)  # from the closure's frame

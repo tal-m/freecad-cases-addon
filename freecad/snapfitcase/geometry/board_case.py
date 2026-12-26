@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""A case around a circuit board with a battery tray above it.
+"""A case around a circuit board with a battery tray above it.  For batteries beside it see board_beside.
 
 From the bottom up: the floor of the base, the board, loose spacers, the tray with the batteries,
 and the lid.  One screw per mounting hole clamps them, along one of the ROUTES.  Either board and
@@ -10,20 +10,20 @@ everything in the case.
 The frame is that of the board's outline, with z = 0 on the floor inside the base.
 """
 
-from collections import Counter
 from dataclasses import dataclass, replace
 
 import FreeCAD as App
 import Part
 
-from . import board_faces, clips, latches, outline_case, tray, tray_place
+from . import board_beside, board_faces, outline_case, tray, tray_place
 from .batteries import OPEN
 from .battery_layout import Layout
 from .battery_plan import levels as battery_levels
-from .boards import NUT_BELOW, POSTS, THROUGH, BoardResult, Fixing, Wall
-from .screws import LENGTHS, bridged_hole, counted
+from .board_parts import add_shell, beneath_note, contents, edge_notes, hardware, length_notes, post, post_holes, with_lid
+from .boards import THROUGH, BoardResult, Fixing, Wall
+from .screws import LENGTHS, counted
 from .snaps import tooth
-from .solids import UP, V, cylinder, finished, fused, need, need_not_negative, need_positive, round_up, shifted, solid_on, without
+from .solids import UP, V, cylinder, finished, fused, need, need_not_negative, need_positive, round_up, without
 
 
 @dataclass
@@ -42,6 +42,8 @@ def build(outline, holes, p, named=()):
     named: [(name, edge)] of it, for the lines to refer to."""
     result = BoardResult()
     _check(p, holes, result)
+    if p.beside:
+        return board_beside.build(outline, holes, p, named, result)
     n, shell = p.shell.nozzle, p.shell
     p = replace(
         p,
@@ -67,7 +69,7 @@ def build(outline, holes, p, named=()):
     result.turn = App.Placement(V(centre.x + place.x, centre.y + place.y, result.levels.floor), App.Rotation(UP, place.rotation))
 
     result.ring = place.inside.wire()
-    hardware = _add_shell(outline_case.build(result.ring, result.shell), result)
+    for_latches = add_shell(outline_case.build(result.ring, result.shell), result)
     adds, cuts = _in_base(p, sizes, result)
     result.base = finished(without(fused(result.base, adds), cuts), "base")
     screws = fixings + result.holders
@@ -77,10 +79,10 @@ def build(outline, holes, p, named=()):
     _advise(p, outline, place, result)
 
     result.spacers = Part.makeCompound([_spacer(p, f) for f in fixings])
-    result.contents = _contents(p, outline, batteries, screws, result)
+    result.contents = contents(p, outline, batteries.contents, screws, result)
     side = shell.side
     result.size = place.wide + 2 * side, place.high + 2 * side, result.shell.roof - result.shell.bed
-    result.hardware = _hardware(screws, hardware)
+    result.hardware = hardware(screws, for_latches)
     result.faces = board_faces.faces(outline, named, holes, p, result)
     return result
 
@@ -123,24 +125,7 @@ def _heights(p, sizes, lay, result):
         if p.split < least - 1e-6:
             result.warnings.append(f"Split height cannot be {p.split:g} mm; {round_up(least):.2f} mm is the least with these parameters.")
         split = max(least, p.split)
-    shell = replace(shell, split_height=split)
-    parting = shell.parting
-    total = max(floor + lay.ceiling, walls + 0.2, parting + 6 * shell.nozzle + c - shell.top + 0.1, parting + 0.5)
-    if shell.hooks and not shell.spring:  # hung lower than the lid's edge if that is far up
-        total, drop = latches.hang_beside(shell, total)
-        shell = replace(shell, latch_drop=drop)
-    elif shell.clips:
-        total = max(total, parting + 2 * shell.nozzle - clips.Sizes(shell, shell.tab_width).bottom - shell.top + 0.01)
-    return replace(shell, total_height=total)
-
-
-def _add_shell(made, result):
-    """Take over the outline case; returns its hardware."""
-    for name, value in vars(made).items():
-        if name not in ("warnings", "hardware"):
-            setattr(result, name, value)
-    result.warnings += made.warnings
-    return made.hardware
+    return with_lid(shell, split, max(floor + lay.ceiling, walls + 0.2))
 
 
 # --------------------------------------------------------------------------
@@ -162,8 +147,8 @@ def _in_base(p, sizes, result):
     root = p.shell.bed / 2  # inside the bottom, so that the posts merge with it
     for f in result.fixings:
         if f.post:
-            adds.append(cylinder(f.hole.x, f.hole.y, root, p.below, f.post))
-            cuts += _post_holes(p, f, inside)
+            adds.append(post(p, f))
+            cuts += post_holes(p, f, inside)
     for h in result.holders:
         front, x, y = h.off + h.half, h.hole.x, h.hole.y
         profile = [(-0.2, root), (front, root), (front, lev.tray), (-0.2, lev.tray)]
@@ -171,22 +156,6 @@ def _in_base(p, sizes, result):
         cuts.append(cylinder(x, y, lev.tray - h.insert_length - 1, lev.tray + 1, h.insert_hole / 2))
         cuts.append(cylinder(x, y, lev.tray - h.deep, lev.tray + 1, h.bore))
     return adds, cuts
-
-
-def _post_holes(p, f, inside):
-    """For an insert in the top of the post, or for a nut or screw head from below."""
-    x, y, top, low = f.hole.x, f.hole.y, p.below + 1, p.shell.bed - 1
-    if p.route == POSTS and not p.nuts:
-        under_insert = p.below - f.insert_length
-        return [
-            cylinder(x, y, under_insert - 0.5, top, f.insert_hole / 2),
-            cylinder(x, y, max(f.blind, min(f.tip_at, under_insert) - 0.5), top, f.bore),
-        ]
-    if p.route == POSTS:
-        seat, pocket = f.nut_at, f.hexagon(f.nut_pocket, low, f.nut_at, inside)
-    else:
-        seat, pocket = f.head_at, cylinder(x, y, low, f.head_at, f.head / 2 + 0.2)
-    return bridged_hole(pocket, x, y, seat, top, f.bore, p.shell.layer)
 
 
 # --------------------------------------------------------------------------
@@ -199,28 +168,6 @@ def _spacer(p, f):
     return cylinder(f.hole.x, f.hole.y, low, p.under, f.outer).cut(cylinder(f.hole.x, f.hole.y, low, p.under, f.inner))
 
 
-def _contents(p, outline, batteries, screws, result):
-    """The board, nuts below it, screws, batteries and contacts, in place."""
-    board = shifted(solid_on(outline, UP * p.thickness), 0, 0, p.below)
-    board = board.cut([cylinder(f.hole.x, f.hole.y, p.below - 1, p.below + p.thickness + 1, f.hole.diameter / 2) for f in result.fixings])
-    nuts = []
-    if p.route == NUT_BELOW:
-        for f in result.fixings:
-            low = p.below - f.nut
-            nuts.append(f.hexagon(f.nut_radius, low, p.below, result.inside).cut(cylinder(f.hole.x, f.hole.y, low, p.below, f.d / 2)))
-    held = batteries.contents.copy()
-    held.Placement = result.turn * held.Placement
-    return Part.makeCompound([board, *nuts, *(screw.drawn() for screw in screws), held])
-
-
-def _hardware(screws, for_latches):
-    counts = Counter(("screw", f"M{f.d:g} x {f.length:g} mm") for f in screws) + Counter(f.part for f in screws)
-    items = [counted(count, *item) for item, count in counts.items()]
-    if for_latches:
-        items.append(f"for the latches {for_latches}")
-    return ", ".join(items)
-
-
 # --------------------------------------------------------------------------
 # Notes about what may not fit
 # --------------------------------------------------------------------------
@@ -229,9 +176,9 @@ def _hardware(screws, for_latches):
 def _advise(p, outline, place, result):
     notes = [
         _raised_note(p, place, result.raised),
-        *_length_notes(p, result.fixings),
-        _beneath_note(p, result.fixings),
-        *_edge_notes(p, outline, result),
+        *length_notes(p, result.fixings),
+        beneath_note(p, result.fixings),
+        *edge_notes(p, outline, result.fixings, result.inside),
         _tab_note(p, result),
     ]
     result.warnings += [note for note in notes if note]
@@ -249,45 +196,6 @@ def _raised_note(p, place, raised):
             above = shorter[-1] - f.least - p.thickness
             text += f" Its screw ends {over:.1f} mm above it; with {above:.1f} mm from board to tray, {shorter[-1]} mm screws would do."
     return text
-
-
-def _length_notes(p, fixings):
-    """About the first screw of each kind of problem."""
-    short = next((f for f in fixings if f.length < f.shortest - 1e-6), None)
-    if short:
-        yield f"The {short.length:g} mm screws are too short; at least {round_up(short.shortest):.1f} mm is needed at {short.hole}."
-    for f in fixings:
-        longer = [v for v in LENGTHS if v > f.longest]
-        if f.odd and longer:
-            yield (
-                f"There are no common screws of {f.shortest:.1f} to {f.longest:.1f} mm; with "
-                f"{round_up(p.above + longer[0] - f.longest):.1f} mm from board to tray, {longer[0]} mm ones would do."
-            )
-            break
-
-
-def _beneath_note(p, fixings):
-    tallest = max(f.beneath for f in fixings)
-    if not tallest or p.below >= tallest + 0.3 - 1e-6:
-        return None
-    what = f"screws and nuts stick out {tallest:.3g} mm below the board" if p.route == NUT_BELOW else f"screw heads are {tallest:.3g} mm high"
-    return f"The {what}, too much for the {p.below:g} mm between the board and the bottom."
-
-
-def _edge_notes(p, outline, result):
-    if p.shell.gasket > 0 and (p.route == THROUGH or p.route == POSTS and p.nuts):
-        yield "The screw holes in the bottom are not sealed."
-    for f in result.fixings:
-        if Part.Vertex(f.hole.x, f.hole.y, 0).distToShape(outline)[0] < max(f.head / 2, f.outer) - 1e-6:
-            yield f"The screw head or spacer at {f.hole} reaches beyond the board's outline."
-            break
-    r = result.inside
-    for f in result.fixings:
-        near = min(f.hole.x - r.x0, r.x1 - f.hole.x, f.hole.y - r.y0, r.y1 - f.hole.y) - p.shell.clearance
-        if near < f.across + (0.0 if f.down else p.shell.nozzle):
-            trouble = "the screw head does not fit beside it" if f.down else f"the {f.held} has little plastic around it"
-            yield f"The mounting hole at {f.hole} is so close to the wall that {trouble}."
-            break
 
 
 def _tab_note(p, result):

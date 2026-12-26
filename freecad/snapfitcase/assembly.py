@@ -4,12 +4,13 @@
 import FreeCAD as App
 
 from . import joints
-from .case import Proxy
+from .case import Proxy, in_words
 from .parameters import READ_ONLY
 
 COLOURS = {
     "Base": (0.30, 0.47, 0.66),
     "Lid": (0.55, 0.70, 0.84),
+    "BatteryLid": (0.55, 0.70, 0.84),
     "Gasket": (0.20, 0.20, 0.22),
     "Clip": (0.93, 0.55, 0.23),
     "Tray": (0.62, 0.74, 0.55),
@@ -101,7 +102,7 @@ def assemble(case, name):
     bodies = {}
     for part in case.Proxy.PARTS:
         body = bodies[part] = doc.addObject("PartDesign::Body", part)
-        body.Label = part
+        body.Label = in_words(part)
         assembly.addObject(body)
         feature = body.newObject("PartDesign::FeaturePython", part + "Shell")
         PartFeature(feature, case, part)
@@ -113,7 +114,7 @@ def assemble(case, name):
     for part in ("Gasket", "Tray"):
         if part in bodies:
             joints.add_fixed(group, part, bodies["Base"], bodies[part])
-    for part in ("Lid", "Clip"):
+    for part in (*case.Proxy.LIDS, "Clip"):
         joints.add_moving(group, part + "Joint", part, 0, bodies["Base"], bodies[part])
     return bodies
 

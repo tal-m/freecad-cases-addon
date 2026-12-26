@@ -13,8 +13,8 @@ import traceback
 import FreeCAD as App
 import FreeCADGui as Gui
 import Part
-from freecad.snapfitcase import battery_case, outline_case
-from freecad.snapfitcase.geometry import batteries
+from freecad.snapfitcase import battery_case, board_case, outline_case
+from freecad.snapfitcase.geometry import batteries, boards
 from PySide import QtCore, QtGui, QtWidgets
 
 V = App.Vector
@@ -200,10 +200,38 @@ def battery_cases():
     Gui.ActiveDocument.resetEdit()
 
 
+def beside():
+    """WHICH=beside: the battery lid of a board case, with the main lid closed."""
+    Gui.getMainWindow().resize(1300, 900)
+    doc = App.newDocument("DragTest")
+    sk = doc.addObject("Sketcher::SketchObject", "Board")
+    p = [V(*q) for q in ((0, 0), (70, 0), (70, 50), (0, 50))]
+    sk.addGeometry([Part.LineSegment(p[i], p[(i + 1) % 4]) for i in range(4)])
+    for x, y in ((3.5, 3.5), (66.5, 3.5), (66.5, 46.5), (3.5, 46.5)):
+        sk.addGeometry(Part.Circle(V(x, y), V(0, 0, 1), 1.6))
+    doc.recompute()
+    case = board_case.create(doc, sk)
+    case.Layout, case.BatterySide, case.BatteriesRun = boards.TWO_LIDS, "Back", "Along the board"
+    doc.recompute()
+    wait(500)
+    view = Gui.ActiveDocument.ActiveView
+    view.setCameraOrientation(App.Rotation(V(1, 0, 0), 20).Q)
+    Gui.SendMsgToActiveView("ViewFit")
+    wait(200)
+    Gui.ActiveDocument.setEdit(doc.BoardAssembly.Name)
+    frame, box = case.Frame, case.BatteryLidShape.BoundBox
+    at = lambda x: frame.multVec(V(box.Center.x + x, box.Center.y, box.ZMax))
+    moved = lambda: (doc.BatteryLid.Placement.Base - frame.Base).x
+    got = drag(at(0), [at(25), at(-20)], moved, "beside")
+    expect(got[0] > 20 and abs(got[1]) < 0.1, f"battery lid slides out and stops when closed: {got}")
+    expect(doc.Lid.Placement.isSame(frame, 1e-6), "the main lid stays where it is")
+    Gui.ActiveDocument.resetEdit()
+
+
 def main():
     faulthandler.dump_traceback_later(50, file=log)
     try:
-        run() if KIND else battery_cases()
+        run() if KIND else beside() if WHICH == "beside" else battery_cases()
     except Exception:
         say("FAIL crashed\n" + traceback.format_exc())
     faulthandler.cancel_dump_traceback_later()

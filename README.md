@@ -8,7 +8,7 @@ The **Case Workbench** has five buttons:
   *inside* of the case.
 - **Battery case** makes a box for 1 to 6 batteries, with slots for their contacts. See
   [Battery cases](#battery-cases).
-- **Board case** holds a circuit board and, above it, a battery tray under one lid. See
+- **Board case** holds a circuit board and batteries, above it in a tray or beside it. See
   [Board cases](#board-cases).
 - **Openings** cuts holes and windows in any of these, and adds mounting posts. See [Openings](#openings).
 - **Connector, light, button or display** makes such openings from a list. See [Presets](#presets).
@@ -218,7 +218,7 @@ case about 10 mm longer or wider, so if you want no snaps, first consider screws
 | Parameter | Meaning |
 |---|---|
 | Board to bottom | Free height below the board, such as for a display. The sketch is on this side of the board |
-| Board to tray | Free height above the board, and the length of the spacers. The solder tabs of the contacts need a few mm of it |
+| Board to tray or lid | Free height above the board, and the length of the spacers. The solder tabs of the contacts need a few mm of it |
 | Screw into | Heat-set inserts or nuts, in the tray or the posts |
 | Screw length | 0 picks the shortest common length that fits; the panel shows it |
 | Tray position | *Automatic*, or *Manual* with a rotation and an offset from the board's centre |
@@ -231,9 +231,34 @@ where the nuts, inserts or screw heads need no extra height; otherwise the batte
 which hole is the reason and by how much. Holes under the battery contacts cannot work at all, so then
 the case grows a little, also with a note.
 
+### Batteries beside the board
+
+![With one lid and with a separate battery lid, and sections through both](docs/board-beside.png)
+
+**Layout** can also put the batteries next to the board, for a flatter case with a larger footprint and
+no tray or spacers. The board is screwed onto posts, from above into heat-set inserts, or into nuts put
+in from below.
+
+| Layout | Result | Good for |
+|---|---|---|
+| Side by side, one lid | The batteries have a bay in the same base, and bars on the lid keep them in. The lid can have a gasket | The fewest parts, and splash resistance |
+| Side by side, separate battery lid | A battery case with its own lid, joined to the board's case | Changing batteries without uncovering the board |
+
+| Parameter | Meaning |
+|---|---|
+| Batteries at the | Side of the board; *Automatic* is where the case is smallest |
+| Batteries point | Along the board or toward it; *Automatic* is what makes the case smallest |
+| Battery lid | Sliding, screwed or hinged. Its hinge or opening is never next to the board's lid |
+| Wire diameter | Two wires go from the contacts through the wall to the board. Push them through before the contacts go in |
+
+With separate lids, only the board's lid can have a gasket, and it cannot be held by separate clips, as there is no room
+for them between the halves.
+
+### Sketching on a board case
+
 **Planes and outlines to sketch on:** the Base has a plane on its bottom and on each wall, and the Lid
 one on its top. On each plane is an outline sketch with the edges of the case, the board and its holes
-or height, and the tray. They are hidden at first. To cut an opening, activate the body, make a sketch
+or height, and the batteries. They are hidden at first. To cut an opening, activate the body, make a sketch
 on the plane (see [Openings](#openings)), and bring in lines of the outline as external geometry to measure from. The lines keep
 their identity when the case changes; the outline's *LineNames* property says which is which. The
 origin is that of the board sketch.
@@ -356,9 +381,10 @@ the lip at the bottom outward; for flat ones, put a fingertip behind the lower e
     freecadcmd tests/test_document.py    # PART=basics to limit
     freecadcmd tests/test_battery.py     # CLOSURE=0,1 VARIANTS=aa1,c6 to limit
     freecadcmd tests/test_board.py       # VARIANTS=usual,hooks to limit
+    freecadcmd tests/test_beside.py      # VARIANTS=one,two to limit
     freecadcmd tests/test_openings.py    # PART=walls,posts to limit
     freecad tests/test_gui.py            # drives the real panel, then exits; PART=batteries, closures, boards, openings or presets
-    freecad tests/test_drag.py           # drags parts; WHICH=snap, clips, latch, spring, slide, hinge or slots
+    freecad tests/test_drag.py           # drags parts; WHICH=snap, clips, latch, spring, slide, hinge, slots or beside
 
 ## License
 

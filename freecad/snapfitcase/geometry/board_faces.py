@@ -18,10 +18,11 @@ from .solids import UP, V
 def faces(outline, named, holes, p, result):
     """{name: (placement, [(line's name, geometry)])}.  named: [(name, edge)] of the board's outline."""
     side = p.shell.side
-    outer = result.inside.grown(side, side, side, side)
+    main = result.inside.grown(side, side, side, side)  # under the main lid
+    outer = result.outer or main
     found = {
         "Bottom": _level(_facing(p.shell.bed, 180), True, outer, named, holes, p, result),
-        "Top": _level(_facing(result.shell.roof, 0), False, outer, named, holes, p, result),
+        "Top": _level(_facing(result.shell.roof, 0), False, main, named, holes, p, result),
     }
     box = outline.BoundBox
     board = Rect(box.XMin, box.XMax, box.YMin, box.YMax)
@@ -43,10 +44,13 @@ def _rectangle(prefix, names, r):
 
 def _level(place, from_below, outer, named, holes, p, result):
     lay = result.layout
-    long, short = lay.back + p.cells.side, lay.y1 + p.cells.side
-    tray = Rect(-long, long, -short, short).turned(result.turn)
+    if p.beside:
+        kind, cells = "Batteries", lay.inside
+    else:
+        kind, long, short = "Tray", lay.back + p.cells.side, lay.y1 + p.cells.side
+        cells = Rect(-long, long, -short, short)
     lines = []
-    for prefix, r in (("Outer", outer), ("Inner", result.inside), ("Tray", tray)):
+    for prefix, r in (("Outer", outer), ("Inner", result.inside), (kind, cells.turned(result.turn))):
         names = ("Left", "Right", "Front", "Back")
         if from_below:
             r, names = Rect(r.x0, r.x1, -r.y1, -r.y0), ("Left", "Right", "Back", "Front")
@@ -76,11 +80,12 @@ def _upright(name, outer, board, p, result):
     lev, shell = result.levels, result.shell
     lines = _rectangle("Outer", names, Rect(*span(outer), shell.bed - p.below, shell.roof - p.below))
     lines += _rectangle("Inner", names, Rect(*span(result.inside), -p.below, shell.total_height - p.below))
+    if not p.beside:
+        lines.append(("TrayUnderside", across(result.inside, lev.tray)))
     return place, lines + [
         ("Rim", across(outer, shell.split_height)),
         ("BoardLower", across(board, p.below)),
         ("BoardUpper", across(board, p.below + p.thickness)),
-        ("TrayUnderside", across(result.inside, lev.tray)),
     ]
 
 
