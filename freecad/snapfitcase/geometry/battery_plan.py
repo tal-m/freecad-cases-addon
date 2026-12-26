@@ -238,16 +238,18 @@ def _hinged_plans(p, lay, inner, head, exit_beside):
     return [Plan(front, (wall, wall, wall + out, back)), Plan(corner, around, True)]
 
 
-def choose(options, wide, high):
+def choose(options, wide, high, smallest=False):
     """(the arrangement with the smallest footprint of at least this size, stretched to it;
-    its whole Rect; that of the least size)"""
+    its whole Rect; that of the least size)
+
+    Without a wanted size it is the usual one, unless `smallest`."""
 
     def area(plan):
         total = plan.total()
         return max(wide, total.wide) * max(high, total.high)
 
     best = options[0]
-    for plan in options[1:] if wide or high else ():
+    for plan in options[1:] if wide or high or smallest else ():
         if area(plan) < area(best) - 0.01:
             best = plan
     least = best.total()

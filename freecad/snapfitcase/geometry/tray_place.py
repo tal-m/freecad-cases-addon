@@ -2,7 +2,7 @@
 """Where the battery tray goes above the board, and what holds it at the walls."""
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -118,7 +118,8 @@ class _Search:
     def _options(self, extra=(0.0, 0.0)):
         """Every rotation, and pair of walls for the fingers, each with the smallest hollow for it."""
         p, sizes, lay = self.p, self.sizes, self.lay
-        long, short = 2 * (lay.back + p.cells.side), 2 * (lay.y1 + p.cells.side)
+        own = lay.inside.around(p.cells.side)
+        long, short = own.wide, own.high
         found = []
         for rotation in (0, 90, 180, 270) if p.rotation is None else (p.rotation,):
             lying = (long, short) if rotation % 180 == 0 else (short, long)
@@ -138,8 +139,9 @@ class _Search:
     def _outer(self, wide, high):
         """((outside length, width), the hinge's side if that matters) for a hollow of this size."""
         shell, room = self.p.shell, Rect(0, wide, 0, high)
+        shell = replace(shell, contents=None, least_size=(0.0, 0.0))  # nothing is known yet of the space inside
         whole = board_rim.skin(room, shell, self.p.cells).grown(*(shell.side,) * 4)
-        return (whole.wide, whole.high), board_rim.hinge_angle(room, shell) if board_rim.is_inside(shell) else shell.hinge_angle
+        return (whole.wide, whole.high), board_rim.hinge_angle(room, shell) if shell.in_walls else shell.hinge_angle
 
     def _settle(self, place, step=STEP):
         """Find the tray's best position for this rotation and size."""
@@ -149,10 +151,11 @@ class _Search:
         else:
             xs, ys = ([max(-s, min(s, v))] for s, v in zip(place.slack, (p.x, p.y)))
         dx, dy = (a.ravel() for a in np.meshgrid(xs, ys, indexing="ij"))
-        angle = math.radians(place.rotation)
+        angle, own = math.radians(place.rotation), self.lay.inside.centre  # wires take space at one end only
         u = np.array([[f.hole.x - centre[0]] for f in self.fixings]) - dx
         v = np.array([[f.hole.y - centre[1]] for f in self.fixings]) - dy
-        each = _needed(p, self.lay, self.fixings, u * math.cos(angle) + v * math.sin(angle), v * math.cos(angle) - u * math.sin(angle))
+        x, y = u * math.cos(angle) + v * math.sin(angle) + own.x, v * math.cos(angle) - u * math.sin(angle) + own.y
+        each = _needed(p, self.lay, self.fixings, x, y)
         needed, layer = each.max(axis=0), p.shell.layer
         layers = np.where(np.isfinite(needed), np.ceil(np.maximum(0, needed / layer - 1e-6)), np.inf)
         # The lowest, and then the one nearest to the middle
@@ -195,9 +198,12 @@ def _needed_for(p, lay, f, x, y):
             low = lay.axis - np.sqrt(np.maximum(0.0, radius**2 - aside**2)) - 0.1  # the battery's underside
             below = (aside < radius) & (from_middle < lay.back + r)
             needed = np.where(below, np.maximum(needed, high - low - p.floor), needed)
-    # The contacts, their slots and the wall behind them are above, so nothing gets in there.
-    ends = (from_middle > lay.rail - f.room) & (from_middle < lay.back + p.cells.side + f.room)
-    needed = np.where(ends & (np.abs(y) < lay.y1 + p.cells.side + f.room), np.inf, needed)
+    # The contacts, their slots and wires, and the wall behind them are above, so nothing gets in there.
+    own = lay.inside.around(p.cells.side + f.room)
+    beside, end = (y > own.y0) & (y < own.y1), (from_middle > lay.rail - f.room) & (x > own.x0) & (x < own.x1)
+    if lay.run:  # a wire along the side
+        end |= (y > lay.y1 - lay.duct - f.room) & (x > own.x0) & (x < own.x1)
+    needed = np.where(end & beside, np.inf, needed)
     if p.cells.tab_length > 0:
         # A spacer must not touch a solder tab, or the recess for it in a raised floor.
         for plate, at in lay.terminals():

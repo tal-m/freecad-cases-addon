@@ -12,7 +12,7 @@ import Part
 from Sketcher import Constraint
 
 from . import openings
-from .geometry.cutouts import BEVELLED, OPEN, SKIN
+from .geometry.cutouts import BEVELLED, GRILL, OPEN, SKIN
 from .geometry.solids import UP, V, CaseError
 
 ROTATIONS = ["0", "90", "180", "270"]
@@ -58,6 +58,8 @@ PRESETS = {
     'TFT 2.8" 240 x 320 (Adafruit)': Preset(43.2, 57.6, 1.0, style=BEVELLED, holes=(57.15, 76.2, 3.0, 0, -2.96), post=5.5, source="Adafruit's board files"),
     "LCD 16 x 2 characters": Preset(71.2, 25.2, 0.4, holes=(75.0, 31.0, 2.5, -0.55, 0.3), post=6.5, source="DisplayModule DM-LCD1602-410"),
     "LCD 20 x 4 characters": Preset(98.0, 42.0, 0.4, holes=(93.0, 55.0, 2.5, 0, 0), post=6.5, source="Powertip PC2004-A"),
+    "Vent, round": Preset(20.0, gap=0.0, style=GRILL),
+    "Vent, rectangular": Preset(30.0, 15.0, 0.0, style=GRILL),
     "Other, round": Preset(10.0, gap=0.0),
     "Other, rectangular": Preset(20.0, 10.0, 0.0),
 }
@@ -66,7 +68,7 @@ PRESETS = {
 def about(name):
     """What to tell about a preset's sizes."""
     p = PRESETS[name]
-    if name.startswith(("Other", "Light")):
+    if name.startswith(("Other", "Light", "Vent")):
         return "Change the size in the sketch."
     if p.source:
         return f"Size from the drawing: {p.source}. Similar parts can differ, so measure yours."

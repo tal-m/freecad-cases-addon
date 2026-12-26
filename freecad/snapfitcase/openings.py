@@ -7,7 +7,7 @@ import Part
 from . import assembly, naming, parameters, source
 from .case import Proxy, in_words
 from .geometry import cutouts
-from .geometry.cutouts import BEVELLED, SKIN, STYLES, WINDOW
+from .geometry.cutouts import BEVELLED, GRILL, PATTERNS, SKIN, STYLES, WINDOW
 from .geometry.solids import UP, CaseError, need
 from .parameters import INSERT, INSERTS, READ_ONLY, USUAL_INSERT, Parameter
 
@@ -19,7 +19,14 @@ PARAMETERS = [
     Parameter(
         "Style", "Opening", STYLES, "Style",
         "Open: straight through. Bevelled: wider at the outside, for plugs. Window: with a ledge inside to glue a clear pane on. "
-        "Thin skin: closed outside, but thin enough for a light to shine through",
+        "Thin skin: closed outside, but thin enough for a light to shine through. "
+        "Grill: many small holes, to let air through for cooling or a sensor",
+    ),
+    Parameter("GrillPattern", "Opening", PATTERNS, "Pattern", "Shape of the holes in the grill. Bars stand upright in a side wall"),
+    Parameter("GrillGap", "Opening", 3.0, "Gap size", "Width of each hole in the grill, between its flat sides"),
+    Parameter(
+        "GrillBar", "Opening", 0.0, "Bar width (0 = usual)",
+        "Of the plastic between the holes; 0 for three lines, at least 1.2 mm. Bars of a grid are a little wider if that fills the opening evenly",
     ),
     Parameter(
         "BevelWidth", "Opening", 0.0, "Bevel width (0 = widest)",
@@ -68,6 +75,7 @@ class Openings(Proxy):
         params = cutouts.Params(
             **parameters.values(
                 obj, style="Style", bevel="BevelWidth", pane="PaneThickness", ledge="PaneLedge", skin="SkinThickness", height="PostHeight",
+                pattern="GrillPattern", gap="GrillGap", bar="GrillBar",
                 screw="PostScrewDiameter",
                 insert_hole="PostInsertHole", insert_length="PostInsertLength",
             ),
@@ -93,6 +101,7 @@ class Openings(Proxy):
             "BevelWidth": obj.Style == BEVELLED,
             **dict.fromkeys(("PaneThickness", "PaneLedge"), obj.Style == WINDOW),
             "SkinThickness": obj.Style == SKIN,
+            **dict.fromkeys(("GrillPattern", "GrillGap", "GrillBar"), obj.Style == GRILL),
             **dict.fromkeys(("PostHeight", "PostScrewDiameter", "PostFastener"), posts),
             **dict.fromkeys(("PostInsertHole", "PostInsertLength"), posts and obj.PostFastener == INSERTS),
         }

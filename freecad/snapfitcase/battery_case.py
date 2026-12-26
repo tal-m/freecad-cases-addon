@@ -151,6 +151,12 @@ def usual_sizes(kind):
     }
 
 
+def is_loading(obj):
+    """Also during undo and redo, which bring back the other values themselves."""
+    doc = obj.Document
+    return "Restore" in obj.State or doc.Restoring or doc.Transacting
+
+
 class CellCase(Case):
     """A case with these CELLS."""
 
@@ -165,9 +171,8 @@ class CellCase(Case):
         """Fill in the usual sizes for something newly chosen."""
         if "ContentsShape" not in obj.PropertiesList:
             return  # still being created
-        doc = obj.Document
-        if "Restore" in obj.State or doc.Restoring or doc.Transacting:
-            return  # loading, or undo and redo, which bring back the other values themselves
+        if is_loading(obj):
+            return
         for name, value in sizes.items():
             if not parameters.has_formula(obj, name):
                 parameters.put(obj, name, float(value))

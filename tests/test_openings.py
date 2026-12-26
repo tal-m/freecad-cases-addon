@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Openings and mounting posts in every wall.  Run with freecadcmd; PART=walls,posts,limits"""
+"""Openings and mounting posts in every wall.  Run with freecadcmd; PART=walls,grills,posts,limits"""
 
 import os
 import sys
@@ -107,11 +107,13 @@ def walls():
                 tag = f"{style}, {name}, wall {thick}"
                 good = r.shape.isValid() and len(r.shape.Solids) == 1 and abs(r.wall - thick) < 1e-6 and not r.warnings
                 left = [through(r.shape, at, *q) for q in ((-12, 0), (2, -2), (16, 0), (-12, 10))]
+                if style == op.GRILL:
+                    left = []  # it has a test of its own
                 want = 0.0 if style != op.SKIN else (0.4 if not level else 0.4)
                 good = good and all(abs(v - want) < 1e-3 for v in left)
                 over = steep(r.shape, V(0, 0, 1), 0)
                 # Only the short ceilings of the openings themselves may be bridged
-                roof = {op.OPEN: thick, op.BEVELLED: 0.41, op.SKIN: 0.05, op.WINDOW: 0.85}[style] * 40
+                roof = {op.OPEN: thick, op.BEVELLED: 0.41, op.SKIN: 0.05, op.WINDOW: 0.85, op.GRILL: 2 * thick}[style] * 40
                 limit = 0.05 if level else roof
                 expect(good and over <= limit, f"{tag}: left {[round(v, 2) for v in left]}, overhang {over:.1f} of {limit:.1f} {r.warnings or ''} {r.hardware}")
                 expect(r.shape.cut(Part.makeBox(L, W, H)).Volume < 1e-3, f"{tag}: nothing sticks out")
@@ -124,6 +126,39 @@ def walls():
                     slab.translate(V(0, 0, -lip))
                     slab.Placement = at.multiply(slab.Placement)
                     expect(r.shape.common(pane).Volume < 1e-3 and r.shape.common(slab).Volume > 0.2 * (16 * 11 - 12 * 7) * 0.95, f"{tag}: the pane fits and rests on its ledge")
+
+
+def corners(face):
+    u0, u1, v0, v1 = face.ParameterRange
+    return [(u, v) for u in (u0, (u0 + u1) / 2, u1) for v in (v0, v1)]
+
+
+def grills():
+    """The holes are as wide as asked for, straight through, and the plastic between them is not too thin."""
+    body = tub(2.0, 1.2)
+    for name in os.environ.get("WALLS", "Bottom,Front,Left").split(","):
+        for turn in map(int, os.environ.get("TURNS", "0,90").split(",")):  # also from a sketch that lies on its side
+            at = frame(name) * App.Placement(V(), App.Rotation(V(0, 0, 1), turn))
+            thick = 1.2 if name == "Bottom" else 2.0
+            for shape, wire in (("rectangle", rect(30, 16)), ("circle", ring(9)), ("ell", ell())):
+                area = Part.Face(wire).Area
+                for pattern in op.PATTERNS:
+                    for gap, bar in ((3.0, 0.0), (2.0, 2.0)):
+                        r = op.build(body, placed([wire], at), at, V(0, 0, 1), op.Params(style=op.GRILL, pattern=pattern, gap=gap, bar=bar))
+                        cut = body.cut(r.shape)
+                        free = cut.Volume / thick / area
+                        tag = f"{pattern} {gap:g}/{bar:g}, {shape} at {name} turned {turn}"
+                        good = r.shape.isValid() and len(r.shape.Solids) == 1 and len(cut.Solids) > 1 and not r.warnings
+                        apart = min(a.distToShape(b)[0] for i, a in enumerate(cut.Solids) for b in cut.Solids[:i] if (a.CenterOfMass - b.CenterOfMass).Length < 3 * (gap + 2))
+                        inside = cut.cut(Part.Face(placed([wire], at)[0]).extrude(at.Rotation.multVec(V(0, 0, -thick)))).Volume
+                        # Whatever hangs over is a bridge, or a shallow roof, that is no wider than a gap.
+                        roofs = [f.BoundBox for f in r.shape.Faces if f.BoundBox.ZMin > 0.01 and any(f.normalAt(*uv).z < -0.72 for uv in corners(f))]
+                        wide = max((min(b.XLength, b.YLength) if name == "Bottom" else b.YLength if name == "Left" else b.XLength for b in roofs), default=0)
+                        good = good and apart > (bar or 1.2) - 1e-4 and inside < 1e-3 and wide < gap + 1e-3
+                        expect(good and 0.2 < free < 0.85, f"{tag}: {len(cut.Solids)} holes, {free:.0%} open, {apart:.2f} apart, bridges {wide:.1f} {r.warnings or ''}")
+    at = frame("Front")
+    r = op.build(body, placed([rect(70, 30)], at), at, V(0, 0, 1), op.Params(style=op.GRILL, pattern=op.BARS))
+    expect(max(s.BoundBox.ZLength for s in body.cut(r.shape).Solids) < op.LONGEST, "long bars are tied together")
 
 
 def posts():
@@ -207,8 +242,8 @@ def limits():
 
 
 try:
-    for name in os.environ.get("PART", "walls,posts,limits").split(","):
-        {"walls": walls, "posts": posts, "limits": limits}[name]()
+    for name in os.environ.get("PART", "walls,grills,posts,limits").split(","):
+        {"walls": walls, "grills": grills, "posts": posts, "limits": limits}[name]()
 except Exception:
     failures += 1
     traceback.print_exc()

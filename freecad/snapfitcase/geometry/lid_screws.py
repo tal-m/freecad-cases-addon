@@ -8,7 +8,7 @@ import Part
 from .screws import (
     SHELF, around_insert, bridged_hole, clearance_radius, corner_radius, counted, flat_head, hexagon, nut_from_side, nut_size, nut_slot, socket_head,
 )
-from .solids import V, cylinder, need, need_positive, round_down, round_up
+from .solids import V, TooLow, cylinder, need, need_positive, round_down, round_up
 
 
 @dataclass
@@ -82,7 +82,11 @@ def cuts(p, head, centres, parting, top, result, sides=None):
 
 def _need_tip(p, tip, lowest):
     longest = p.screw_length + tip - lowest
-    need(tip >= lowest - 1e-6, f"The screws can be at most {round_down(longest):.1f} mm long for this case.")
+    if tip < lowest - 1e-6:
+        text = f"The screws can be at most {round_down(longest):.1f} mm long for this case."
+        # Far too long ones are rather a mistake than a reason for a higher case.
+        need(longest > p.screw_length / 2, text)
+        raise TooLow(text, f"screws of {p.screw_length:g} mm", split=lowest - tip, total=lowest - tip)
 
 
 def _lowest(p):

@@ -140,6 +140,14 @@ class Rect:
     def high(self):
         return self.y1 - self.y0
 
+    @property
+    def centre(self):
+        return V((self.x0 + self.x1) / 2, (self.y0 + self.y1) / 2)
+
+    def around(self, by):
+        """Grown by the same on all sides."""
+        return self.grown(by, by, by, by)
+
     def grown(self, left=0.0, right=0.0, front=0.0, back=0.0):
         return Rect(self.x0 - left, self.x1 + right, self.y0 - front, self.y1 + back)
 
@@ -155,6 +163,11 @@ class Rect:
 
     def outline(self):
         return Outline(self.wire())
+
+
+def rect_around(shape):
+    box = shape.BoundBox
+    return Rect(box.XMin, box.XMax, box.YMin, box.YMax)
 
 
 def _stretched(low, high, wanted):

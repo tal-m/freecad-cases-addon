@@ -96,7 +96,7 @@ class BoardResult(Result):
     offset: tuple = (0.0, 0.0)
     raised: float = 0.0  # by how much the batteries are, to make room for nuts or inserts
     inside: object = None  # Rect of the hollow, or of the part under the main lid
-    skin: object = None  # Rect one side wall inside the outside of that; the hollow itself unless the closure is inside
+    main: object = None  # Rect one side wall inside the outside of that; the hollow itself unless the closure is inside
     outer: object = None  # Rect of the whole case, without hinges and the like
     fixings: list = field(default_factory=list)
     levels: object = None
@@ -106,7 +106,6 @@ class BoardResult(Result):
     turn: object = field(default_factory=App.Placement)  # from the batteries' frame
     layout: object = None
     cells: BatteryParams = None  # as used
-    shell: Params = None  # as used
     faces: dict = field(default_factory=dict)  # {name: (placement, [(line's name, geometry)])}
 
 
@@ -291,7 +290,7 @@ class Holder(_Screw):
         self._use_insert(p)
         self._in_tray(HEAD)
         self.off = self.pocket + 0.1  # of its axis from the wall
-        self.half = self.around_insert  # of the post's width
+        self.half = self.outer = self.around_insert  # of the post's width
         self._choose_length(0, self.seat + 0.75 * self.insert_length)
         self.deep = max(self.insert_length + 1, self.length - self.seat + 0.5)
         self.head_at = p.under + self.seat

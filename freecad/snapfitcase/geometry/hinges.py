@@ -17,7 +17,7 @@ import Part
 from . import pivots
 from .outline import Sampled, Tab, outward
 from .shell import gasket_room
-from .solids import UP, V, need, placed, round_up, upside_down, wall_prism
+from .solids import UP, V, need, need_split, placed, upside_down, wall_prism
 
 BEVEL = 1.5  # of the wall at a slot hinge
 ALONG_X = App.Rotation(V(0, 1, 0), 90)  # turns the axis of a motion, Z, along the wall
@@ -239,7 +239,7 @@ def pin(p, result, hinges):
     axis = min(p.parting, p.roof - z.ear)  # below a thin lid's edge, so that nothing is above the lid
     edge = p.parting - axis
     missing = z.ear + 0.2 - (axis - p.bed)
-    need(missing <= 1e-6, f"The case must be at least {round_up(missing):.1f} mm higher at the split for a hinge with these screws.")
+    need_split(missing, p.split_height, "a hinge with these screws")
     embed = max(t.sag for t in hinges) + 0.4
     ears = _ears(p, z, edge, embed)
     knuckle = _knuckle(p, z, edge, embed)

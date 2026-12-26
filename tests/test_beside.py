@@ -15,7 +15,7 @@ os.environ["HELPERS"] = os.environ["BATTERY_HELPERS"] = os.environ["BOARD_HELPER
 import FreeCAD as App
 import Part
 from test_battery import params
-from test_board import HOOKS, INSIDE, N06, SPRING, board, inside_snaps, nut_goes_in, shell, sunk_roof
+from test_board import CATCH, FLUSH, HOOKS, INSIDE, N06, SCREWS, SPRING, board, inside_snaps, inside_springs, lid_screws_fit, nut_goes_in, shell, sunk_roof
 from test_geometry import common, moved, overhang
 
 from freecad.snapfitcase.geometry import batteries as ba
@@ -47,6 +47,13 @@ VARIANTS = {
     "one_in": (USUAL, "AA", 2, dict(slots_inside=True, **INSIDE), ONE, {}),
     "two_in": (USUAL, "AA", 2, dict(gasket=1.6, slots_inside=True, **INSIDE), TWO, dict(closure=ba.HINGE_IN)),
     "two_in_toward": (USUAL, "AA", 3, INSIDE, dict(**TWO, toward=True, length_total=130, width_total=80), dict(closure=ba.HINGE_IN)),
+    "one_catch": (USUAL, "AA", 2, CATCH, ONE, {}),
+    "two_catch": (USUAL, "AA", 2, dict(gasket=1.6, slots_inside=True, **CATCH), TWO, dict(closure=ba.HINGE_SPRING)),
+    "one_compact": (USUAL, "AA", 2, SCREWS, ONE, {}),
+    "one_flush": (USUAL, "AA", 2, dict(gasket=1.6, **FLUSH), ONE, {}),
+    "one_flush_wanted": (USUAL, "AA", 2, FLUSH, dict(**ONE, length_total=130, width_total=80), {}),
+    "two_flush": (USUAL, "AA", 2, FLUSH, TWO, dict(closure=ba.SCREWS)),
+    "two_flush_wanted": (USUAL, "AA", 2, FLUSH, dict(**TWO, length_total=130, width_total=80), {}),
     "one_long": (board(40, 30, 3), "18650", 1, {}, ONE, {}),
     "one_flat": (USUAL, "AA", 2, {}, dict(**ONE, above=3.0), {}),
     "one_d": (board(120, 80, 5, 4.3), "D", 2, {}, dict(**ONE, nuts=True), {}),
@@ -163,6 +170,10 @@ def check(name, spec):
         expect(any(ok and common(turn(wire), r.base) < 0.01 for ok, wire in zip(inside, wires)), "no way for the wires to the board")
     if p.shell.inside_snap:
         inside_snaps(r, p, expect)
+    if p.shell.inside_spring:
+        inside_springs(r, p, expect)
+    if p.shell.screws:
+        lid_screws_fit(r, p, expect)
     b = r.base.BoundBox
     expect(b.XLength > r.size[0] - 1e-4 and b.YLength > r.size[1] - 1e-4, "case is smaller than its size")
     expect(not any("The case" in w for w in r.warnings), "note about a size that nobody asked for")

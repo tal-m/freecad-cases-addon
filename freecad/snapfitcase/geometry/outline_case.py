@@ -7,14 +7,28 @@ import FreeCAD as App
 
 from . import clips, gasket, hinges, latches, screw_posts, springs
 from .outline import Outline, place_tabs
-from .shell import Blanks, Result, check_printing
+from .shell import Blanks, Result, check_printing, fitted
 from .snaps import MAX_STRAIN, TARGET_STRAIN, length_for, percent, risk, strain
-from .solids import block, finished, need, need_positive, placed, placeholder
+from .solids import block, finished, need, need_positive, need_split, need_total, placed, placeholder
+
+
+def build_high_enough(wire, p):
+    """build(), but a case that is too low for its closure becomes higher, with a note."""
+    result, low = fitted(lambda q: build(wire, q), p)
+    q = result.shell
+    changes = [
+        f"{name} height is {new:.4g} mm instead of {old:.4g} mm"
+        for name, new, old in (("Split", q.split_height, p.split_height), ("Total", q.total_height, p.total_height))
+        if new > old + 1e-6
+    ]
+    if changes:
+        result.warnings.append(f"{', and '.join(changes)}, to make room for {low.reason}.".replace("and Total", "and total"))
+    return result
 
 
 def build(wire, p):
     """Build all parts for a closed planar wire lying in the XY plane, on the inside of the bottom."""
-    result = Result()
+    result = Result(shell=p)
     _check(p, result)
     outline = Outline(wire)
     blanks = Blanks(
@@ -45,7 +59,7 @@ def _check(p, result):
         Tab_width=p.tab_width, Tab_spacing=p.tab_spacing, Snap_engagement=p.engagement,
     )
     check_printing(p)
-    need(p.parting < p.total_height, "Split height plus gasket thickness must be below the total height.")
+    need_total(p.parting + 0.5 - p.total_height, p.total_height, "this split height and gasket")
     # Only refuse what cannot exist; a merely weak wall gets a warning.
     solid_wall = not p.snaps
     groove = 0 if solid_wall else p.engagement + p.clearance
@@ -77,7 +91,7 @@ def _snap(outline, p, result, blanks):
     length = _tab_length(p, skirt, depth, tail)
     _note_strain(p, result, skirt, length)
     flare_top = p.parting + skirt + c + skirt
-    need(flare_top <= p.roof + 1e-6, f"The lid is too shallow: total height must be at least {flare_top - p.top:.1f} mm with this split height.")
+    need_total(flare_top - p.roof, p.total_height, "a snap lid at this split height")
 
     slit, outer = 2 * n, c + skirt
     outline.at(wall + outer)  # refuses outlines with a gap that is too narrow
@@ -114,10 +128,7 @@ def _tab_length(p, skirt, depth, tail):
     # Leave 2 mm of base below the skirt to push against, but give that up before tab length.
     length = min(length, max(room - 2.0, min(safe, room - 0.5)))
     shortest = p.gasket + depth + p.layer  # or the groove would break through the rim
-    need(
-        length >= shortest - 1e-6,
-        f"Split height must be at least {p.split_height + shortest - length:.1f} mm to fit the snap groove below the rim.",
-    )
+    need_split(shortest - length, p.split_height, "the snap groove below the rim")
     return length
 
 

@@ -382,7 +382,7 @@ def for_board(result, p):
     more = posts + ribs + fingers
     if p.beside:
         more += _in_cells(result.cells, result.layout, result.turn, 99) + _beside(result)
-    ring, skin = result.inside.outline(), result.skin.outline()
+    ring, skin = result.inside.outline(), result.main.outline()
     sides = list(zip(("Front", "Right", "Back", "Left"), result.inside.wire().Edges))
     maps = for_outline(result, result.shell, ring, sides, more, skin)
     maps["tray"] = _alone(result.tray) if p.beside else _for_tray(result, p, fingers)
@@ -409,8 +409,7 @@ def _for_tray(result, p, fingers):
     q.level("Plate", 1, _at(lev.tray + p.floor))
     q.level("Floor", 1, _at(lev.floor + max(0.0, lay.lift)))
     q.level("Rim", 1, lambda z: z > lev.floor + lay.seat)
-    side = result.cells.side
-    box = Rect(-lay.back - side, lay.back + side, -lay.y1 - side, lay.y1 + side).turned(result.turn)
+    box = lay.inside.around(result.cells.side).turned(result.turn)
     c = p.shell.clearance
     for name in ("Front", "Back", "Left", "Right"):
         for prefix, r in (("Edge", inside.grown(-c, -c, -c, -c)), ("Outer", box)):

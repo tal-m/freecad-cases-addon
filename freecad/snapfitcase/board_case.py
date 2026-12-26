@@ -5,7 +5,7 @@ import FreeCAD as App
 import Part
 
 from . import assembly, naming, parameters, source
-from .battery_case import CASE_LENGTH, CASE_WIDTH, CELL_FORMULAS, CELLS, UNWIRED, WIRES, CellCase, cells
+from .battery_case import CASE_LENGTH, CASE_WIDTH, CELL_FORMULAS, CELLS, CHANNELS, UNWIRED, WIRES, CellCase, cells, is_loading
 from .case import Proxy
 from .geometry import board_case
 from .geometry.batteries import CLOSURES, COVER, HINGE_LATCH, HINGED, LIDLESS, SCREWED, SLIDE_SNAP, BatteryParams
@@ -14,7 +14,7 @@ from .geometry.cutouts import is_circle
 from .geometry.solids import V
 from .outline_case import SCREWS as MAIN_SCREWS
 from .outline_case import (
-    CLOSING, HINGE, INSIDE_SNAP, LATCHES, PIVOT_PARAMETERS, SLOTS_INSIDE, SPLIT_HEIGHT, ShellCase, lid_screws, shell,
+    CLOSING, HINGE, INSIDE, LATCHES, PIVOT_PARAMETERS, SLOTS_INSIDE, SPLIT_HEIGHT, ShellCase, lid_screws, shell,
 )
 from .outline_case import CLOSURES as SHELL_CLOSURES
 from .parameters import (
@@ -27,7 +27,8 @@ PLACES = {"Bottom": "Base", "Front": "Base", "Back": "Base", "Left": "Base", "Ri
 ON_LID, ON_BASE = STANDS = ["Lid (batteries below)", "Base (board below)"]
 ANY = "Automatic"
 ALONG, TOWARD = "Along the board", "Toward the board"
-WIRED = "Connected to the board"
+TRAY_TABS = "Tabs through bottom of tray"
+CONNECTIONS = [TRAY_TABS, CHANNELS, UNWIRED]
 BATTERY_LIDS = [SLIDE_SNAP, *(c for c in CLOSURES if c not in (SLIDE_SNAP, COVER, HINGE_LATCH, *LIDLESS))]
 
 LAYOUT = [
@@ -118,9 +119,11 @@ class BoardCase(CellCase, ShellCase):
         *parameters.changed(
             CELLS,
             Connections=dict(
-                default=[WIRED, UNWIRED],
-                tip="Connected to the board: through the tray's floor by the solder tabs of the plus and minus contacts, "
-                "or by wires to a board beside the batteries. No contact wiring: slots for the contacts, but no holes",
+                default=CONNECTIONS,
+                tip="Tabs through bottom of tray: the solder tabs of the plus and minus contacts stick out above the board. "
+                "Wire channels: wires run inside the tray to one hole above the board; the tray is a little longer. "
+                "To a board beside the batteries, wires go through the wall. "
+                "No contact wiring: slots for the contacts, but no holes or channels",
             ),
         ),
         next(p for p in WIRES if p.name == "WireDiameter"),
@@ -133,9 +136,10 @@ class BoardCase(CellCase, ShellCase):
         *parameters.changed(
             CLOSING,
             Closure=dict(
-                default=[*SHELL_CLOSURES, INSIDE_SNAP],
-                tip="Snap tabs on the lid, separate slide-on clips, a hinge on one side with latches, spring catches or snaps inside opposite, "
-                "or screws into posts at the corners, for a case that is rarely opened. With snaps inside, the wall there is 3 mm thicker",
+                default=[*SHELL_CLOSURES, *INSIDE],
+                tip="Snap tabs on the lid, separate slide-on clips, a hinge on one side with latches or spring catches opposite, "
+                "or screws into posts at the corners, for a case that is rarely opened. "
+                "With the snaps or spring catches inside, nothing sticks out there, but the wall is 3 or 5 mm thicker",
             ),
             HingeStyle=dict(
                 default=[HOOKS, SLOTS, PINS, SLOTS_INSIDE],
@@ -181,6 +185,19 @@ class BoardCase(CellCase, ShellCase):
     def screwed(self, obj):
         return super().screwed(obj) or obj.Layout == TWO_LIDS and obj.BatteryLidType in SCREWED
 
+    def onChanged(self, obj, name):
+        super().onChanged(obj, name)
+        if name == "Layout" and "ContentsShape" in obj.PropertiesList and not is_loading(obj):
+            # Without a tray there is nothing for the tabs to go through.
+            now = obj.Connections
+            choices = CONNECTIONS if obj.Layout == STACKED else CONNECTIONS[1:]
+            obj.Connections = choices
+            obj.Connections = now if now in choices else CHANNELS
+
+    def has_channels(self, obj):
+        """Whether wires run inside to the board."""
+        return obj.Connections == CHANNELS
+
     def shown(self, obj):
         stacked, two_lids = obj.Layout == STACKED, obj.Layout == TWO_LIDS
         in_one, nut_below = stacked and obj.BoardScrews in (UNIT, NUT_BELOW), stacked and obj.BoardScrews == NUT_BELOW
@@ -197,13 +214,14 @@ class BoardCase(CellCase, ShellCase):
             HINGE: any_hinge,  # for the hinge style
             **dict.fromkeys(PIVOT_PARAMETERS, pivots),
             "HingeSide": main_hinge,
-            "LatchCount": main_hinge and obj.Closure != INSIDE_SNAP,
-            "LidScrewCount": obj.Closure == MAIN_SCREWS,
+            "LatchCount": main_hinge and obj.Closure not in INSIDE,
+            **dict.fromkeys(("LidScrewCount", "LidScrewPlaces"), obj.Closure == MAIN_SCREWS),
             "SnapEngagement": obj.Closure != MAIN_SCREWS or stacked or two_lids,
             **dict.fromkeys(("TabWidth", "TabSpacing"), obj.Closure != MAIN_SCREWS or two_lids),
             **dict.fromkeys(("Tray", "BoardScrews", "SpacerDiameter"), stacked),
-            "WireDiameter": not stacked and obj.Connections == WIRED,
-            "ContactTabLength": stacked and obj.Connections == WIRED,
+            "WireDiameter": self.has_channels(obj),
+            "ContactTabWidth": obj.Connections != UNWIRED,
+            "ContactTabLength": stacked and obj.Connections == TRAY_TABS,
             "FastenWith": not nut_below,
             "TrayHeldBy": in_one,
             "HoldingScrewDiameter": held,
@@ -221,7 +239,7 @@ class BoardCase(CellCase, ShellCase):
             **cells(obj),
             **parameters.values(obj, wire="WireDiameter", closure="BatteryLidType", screw_length="LidScrewLength"),
             **screws,
-            channels=shown["WireDiameter"],
+            channels=self.has_channels(obj),
         )
         return BoardParams(
             cells=batteries,

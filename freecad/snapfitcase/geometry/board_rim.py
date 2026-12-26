@@ -9,17 +9,12 @@ from dataclasses import replace
 
 import FreeCAD as App
 
-from . import battery_case, battery_rim, gasket, outline_case
-from .batteries import HINGE_IN, HINGE_LATCH
+from . import battery_case, battery_rim, gasket, outline_case, screw_posts
+from .batteries import HINGE_IN, HINGE_LATCH, HINGE_SPRING
 from .battery_closures import Box
 from .battery_plan import Levels, Plan, pocket_depth, raised_wall
 from .shell import Result, check_printing
 from .solids import UP, V, block, finished, placeholder
-
-
-def is_inside(shell):
-    """Whether the closure needs thicker walls."""
-    return shell.inside_snap or shell.slots_inside
 
 
 def hinge_angle(room, shell):
@@ -32,10 +27,14 @@ def hinge_angle(room, shell):
 
 def skin(room, shell, cells):
     """The Rect that is one side wall inside the outside of the case, for that of the hollow."""
-    if not is_inside(shell):
+    if shell.screws and shell.screws_inside:
+        return screw_posts.arrange(room.outline(), shell)[1]
+    if not shell.in_walls:
         return room
     to, p = _to_back(room, shell), _as_batteries(shell, cells)
-    front = pocket_depth(p) + 2 * p.nozzle if shell.inside_snap else 0.0
+    front = pocket_depth(p)
+    if front:  # behind it is a wall, on which a gasket may lie
+        front += p.side if shell.inside_spring and p.gasket > 0 else 2 * p.nozzle
     back = sum(raised_wall(p)) - p.side if shell.slots_inside else 0.0
     return room.turned(to).grown(front=front, back=back).turned(to.inverse())
 
@@ -47,8 +46,9 @@ def _to_back(room, shell):
 
 def _as_batteries(shell, cells):
     """The same parameters for the code of the battery case."""
+    closure = HINGE_IN if shell.inside_snap else HINGE_SPRING if shell.inside_spring else HINGE_LATCH
     return replace(
-        cells, closure=HINGE_IN if shell.inside_snap else HINGE_LATCH, slots=shell.slots_inside, pins=shell.pins, side=shell.side,
+        cells, closure=closure, slots=shell.slots_inside, pins=shell.pins, side=shell.side,
         bottom=shell.bottom, floor=shell.bottom, top=shell.top, gasket=shell.gasket, nozzle=shell.nozzle, layer=shell.layer,
         clearance=shell.clearance, engagement=shell.engagement, tab_width=shell.tab_width, tab_spacing=shell.tab_spacing,
     )
@@ -56,9 +56,9 @@ def _as_batteries(shell, cells):
 
 def build(room, shell, cells):
     """The Result for a Rect of the hollow."""
-    if not is_inside(shell):
+    if not shell.in_walls:
         return outline_case.build(room.wire(), shell)
-    result = Result()
+    result = Result(shell=shell)
     check_printing(shell)
     to, p = _to_back(room, shell), _as_batteries(shell, cells)
     inner, outer = room.turned(to), skin(room, shell, cells).turned(to)

@@ -13,10 +13,13 @@ from .parameters import (
 )
 
 SNAP, CLIPS, LATCHES, SPRINGS, SCREWS = CLOSURES = ["Snap tabs", "Separate clips", "Hooks and latches", "Hinge and spring catch", "Screws"]
-INSIDE_SNAP, SLOTS_INSIDE = "Hinge and inside snap", "Slots inside"  # only for a rectangular case
-HINGED = (LATCHES, SPRINGS, INSIDE_SNAP)
+# Only for a rectangular case
+INSIDE = INSIDE_SNAP, INSIDE_SPRING = "Hinge and inside snap", "Hinge and inside spring catch"
+SLOTS_INSIDE = "Slots inside"
+HINGED = (LATCHES, SPRINGS, *INSIDE)
 FASTENED_BY = {SNAP: "tab", CLIPS: "clip", LATCHES: "latch", SPRINGS: "spring catch", SCREWS: "screw"}
 
+COMPACT, FLUSH = SCREW_PLACES = ["Where the case is smallest", "Inside, nothing sticks out"]
 HINGE, LID_SCREWS = "Hinge and latches", "Lid screws"  # groups
 SPLIT_HEIGHT = Parameter("SplitHeight", "Case", 15.0, "Split height", "Distance from the source plane at which the case splits")
 CLOSING = [
@@ -49,6 +52,11 @@ CLOSING = [
         "LidScrewCount", LID_SCREWS, 0, "Number of screws (0 = automatic)",
         "Screws around the lid. They go to the corners first; 0 for four, or more on a large case",
     ),
+    Parameter(
+        "LidScrewPlaces", LID_SCREWS, SCREW_PLACES, "Places",
+        "Where the case is smallest: posts use the space that the contents leave free, and may stick out of the walls. "
+        "Inside: the case is larger instead, so that its outside is as smooth as with other lids",
+    ),
     SCREW_DIAMETER.but(name="LidScrewDiameter", group=LID_SCREWS),
     SCREW_LENGTH.but(name="LidScrewLength", group=LID_SCREWS, tip=SCREW_LENGTH.tip + ". Heads are sunk into a deep lid; longer screws less"),
     SCREW_HEAD.but(name="LidScrewHead", group=LID_SCREWS),
@@ -73,11 +81,13 @@ def shell(obj, **more):
         hooks=obj.Closure in HINGED,
         spring=obj.Closure == SPRINGS,
         inside_snap=obj.Closure == INSIDE_SNAP,
+        inside_spring=obj.Closure == INSIDE_SPRING,
         slots=obj.HingeStyle == SLOTS,
         slots_inside=obj.HingeStyle == SLOTS_INSIDE,
         pins=obj.HingeStyle == PINS,
         flat_latch=obj.LatchStyle == FLAT,
         screws=obj.Closure == SCREWS,
+        screws_inside=obj.LidScrewPlaces == FLUSH,
         lid_screw_length=obj.LidScrewLength.Value,
         **lid_screws(obj),
     )
@@ -109,7 +119,7 @@ class ShellCase(Case):
         pivots = latch or hinged and obj.HingeStyle == PINS
         nuts = obj.LidScrewInto == NUTS
         return {
-            HINGE: hinged, "LatchCount": obj.Closure != INSIDE_SNAP, "LatchStyle": latch, **dict.fromkeys(PIVOT_PARAMETERS, pivots),
+            HINGE: hinged, "LatchCount": obj.Closure not in INSIDE, "LatchStyle": latch, **dict.fromkeys(PIVOT_PARAMETERS, pivots),
             "NutClearance": pivots or self.screwed(obj) and nuts,
             LID_SCREWS: self.screwed(obj), **dict.fromkeys(("LidInsertHole", "LidInsertLength"), not nuts),
             **dict.fromkeys(("TabWidth", "TabSpacing", "SnapEngagement"), obj.Closure != SCREWS),
@@ -148,10 +158,10 @@ class OutlineCase(ShellCase):
         if found.inner:
             found.warnings.append("Holes inside the outline are ignored.")
         params = shell(obj, **parameters.values(obj, total_height="TotalHeight", split_height="SplitHeight"))
-        result = outline_case.build(found.outer, params)
+        result = outline_case.build_high_enough(found.outer, params)
         obj.Frame = found.frame
         obj.TabCount = len(result.tabs)
-        self.store(obj, result, found.warnings, naming.for_outline(result, params, Outline(found.outer), found.edges))
+        self.store(obj, result, found.warnings, naming.for_outline(result, result.shell, Outline(found.outer), found.edges, skin=result.skin))
 
     def summary(self, obj):
         kind = FASTENED_BY[obj.Closure]

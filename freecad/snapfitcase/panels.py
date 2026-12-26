@@ -133,12 +133,25 @@ class CasePanel:
         """Show values that changed without being typed: results of formulas, and the usual sizes
         for a newly chosen battery or screw."""
         for name, widget in self.inputs.items():
-            if name == but or isinstance(widget, QtWidgets.QComboBox):
+            if name == but:
+                continue
+            if isinstance(widget, QtWidgets.QComboBox):
+                self.show_choices(widget, name)
                 continue
             kind = "checked" if isinstance(widget, QtWidgets.QCheckBox) else "value"
             now = getattr(self.case, name)
             if abs(number(now) - number(widget.property(kind))) > 1e-9:
                 set_silently(widget, kind, now)
+
+    def show_choices(self, widget, name):
+        """Some depend on another choice."""
+        choices = self.case.getEnumerationsOfProperty(name)
+        if choices != [widget.itemText(i) for i in range(widget.count())]:
+            widget.blockSignals(True)
+            widget.clear()
+            widget.addItems(choices)
+            widget.setCurrentText(getattr(self.case, name))
+            widget.blockSignals(False)
 
     def recompute(self):
         self.doc.recompute()

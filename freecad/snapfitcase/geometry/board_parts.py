@@ -9,6 +9,7 @@ import Part
 from . import clips, hinges, latches, screw_posts
 from .boards import NUT_BELOW, POSTS, SIDES, THROUGH, Wall
 from .screws import LENGTHS, bridged_hole, counted, nut_from_side
+from .shell import fitted
 from .solids import UP, cylinder, on_slope, round_up, shifted, solid_on
 
 
@@ -17,9 +18,9 @@ def with_lid(shell, split, room):
     shell = replace(shell, split_height=split)
     parting = shell.parting
     total = max(room, parting + 6 * shell.nozzle + shell.clearance - shell.top + 0.1, parting + 0.5)
-    if shell.slots_inside:
+    if shell.hooks and shell.slots_inside:
         total = max(total, parting + hinges.Tongue(shell).crest - shell.top)
-    if shell.hooks and not shell.spring and not shell.inside_snap:  # hung lower than the lid's edge if that is far up
+    if shell.hooks and not (shell.spring or shell.inside_snap or shell.inside_spring):  # hung lower than the lid's edge if that is far up
         total, drop = latches.hang_beside(shell, total)
         shell = replace(shell, latch_drop=drop)
     elif shell.clips:
@@ -29,8 +30,17 @@ def with_lid(shell, split, room):
     return replace(shell, total_height=total)
 
 
-def add_shell(made, result):
-    """Take over the outline case; returns its hardware."""
+def base_and_lid(build, shell, split, room, p, result):
+    """build(their parameters), as high as the closure needs; its result goes into that of the case.
+
+    Returns the hardware for the lid."""
+
+    def grow(heights, more, total):
+        return heights[0] + more, (max(heights[1], with_lid(shell, *heights).total_height) + total if total else heights[1])
+
+    made, low = fitted(lambda heights: build(with_lid(shell, *heights)), (split, room), grow)
+    if p.split and made.shell.split_height > p.split + 1e-6 and low:
+        result.warnings.append(f"Split height cannot be {p.split:g} mm; {made.shell.split_height:.2f} mm is the least for {low.reason}.")
     for name, value in vars(made).items():
         if name not in ("warnings", "hardware"):
             setattr(result, name, value)

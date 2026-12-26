@@ -28,6 +28,9 @@ N06 = dict(nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=2.4)
 HOOKS = dict(hooks=True)
 SPRING = dict(hooks=True, spring=True)
 INSIDE = dict(hooks=True, inside_snap=True)
+CATCH = dict(hooks=True, inside_spring=True)
+SCREWS = dict(screws=True)
+FLUSH = dict(screws=True, screws_inside=True)
 
 
 def board(w, h, inset, d=3.2, more=(), corners=4):
@@ -58,6 +61,23 @@ VARIANTS = {
     "in_snap_n06": (board(80, 60, 4), "AA", 2, dict(slots=True, **N06, **INSIDE), {}),
     "in_latch": (board(70, 50, 3.5), "AA", 2, dict(slots_inside=True, latch_on_base=True, flat_latch=True, **HOOKS), {}),
     "in_spring": (board(70, 50, 3.5), "AA", 2, dict(slots_inside=True, gasket=1.6, hinge_side=1, **SPRING), {}),
+    "in_catch": (board(70, 50, 3.5), "AA", 2, CATCH, {}),
+    "in_catch_slots": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, slots_inside=True, **CATCH), {}),
+    "in_catch_pins": (board(70, 50, 3.5), "AA", 2, dict(pins=True, hinge_side=1, **CATCH), {}),
+    "in_catch_n06": (board(80, 60, 4), "AA", 2, dict(**N06, **CATCH), {}),
+    "channels": (board(70, 50, 3.5), "AA", 2, {}, {}),
+    "channels_three": (board(100, 80, 4), "AA", 3, dict(gasket=1.6, **HOOKS), {}),
+    "channels_one": (board(40, 60, 3), "18650", 1, {}, dict(nuts=True)),
+    "channels_tight": (board(60, 40, 3), "AA", 2, {}, dict(holder=2.0)),
+    "screws_in_corners": (board(70, 50, 3.0), "AA", 2, SCREWS, {}),
+    "screws_long_board": (board(110, 45, 3.5), "AA", 2, dict(screw_count=6, **SCREWS), {}),
+    "screws_nuts": (board(70, 50, 3.0), "AA", 2, dict(nuts=True, **SCREWS), {}),
+    "screws_small_board": (board(25, 20, 2.5, 2.0), "AA", 2, SCREWS, {}),
+    "flush": (board(70, 50, 3.0), "AA", 2, FLUSH, {}),
+    "flush_gasket": (board(70, 50, 3.0), "AA", 2, dict(gasket=1.6, **FLUSH), {}),
+    "flush_nuts": (board(70, 50, 3.0), "AA", 2, dict(nuts=True, **FLUSH), {}),
+    "flush_n06": (board(80, 60, 4), "AA", 2, dict(**N06, **FLUSH), {}),
+    "flush_wanted": (board(60, 40, 3), "AA", 2, FLUSH, dict(length_total=100, width_total=80)),
     "pins": (board(70, 50, 3.0), "AA", 2, dict(gasket=1.6, pins=True, **HOOKS), {}),
     "pins_springs": (board(70, 50, 3.0), "AA", 2, dict(pins=True, **SPRING), {}),
     "screwed": (board(70, 50, 3.0), "AA", 2, dict(gasket=1.6, screws=True), {}),
@@ -162,6 +182,51 @@ def inside_snaps(r, p, expect):
         expect(abs(b.XLength - r0.wide) < 1e-6 and abs(b.YLength - r0.high) < 1e-6, "something stands out")
 
 
+def inside_springs(r, p, expect):
+    """They hold the lid until they are pushed in, and only their teeth touch the base when it opens."""
+    turn = r.lid_motion
+    ajar = lambda angle: moved_by(r.lid, turn * App.Placement(V(), App.Rotation(UP, angle)) * turn.inverse())
+    expect(common(r.lid, r.base) < 0.02, "the closed lid overlaps the base")
+    expect(max(common(ajar(angle), r.base) for angle in (0.5, 1, 1.5, 2.5, 3.5)) > 0.2, "the spring does not hold")
+    for angle in (1.5, 3, 5, 8):
+        deep = [min(q.BoundBox.XLength, q.BoundBox.YLength) for q in ajar(angle).common(r.base).Solids if q.Volume > 0.01]
+        expect(max(deep, default=0) < 1.5 * p.shell.engagement + 0.25, f"the lid jams {max(deep, default=0):.2f} mm deep at {angle} degrees")
+    for angle in (25, 40, 80):
+        expect(common(ajar(angle), r.base) < 0.02, f"the lid jams at {angle} degrees")
+    expect(0 < r.strain < 0.03, f"the springs bend too far: {r.strain:.3f}")
+
+
+def wire_hole(r, p, expect):
+    """Both wires fit through the tray to the board, and there is nothing below."""
+    lay = r.layout
+    x, wide = lay.out * (lay.back + lay.backing + lay.duct / 2), p.cells.wire
+    found = []
+    for k in range(int(-4 * lay.half), int(4 * lay.half) + 1):
+        a, b = (r.turn.multVec(V(x, k / 4 + d, 0)) for d in (-wide / 2, wide / 2))
+        line = Part.makeLine(V(a.x, a.y, r.levels.tray - 1.5), V(a.x, a.y, r.levels.floor + 2)).fuse(
+            Part.makeLine(V(b.x, b.y, r.levels.tray - 1.5), V(b.x, b.y, r.levels.floor + 2)))
+        found.append(min(s.distToShape(line)[0] for s in (r.tray, r.base)) >= wide / 2 - 0.05)
+    expect(any(found), "no way for the wires to the board")
+
+
+def lid_screws_fit(r, p, expect):
+    """The screws have their way, the case is no larger than it must be, and nothing stands out if it should not."""
+    expect(len(r.posts) == (p.shell.screw_count or 4), f"{len(r.posts)} screws")
+    s = r.shell
+    for q in r.posts:
+        rod = Part.makeCylinder(p.shell.screw / 2, s.roof - s.parting + 4, V(q.x, q.y, s.parting - 4))
+        expect(common(rod, r.lid) < 0.01 and common(rod, r.base) < 0.05 * rod.Volume, "no way for a screw")
+        around = q.column(s.split_height - 1.5, s.split_height - 0.5).cut(Part.makeCylinder(q.radius * 0.8, 9, V(q.x, q.y, s.split_height - 5)))
+        expect(p.shell.nuts or common(around, r.base) > 0.9 * around.Volume, "a post is not whole")
+    box = r.base.BoundBox
+    lid = r.lid.BoundBox
+    box.add(lid)
+    outside = box.XLength - r.outer.wide, box.YLength - r.outer.high
+    if p.shell.screws_inside:
+        expect(max(outside) < 1e-4, f"posts stand out: {outside}")
+    return outside
+
+
 def moved_by(shape, placement):
     q = shape.copy()
     q.Placement = placement * q.Placement
@@ -174,6 +239,8 @@ def check(name, spec):
     cells = params(kind, count=count)
     if name == "no_tabs":
         cells = replace(cells, tab_length=0.0)
+    if name.startswith("channels"):
+        cells = replace(cells, tab_length=0.0, channels=True)
     p = bo.BoardParams(cells=cells, shell=shell(**sh), **other)
     r = board_case.build(outline, holes, p, [(f"g{i}", e) for i, e in enumerate(outline.Edges, 1)])
     took = time.time() - t0
@@ -212,7 +279,7 @@ def check(name, spec):
             expect(common(moved(r.tray, d * sign * (c + 0.1)), r.base) > 0.5, "tray is loose")
     # Lifted out, only the teeth of the fingers touch, no deeper than they bend.
     height = r.shell.total_height + 5
-    x0, y1 = r.skin.x0, r.skin.y1
+    x0, y1 = r.main.x0, r.main.y1
     for d in [0.7, 1.5, 3, 6] + [height * k / 8 for k in range(2, 9)]:
         hit = moved(r.tray, UP * d).common(r.base)
         for q in hit.Solids:
@@ -267,10 +334,16 @@ def check(name, spec):
             q.translate(UP * step)
         for n, s in unit:
             expect(common(q, s) < 0.02, f"lid hits {n} when opened by {step}: {common(q, s):.2f}")
-    if p.shell.hooks and not p.shell.spring and not p.shell.inside_snap:
+    if p.shell.hooks and not (p.shell.spring or p.shell.inside_snap or p.shell.inside_spring):
         latch_works(r, p, expect)
     if p.shell.inside_snap:
         inside_snaps(r, p, expect)
+    if p.shell.inside_spring:
+        inside_springs(r, p, expect)
+    if p.cells.channels:
+        wire_hole(r, p, expect)
+    if p.shell.screws:
+        print(f"     {name}: posts stand out {lid_screws_fit(r, p, expect)}")
     # Lines to refer to
     for face, (place, lines) in r.faces.items():
         names = [n for n, _l in lines]
@@ -302,6 +375,8 @@ def check(name, spec):
         expect(r.rotation == 90 and abs(r.offset[0] - 15) < 1e-6, "tray not where it was put")
     if name == "wanted_size":
         expect(abs(r.size[0] - 90) < 1e-6 and abs(r.size[1] - 70) < 1e-6, "not the wanted size")
+    if name == "flush_wanted":
+        expect(abs(r.size[0] - 100) < 1e-4 and abs(r.size[1] - 80) < 1e-4, "not the wanted size")
     if name == "in_snap_wanted":
         expect(abs(r.size[0] - 90) < 1e-6 and abs(r.size[1] - 100) < 1e-6, "not the wanted size")
     if name == "deep":

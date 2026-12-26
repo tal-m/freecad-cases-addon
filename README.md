@@ -57,7 +57,7 @@ face disappears, for example because a sketch line is deleted, FreeCAD marks the
 | Parameter | Meaning |
 |---|---|
 | Total height | Height of the enclosed volume above the source plane |
-| Split height | Where the case splits, above the source plane |
+| Split height | Where the case splits, above the source plane. If it or the total height is too low for the closure, the case gets higher and a note says so |
 | Side wall, bottom, top thickness | Wall thicknesses, added outside the enclosed volume |
 | Gasket thickness | Thickness when closed; 0 means no gasket |
 | Nozzle diameter, layer height | Used to size walls, tabs and the gasket lip |
@@ -75,11 +75,19 @@ face disappears, for example because a sketch line is deleted, FreeCAD marks the
 
 ## Screws
 
-![A lid held by screws](docs/lid-screws.png)
+![A lid held by screws: around an outline, beside the board, and inside](docs/lid-screws.png)
 
 For a case that is rarely opened, such as one for a circuit board: the fewest and simplest parts. The lid is
-held by countersunk or socket cap screws, in posts that stand outside the wall. They go to the corners first,
-where they stick out by 3 to 5 mm.
+held by countersunk or socket cap screws, in posts at the wall. They go to the corners first.
+
+**Places** decides where the posts are:
+
+- **Where the case is smallest** (default): in a board case they use the space inside that the board, batteries and wires
+  leave free, and stick out for the rest, by up to about 5 mm. They are never above the board, as it could not be taken out then,
+  so a stacked case with little free space beside its board gets them outside. Beside the board and batteries, a screw may
+  be up to 45 mm from its corner if that makes the case smaller. A gasket has to go around everything
+  inside, so with one they are outside too, as they are in a case from an outline, where nothing is known of the contents.
+- **Inside, nothing sticks out:** the case is larger instead, with straight sides.
 
 | Lid screws | Meaning |
 |---|---|
@@ -258,6 +266,7 @@ case about 10 mm longer or wider, so if you want no snaps, first consider screws
 | Screw length | 0 picks the shortest common length that fits; the panel shows it |
 | Tray position | *Automatic*, or *Manual* with a rotation and an offset from the board's centre |
 | Bottom of the case on the other side | Turns the case over |
+| Contact wiring | *Tabs through bottom of tray*: the solder tabs of the end contacts stick out above the board. *Wire channels*: wires run inside the tray to one hole above the board; the tray is a few mm longer. *No contact wiring*: only the slots |
 | Total length and width | 0 for as small as possible |
 | Split height | 0 to choose one |
 
@@ -274,10 +283,12 @@ A stacked case usually stands on its lid, with the batteries at the bottom. Its 
 under the lid, so that you open them in the same way as on other cases. Set **Stands on** to *Base* for latches on the lid.
 Nothing else depends on it, and the base is still printed with its floor on the bed.
 
-A board case can have all the closures of a case from an outline, and two more, so that almost nothing sticks out:
+A board case can have all the closures of a case from an outline, and three more, so that almost nothing sticks out:
 
 - **Hinge and inside snap:** snap tabs inside the wall opposite the hinge. That wall is about 3 mm thicker.
-- **Slots inside**, a hinge style for latches, spring catches and inside snaps: the slots are in the wall, which is
+- **Hinge and inside spring catch:** the V-shaped spring of the battery cases, in a pocket in that wall; push its pad in to
+  open. The wall is about 5 mm thicker.
+- **Slots inside**, a hinge style for all of these: the slots are in the wall, which is
   about 1 mm thicker. With inside snaps, prefer another hinge style if you open the case often: the lid swings forward on
   its slots, so the snaps bend more. A note gives the strain.
 
@@ -315,7 +326,7 @@ origin is that of the board sketch.
 
 ## Openings
 
-![The four styles, cut through the middle, and a display's window with mounting posts](docs/openings.png)
+![The first four styles, cut through the middle, the three grills, and a display's window with mounting posts](docs/openings.png)
 
 For connectors, lights, buttons, knobs and displays, in the base or lid of every kind of case:
 
@@ -330,6 +341,10 @@ All shapes in one sketch get the same style; use another sketch for another styl
 | Bevelled | Wider at the outside, at 45°, so that a plug's housing gets closer |
 | Window | A ledge inside to glue a clear pane on; the panel shows the pane's size. In a thin wall it gets a frame |
 | Thin skin | Closed outside, with only two layers left (one line in a side wall), for a light to shine through |
+| Grill | Many small holes, for ventilation or a sensor that needs outside air: *Hexagons*, a *Grid* or *Bars*. *Gap size* and *Bar width* are adjustable |
+
+A grill stays inside the shape you draw. Bars in a side wall stand upright, and those longer than 25 mm are tied together
+in between. In side walls the holes have bridges or shallow roofs no wider than a gap, so keep gaps there below about 10 mm.
 
 With **Circles are: Mounting posts**, circles become posts inside the case instead, for the mounting
 holes of a display or small board. The screw is the smallest whose head does not
@@ -358,6 +373,7 @@ facing the bottom. For the other side, set *Middle, Y* to the board's thickness 
 | USB-C, Micro USB, whole plug | 12.35 x 6.5, 10.6 x 8.5 | *Not checked against a drawing* |
 | LED 3 mm, 5 mm, 5 x 2 mm | | Kingbright drawings |
 | Light behind a thin skin | 5, 5 x 2 | Change to taste |
+| Vent, round or rectangular | 20, 30 x 15 | A grill; change to taste |
 | Button on the board | 3.5 | Omron B3F |
 | Button or switch with 12 or 16 mm thread | 12, 16 | Thread size; *the part's own drawing may ask for more* |
 | Rotary encoder, 7 mm bushing (EC11 type) | 7 | Bourns PEC11R |
@@ -440,7 +456,7 @@ flat latch, put a fingertip behind its free end and pull; one with a lip opens b
     freecadcmd tests/test_battery.py     # CLOSURE=0,1 VARIANTS=aa1,c6 to limit
     freecadcmd tests/test_board.py       # VARIANTS=usual,hooks to limit
     freecadcmd tests/test_beside.py      # VARIANTS=one,two to limit
-    freecadcmd tests/test_openings.py    # PART=walls,posts to limit
+    freecadcmd tests/test_openings.py    # PART=walls,grills,posts to limit
     freecad tests/test_gui.py            # drives the real panel, then exits; PART=batteries, closures, boards, openings, presets or defaults
     freecad tests/test_drag.py           # drags parts; WHICH=snap, clips, latch, spring, slide, hinge, slots, pins, beside or below
 

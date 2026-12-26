@@ -15,7 +15,7 @@ from .hinges import swing
 from .latches import ridge_groove
 from .shell import gasket_room, join
 from .snaps import length_for, percent, risk, strain, tooth
-from .solids import V, block, need, placed, placeholder, round_up, wall_prism
+from .solids import V, block, need, need_split, placed, placeholder, wall_prism
 
 
 class Sizes:
@@ -34,7 +34,7 @@ class Sizes:
         self.width = max(8.0, p.tab_width)
         least = max(self.depth + 1.0, 3.0)
         room = p.parting - p.bed - max(0.8, 3 * p.layer) - 0.4 - self.tail
-        need(room >= least - 1e-6, f"Split height must be at least {round_up(p.split_height + least - room, 10):.1f} mm for spring catches.")
+        need_split(least - room, p.split_height, "spring catches")
         self.length = min(room, max(least, length_for(self.leg, self.catch)))
 
 

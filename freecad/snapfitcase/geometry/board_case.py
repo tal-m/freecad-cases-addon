@@ -19,8 +19,9 @@ from . import board_beside, board_faces, board_rim, tray, tray_place
 from .batteries import OPEN
 from .battery_layout import Layout
 from .battery_plan import levels as battery_levels
-from .board_parts import add_shell, beneath_note, contents, edge_notes, hardware, length_notes, post, post_holes, with_lid
+from .board_parts import base_and_lid, beneath_note, contents, edge_notes, hardware, length_notes, post, post_holes
 from .boards import THROUGH, BoardResult, Fixing, Wall
+from .outline import Rect, rect_around
 from .screws import LENGTHS, SHELF, counted
 from .snaps import tooth
 from .solids import UP, V, cylinder, finished, fused, need, need_not_negative, need_positive, on_slope, round_up, without
@@ -48,7 +49,7 @@ def build(outline, holes, p, named=()):
     p = replace(
         p,
         cells=replace(
-            p.cells, closure=OPEN, side=max(1.2, 3 * n), bottom=p.floor, floor=p.floor, channels=False, nozzle=n, layer=shell.layer,
+            p.cells, closure=OPEN, side=max(1.2, 3 * n), bottom=p.floor, floor=p.floor, wire_hole=0.0, nozzle=n, layer=shell.layer,
             clearance=shell.clearance, engagement=shell.engagement, height_total=0.0, length_total=0.0, width_total=0.0,
         ),
     )
@@ -64,13 +65,15 @@ def build(outline, holes, p, named=()):
         result.fingers = held
     _note_position(p, place, result)
     result.rotation, result.offset, result.raised, result.inside = place.rotation, (place.x, place.y), place.needed, place.inside
-    centre = outline.BoundBox.Center
-    result.shell = replace(_heights(p, sizes, lay, result), hinge_angle=place.hinge)
-    result.turn = App.Placement(V(centre.x + place.x, centre.y + place.y, result.levels.floor), App.Rotation(UP, place.rotation))
+    centre, board = outline.BoundBox.Center, rect_around(outline)
+    heights = _heights(p, sizes, lay, result)
+    turn = App.Rotation(UP, place.rotation)
+    result.turn = App.Placement(V(centre.x + place.x, centre.y + place.y, result.levels.floor) - turn.multVec(lay.inside.centre), turn)
 
-    result.skin = board_rim.skin(place.inside, result.shell, p.cells)
-    result.outer = result.skin.grown(*(shell.side,) * 4)
-    for_latches = add_shell(board_rim.build(place.inside, result.shell, p.cells), result)
+    shell = replace(shell, hinge_angle=place.hinge, contents=_contents(p, sizes, board, result), least_size=(p.length_total, p.width_total))
+    result.main = board_rim.skin(place.inside, shell, p.cells)
+    result.outer = result.main.grown(*(shell.side,) * 4)
+    for_latches = base_and_lid(lambda q: board_rim.build(place.inside, q, p.cells), shell, *heights, p, result)
     adds, cuts = _in_base(p, sizes, result)
     result.base = finished(without(fused(result.base, adds), cuts), "base")
     screws = fixings + result.holders
@@ -100,6 +103,19 @@ def _check(p, holes, result):
         result.warnings.append(f"The board has only {counted(len(holes), 'mounting hole')}, so it may tilt.")
 
 
+def _contents(p, sizes, board, result):
+    """Rects of what is inside, seen from above."""
+    lay, zone = result.layout, max(sizes.zone, sizes.beside)
+    taken = [board, lay.inside.around(p.cells.side).turned(result.turn)]
+    for f in result.fixings:
+        taken.append(Rect(f.hole.x, f.hole.x, f.hole.y, f.hole.y).around(max(f.boss, f.outer, f.post)))
+    for spot in [*result.ribs, *result.fingers, *(h.spot for h in result.holders)]:
+        wall, half = Wall(spot.side, result.inside), spot.width / 2 + 0.6
+        a, b = wall.point(spot.middle - half, 0, 0), wall.point(spot.middle + half, zone, 0)
+        taken.append(Rect(min(a.x, b.x), max(a.x, b.x), min(a.y, b.y), max(a.y, b.y)))
+    return taken
+
+
 def _note_position(p, place, result):
     if p.rotation is not None:
         for name, wanted, got in (("X", p.x, place.x), ("Y", p.y, place.y)):
@@ -108,7 +124,7 @@ def _note_position(p, place, result):
 
 
 def _heights(p, sizes, lay, result):
-    """The parameters of base and lid; the Levels go into the result."""
+    """(split height, room under the lid) at least; the Levels go into the result."""
     shell, c, e = p.shell, p.shell.clearance, p.shell.engagement
     under, plate = p.under, p.under + p.floor
     floor = plate + result.raised
@@ -125,7 +141,7 @@ def _heights(p, sizes, lay, result):
         if p.split < least - 1e-6:
             result.warnings.append(f"Split height cannot be {p.split:g} mm; {round_up(least):.2f} mm is the least with these parameters.")
         split = max(least, p.split)
-    return with_lid(shell, split, max(floor + lay.ceiling, walls + 0.2))
+    return split, max(floor + lay.ceiling, walls + 0.2)
 
 
 # --------------------------------------------------------------------------

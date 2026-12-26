@@ -16,7 +16,7 @@ from .battery_plan import (
 from .outline import Rect, Tab
 from .shell import Blanks
 from .snaps import CANTILEVER, length_for, note_bending, tab_length, tooth
-from .solids import FAR, UP, V, block, fused, need, placed, shifted, turned, wall_prism, x_prism
+from .solids import FAR, UP, V, block, fused, need_split, placed, shifted, turned, wall_prism, x_prism
 
 STOP = 3.0  # width of the stops beside a tab
 
@@ -244,7 +244,7 @@ def _spring_catches(box, xs, width, axis):
     sill = pad - 0.3  # the wall's edge below the pad
     edge = sill - max(1.0, 3 * p.layer) - catch  # of the tooth
     room, least = edge - (0.3 - p.bottom + p.floor), depth + 2 * leg
-    need(room >= least, "The case is too low for a spring catch with this engagement.")
+    need_split(least - room, box.levels.split, "a spring catch with this engagement")
     softness = CANTILEVER / 2  # both legs of the V bend
     length = max(least, min(room, 1.2 * length_for(leg, catch, factor=softness)))
     tip = edge - length

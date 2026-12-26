@@ -8,7 +8,7 @@ import Part
 
 from .outline import place_tabs
 from .shell import gasket_room, join
-from .solids import V, finished, lifted, need, placed, turned, upside_down, wall_prism
+from .solids import V, finished, lifted, need, need_split, need_total, placed, turned, upside_down, wall_prism
 
 WEDGE = math.tan(math.radians(3))  # self-locking slope
 
@@ -32,8 +32,8 @@ def build(outline, p, result, blanks):
     """Lugs on the base and lid, and the clip for them."""
     sizes = Sizes(p, p.tab_width)
     depth = -sizes.bottom + 2 * p.nozzle
-    need(p.parting - depth >= p.bed - 1e-6, f"Split height must be at least {depth - p.bottom - p.gasket:.1f} mm for clips.")
-    need(p.parting + depth <= p.roof + 1e-6, f"Total height must be at least {p.parting + depth - p.top:.1f} mm for clips with this split height.")
+    need_split(depth - (p.parting - p.bed), p.split_height, "clips")
+    need_total(depth - (p.roof - p.parting), p.total_height, "clips at this split height")
     reach = sizes.far + 1
     max_sag = 1.0  # the lugs are trimmed to the inside of the wall, however thin
     tabs, balanced = place_tabs(outline.at(p.side), p.tab_width, p.tab_spacing, max_sag, 0.5, reach, slide=True)

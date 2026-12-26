@@ -5,6 +5,7 @@ Everything is worked out in the frame of the sketch, turned so that z = 0 is the
 wall and z grows into the case.
 """
 
+import math
 from collections import Counter
 from dataclasses import dataclass, field
 
@@ -14,7 +15,8 @@ import Part
 from .screws import around_insert, chosen_insert, counted, holds, smallest_holding
 from .solids import FAR, UP, V, CaseError, cylinder, need, prism, round_up, shifted
 
-OPEN, BEVELLED, WINDOW, SKIN = STYLES = ["Open", "Bevelled", "Window", "Thin skin"]
+OPEN, BEVELLED, WINDOW, SKIN, GRILL = STYLES = ["Open", "Bevelled", "Window", "Thin skin", "Grill"]
+HEXAGONS, GRID, BARS = PATTERNS = ["Hexagons", "Grid", "Bars"]
 EPS = 0.01
 NEAR = 2.0  # how far behind and in front of an opening to look for obstacles
 HALF_TURN = App.Placement(V(), App.Rotation(V(1, 0, 0), 180))
@@ -28,6 +30,9 @@ class Params:
     pane: float = 1.0
     ledge: float = 2.0
     skin: float = 0.0
+    pattern: str = HEXAGONS
+    gap: float = 3.0
+    bar: float = 0.0  # between the gaps, zero for the usual width
     height: float = 5.0
     inserts: bool = True
     screw: float = 0.0  # diameter, zero for the smallest that holds
@@ -101,7 +106,7 @@ class _Work:
 
     def run(self):
         p, result = self.p, self.result
-        opening = {OPEN: self.open, BEVELLED: self.bevelled, SKIN: self.skin, WINDOW: self.window}[p.style]
+        opening = {OPEN: self.open, BEVELLED: self.bevelled, SKIN: self.skin, WINDOW: self.window, GRILL: self.grill}[p.style]
         for face in self.faces:
             opening(face)
         for circle in self.holes:
@@ -140,6 +145,18 @@ class _Work:
         skin = p.skin or (p.nozzle if self.upright else 2 * p.layer)
         need(skin < wall - 1e-6, f"The wall is only {wall:.2f} mm thick, so a skin of {skin:.2f} mm changes nothing.")
         self.cuts.append(self.pocket(face, skin, wall + EPS))
+
+    def grill(self, face):
+        p = self.p
+        need(p.gap > 0, "The gaps of a grill must be more than zero.")
+        bar = p.bar or max(1.2, 3 * p.nozzle)
+        if bar < 2 * p.nozzle - 1e-6:
+            self.warn(f"Bars of {bar:g} mm are weak; {2 * p.nozzle:g} mm or more would be better.")
+        # Bars in a side wall stand upright, to print well, and elsewhere they run the short way.
+        box = face.BoundBox
+        up = V(self.rising.x, self.rising.y) if self.upright else V(0, 1) if box.XLength >= box.YLength else V(1, 0)
+        turn = App.Placement(V(), App.Rotation(V(0, 1), up))
+        self.cuts += [_solid(hole, -EPS, self.wall + EPS) for hole in _grill(face, turn, p.pattern, p.gap, bar)]
 
     def window(self, face):
         p, wall, lip = self.p, self.wall, self.thinnest
@@ -276,6 +293,51 @@ def _solid(face, z0, z1, by0=0.0, by1=0.0):
     if body.Volume < 0:
         body.reverse()
     return body
+
+
+LONGEST = 25.0  # bars without another one across them
+MOST_HOLES = 1000
+
+
+def _grill(face, turn, pattern, gap, bar):
+    """The holes of a grill in a face.  turn: of its upright direction, from y"""
+    straight = face.copy()
+    straight.Placement = turn.inverse() * straight.Placement
+    box = straight.optimalBoundingBox(False)
+    centre = box.Center
+    columns = _shared(box.XLength, gap, bar)
+    if pattern == HEXAGONS:
+        radius, across, along = gap / math.sqrt(3), gap + bar, (gap + bar) * math.sqrt(3) / 2
+        many = math.ceil(box.XLength / across / 2) + 1, math.ceil(box.YLength / along / 2) + 1
+        need(4 * many[0] * many[1] <= 2 * MOST_HOLES, "This grill has too many holes. Make the gaps larger, or the opening smaller.")
+        corners = [(radius * math.sin(k * math.pi / 3), radius * math.cos(k * math.pi / 3)) for k in range(6)]
+        middles = [((i + j % 2 / 2) * across, j * along) for i in range(-many[0], many[0] + 1) for j in range(-many[1], many[1] + 1)]
+    else:
+        high = box.YLength + bar
+        rows = _shared(box.YLength, gap if pattern == GRID else high / math.ceil(high / LONGEST) - bar, bar)
+        need(len(columns[1]) * len(rows[1]) <= MOST_HOLES, "This grill has too many holes. Make the gaps larger, or the opening smaller.")
+        x, y = columns[0] / 2, rows[0] / 2
+        corners = [(-x, -y), (x, -y), (x, y), (-x, y)]
+        middles = [(a, b) for a in columns[1] for b in rows[1]]
+    holes = []
+    for x, y in middles:
+        ring = [V(centre.x + x + a, centre.y + y + b) for a, b in corners]
+        holes.append(Part.Face(Part.makePolygon(ring + ring[:1])))
+    whole = holes[0].Area
+    found = [f for f in straight.common(Part.makeCompound(holes)).Faces if f.Area > 0.15 * whole or len(holes) == 1]
+    need(found, "The opening is too small for a grill with these gaps.")
+    for hole in found:
+        hole.Placement = turn * hole.Placement
+    return found
+
+
+def _shared(size, gap, bar):
+    """(width of the gaps, their middles) across an opening, with bars that are at least this wide between them"""
+    count = int((size + bar) / (gap + bar) + 1e-6)
+    if count < 2:
+        return min(size, gap) if count else size, [0.0]
+    pitch = (size - gap) / (count - 1)
+    return gap, [(i - (count - 1) / 2) * pitch for i in range(count)]
 
 
 def _facets(low, high):

@@ -7,10 +7,11 @@ from dataclasses import replace
 import FreeCAD as App
 
 from . import battery_closures, battery_inside, battery_rim, lid_screws, gasket
-from .batteries import CLOSURES, COVER, EDGES, HINGE_LATCH, HINGE_SPRING, SCREWED, SLIDING, BatteryResult
+from .batteries import CLOSURES, COVER, EDGES, HINGE_LATCH, HINGE_SPRING, SCREWED, SCREWS, SLIDING, BatteryResult
 from .battery_layout import Layout
 from .battery_plan import DRAWER_GRIP, choose, levels, plans, shared, sleeve
 from .screws import counted
+from .shell import fitted
 from .solids import FAR, UP, V, block, finished, need, placeholder, turned, without
 
 
@@ -18,6 +19,20 @@ PARALLEL = "Batteries in parallel must be the same type and equally charged, or 
 
 
 def build(p):
+    """Build all parts.  A case that is too low for its closure becomes higher."""
+    result, low = fitted(_build, p, lambda q, split, total: replace(q, height_total=max(q.height_total, _height(q)) + split + total))
+    if low and p.height_total > 0:
+        result.warnings.append(f"The case height cannot be {p.height_total:g} mm; {result.size[2]:.1f} mm is the least for {low.reason}.")
+    return result
+
+
+def _height(p):
+    """The least one without looking at the closure's parts."""
+    p = replace(p, floor=p.bottom)
+    return _raised(p, Layout(p, []), lid_screws.head(p) if p.closure in SCREWED else None)[2]
+
+
+def _build(p):
     result = BatteryResult()
     need(p.closure in CLOSURES, "Unknown closure.")
     p = replace(p, floor=p.bottom)
@@ -36,7 +51,7 @@ def build(p):
     sideways = angle in (0, 180)
     along = lambda pair: pair[::-1] if sideways else pair  # between (length, width) and the closure's (x, y)
     inner = lay.inside.turned(to)
-    plan, full, least = choose(plans(p, lay, inner, head, not sideways), *along((p.length_total, p.width_total)))
+    plan, full, least = choose(plans(p, lay, inner, head, not sideways), *along((p.length_total, p.width_total)), smallest=p.closure == SCREWS)
     result.size = (*along((full.wide, full.high)), lev.top + p.bottom + lev.under)
     _note_size(p, (*along((least.wide, least.high)), least_height), result)
 

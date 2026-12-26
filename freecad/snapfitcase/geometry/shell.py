@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: MIT
 """The parameters and results that all cases have in common."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import FreeCAD as App
 import Part
 
-from .solids import need, need_not_negative, wall_prism
+from .solids import TooLow, need, need_not_negative, wall_prism
 
 
 @dataclass
@@ -31,6 +31,7 @@ class Params:
     pins: bool = False  # hinge: on screws, which need not come apart
     slots_inside: bool = False  # the same in the wall itself, which is thicker for that; only for a rectangular hollow
     inside_snap: bool = False  # tabs inside the wall opposite the hinge instead of latches; also only for a rectangular one
+    inside_spring: bool = False  # the same with spring catches
     spring: bool = False  # spring catches opposite the hinge instead of latches
     screws: bool = False  # the lid is screwed on
     screw_count: int = 0  # zero to choose one
@@ -41,6 +42,9 @@ class Params:
     insert_hole: float = 3.2
     insert_length: float = 4.0
     clear_side: float = None  # direction in which no posts may stand out
+    screws_inside: bool = False  # the outside goes around the posts, so that they do not stand out
+    contents: list = None  # Rects inside that the posts must leave free; None for all of the hollow
+    least_size: tuple = (0.0, 0.0)  # of the outside, if that goes around the posts
     hinge_side: int = 0
     latch_count: int = 1
     flat_latch: bool = False  # a tail to pull from behind instead of a lip
@@ -55,6 +59,11 @@ class Params:
     @property
     def snaps(self):
         return not (self.hooks or self.clips or self.screws)
+
+    @property
+    def in_walls(self):
+        """Whether the hinge or what holds the lid is inside, in thicker walls."""
+        return self.hooks and (self.inside_snap or self.inside_spring or self.slots_inside)
 
     @property
     def parting(self):
@@ -74,6 +83,7 @@ class Params:
 
 @dataclass
 class Result:
+    shell: Params = None  # as used, if build() may change the heights
     base: Part.Shape = None
     lid: Part.Shape = None
     gasket: Part.Shape = None
@@ -81,6 +91,8 @@ class Result:
     clip_placements: list = field(default_factory=list)
     tabs: list = field(default_factory=list)
     hooks: list = field(default_factory=list)
+    posts: list = field(default_factory=list)  # for the screws of a lid
+    skin: object = None  # Outline that the outside is one side wall from, if it is not the given one
     # How the parts move.  Z is the direction of opening, or the axis it turns about.
     lid_motion: object = field(default_factory=App.Placement)
     lid_angle: float = 0.0  # largest opening angle of a hinged lid
@@ -89,6 +101,21 @@ class Result:
     strain: float = 0.0
     bend: float = 0.0  # how far snap tabs or springs flex
     warnings: list = field(default_factory=list)
+
+
+def fitted(build, p, grow=None):
+    """(build(p), the last TooLow or None).  The case grows until everything fits.
+
+    grow: p for (p, by how much the split is too low, and the total height); the default changes both."""
+    grow = grow or (lambda p, split, total: replace(p, split_height=p.split_height + split, total_height=p.total_height + total))
+    low = None
+    for _ in range(10):
+        try:
+            return build(p), low
+        except TooLow as exc:
+            low = exc
+            p = grow(p, low.split, low.total)
+    raise low
 
 
 @dataclass

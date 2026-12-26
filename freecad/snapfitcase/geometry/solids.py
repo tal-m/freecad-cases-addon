@@ -15,6 +15,14 @@ class CaseError(ValueError):
     """The parameters or outline cannot give a working case."""
 
 
+class TooLow(CaseError):
+    """A height is less than something in the case needs; growing by this much makes room for it."""
+
+    def __init__(self, text, reason, split=0.0, total=0.0):
+        super().__init__(text)
+        self.reason, self.split, self.total = reason, round_up(split, 10), round_up(total, 10)
+
+
 # --------------------------------------------------------------------------
 # Checks
 # --------------------------------------------------------------------------
@@ -23,6 +31,17 @@ class CaseError(ValueError):
 def need(ok, text):
     if not ok:
         raise CaseError(text)
+
+
+def need_split(missing, height, reason):
+    """height: the split height, which is too low by this much"""
+    if missing > 1e-6:
+        raise TooLow(f"Split height must be at least {round_up(height + missing, 10):.1f} mm for {reason}.", reason, split=missing)
+
+
+def need_total(missing, height, reason):
+    if missing > 1e-6:
+        raise TooLow(f"Total height must be at least {round_up(height + missing, 10):.1f} mm for {reason}.", reason, total=missing)
 
 
 def need_positive(**values):

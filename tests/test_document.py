@@ -239,11 +239,18 @@ def springs():
     expect(case.TabCount == 2 and not copies(doc), "two spring catches, no copies")
     case.SplitHeight = 5
     doc.recompute()
-    expect(not case.isValid() and "Split height must be at least" in case.getStatusString(), "refuses a base that is too low")
-    least = float(case.getStatusString().split("at least ")[1].split(" mm")[0])
+    expect(case.isValid() and "Split height is" in case.Notes, f"a base that is too low becomes higher: {case.Notes}")
+    least = float(case.Notes.split("Split height is ")[1].split(" mm")[0])
     case.SplitHeight = least
     doc.recompute()
-    expect(case.isValid(), f"and the height it asks for works: {least}")
+    expect(case.isValid() and "Split height is" not in case.Notes, f"and the height it gives needs no note: {least}")
+    # With any closure, a very low case becomes as high as it has to be
+    case.TotalHeight, case.SplitHeight = 8, 5
+    for closure in case.getEnumerationsOfProperty("Closure"):
+        for style in ("Hooks", "Slots", "Screws") if closure in outline_case.HINGED else ("Hooks",):
+            case.Closure, case.HingeStyle = closure, style
+            joints.update(doc)
+            expect(all(o.isValid() for o in doc.Objects) and ("to make room for" in case.Notes or closure == outline_case.SNAP), f"low, {closure}, {style}: {case.getStatusString()} {case.Notes}")
 
 
 def named(shape, name):
@@ -341,7 +348,7 @@ def recovery():
     # Bad values are reported and recoverable.
     good = case.SplitHeight.Value
     case.setExpression("SplitHeight", None)
-    case.SplitHeight = 0.2
+    case.SplitHeight = 0
     doc.recompute()
     expect(not case.isValid() and "Split height" in case.getStatusString(), "impossible value: " + case.getStatusString())
     case.SplitHeight = good
@@ -723,6 +730,7 @@ def inside():
     for closure, style, clips in (
         (outline_case.INSIDE_SNAP, "Hooks", False), (outline_case.INSIDE_SNAP, "Slots inside", False), (outline_case.LATCHES, "Slots inside", True),
         (outline_case.SPRINGS, "Slots inside", False), (outline_case.INSIDE_SNAP, "Screws", False),
+        (outline_case.INSIDE_SPRING, "Hooks", False), (outline_case.INSIDE_SPRING, "Slots inside", False),
     ):
         case.Closure, case.HingeStyle = closure, style
         joints.update(doc)
@@ -731,15 +739,29 @@ def inside():
         lost += [sk.Label for first, sk, _pad in marks if named(first.Shape, sk.Label.split("#")[0].removeprefix("On ")) != sk.AttachmentSupport[0][1][0]]
         hinge = joints.structure(case).joints["Lid", 0]
         expect(not lost and hinge.JointType == "Revolute" and doc.Clip.Tip.InUse == clips, f"{closure}, {style}: {case.Size} {lost or ''} {case.Notes}")
-        expect(shown["LatchCount"] == (closure != outline_case.INSIDE_SNAP) and case.Size != small, "  with its own settings, and thicker walls")
+        expect(shown["LatchCount"] == (closure not in outline_case.INSIDE) and case.Size != small, "  with its own settings, and thicker walls")
         for face in ("Front", "Back", "Top"):
             plane, body = doc.getObject(face + "Plane"), doc.getObject(board_case.PLACES[face])
             q = body.Tip.Shape
             n = plane.Placement.Rotation.multVec(V(0, 0, 1))
             expect(any(near(n.dot(f.CenterOfMass - plane.Placement.Base), 0) and n.dot(f.normalAt(0, 0)) > 0.999 and f.Area > 200 for f in q.Faces), f"  {face} plane is on its face")
+    case.Closure, sizes = outline_case.SCREWS, []
+    for place in outline_case.SCREW_PLACES:
+        case.LidScrewPlaces = place
+        joints.update(doc)
+        lost = [o.Name for o in doc.Objects if not o.isValid()]
+        lost += [sk.Label for first, sk, _pad in marks if named(first.Shape, sk.Label.split("#")[0].removeprefix("On ")) != sk.AttachmentSupport[0][1][0]]
+        box = doc.Base.Tip.BaseFeature.Shape.BoundBox if hasattr(doc.Base.Tip, "BaseFeature") and doc.Base.Tip.BaseFeature else doc.Base.Tip.Shape.BoundBox
+        sizes.append(case.Size)
+        expect(not lost and case.Proxy.shown(case)["LidScrewPlaces"], f"screws, {place}: {case.Size}, {box.XLength:.1f} x {box.YLength:.1f} {lost or ''} {case.Notes}")
+    expect(sizes[0] == small != sizes[1], "the case is only larger if the screws are inside")
     case.Closure, case.HingeStyle = outline_case.SNAP, "Hooks"
     joints.update(doc)
     expect(case.Size == small and case.isValid(), "and back")
+    case.Connections = "Wire channels"
+    joints.update(doc)
+    shown = case.Proxy.shown(case)
+    expect(all(o.isValid() for o in doc.Objects) and shown["WireDiameter"] and not shown["ContactTabLength"] and "hole" not in case.Notes, f"wires inside the tray: {case.Size} {case.Notes}")
 
 
 def own_defaults():
@@ -840,8 +862,10 @@ def beside():
     doc = App.openDocument(path)
     case, base = doc.BoardCase, doc.Base
     marks = []
-    become(BatteryCount=1, Connections="Connected to the board")
+    expect(case.getEnumerationsOfProperty("Connections") == ["Wire channels", "No contact wiring"], "without a tray, no tabs through it")
+    become(BatteryCount=1, Connections="Wire channels")
     become(Layout=boards.STACKED)
+    become(Connections="Tabs through bottom of tray")
     expect(doc.Tray.Tip.InUse and not doc.BatteryLid.Tip.InUse, "and back to a tray")
 
 

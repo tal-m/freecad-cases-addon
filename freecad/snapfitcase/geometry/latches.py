@@ -12,7 +12,7 @@ import Part
 from . import pivots
 from .shell import gasket_room, join
 from .snaps import MAX_STRAIN, TARGET_STRAIN, percent
-from .solids import V, finished, need, placed, turned, upside_down, wall_prism
+from .solids import V, finished, need, need_split, need_total, placed, turned, upside_down, wall_prism
 
 
 class Sizes(pivots.Pivot):
@@ -129,11 +129,8 @@ def _rise_and_tail(p, z, level, result):
     below, above = z.room(0.0)
     room_base, room_lid = level - p.bed - below, p.roof - level - above
     least = z.ear + 0.2
-    need(room_base >= least - 1e-6, f"Split height must be at least {p.split_height + least - room_base:.1f} mm for latches with these screws.")
-    need(
-        room_lid >= least - 1e-6,
-        f"Total height must be at least {p.total_height + least - room_lid:.1f} mm for latches with these screws and this split height.",
-    )
+    need_split(least - room_base, p.split_height, "the latches and the screws they turn on")
+    need_total(least - room_lid, p.total_height, "the latches and the screws they turn on, at this split height")
     rise = least
     # A flat latch keeps some height for its tail.
     below, above = z.room(4.0 if p.flat_latch else 0.0)
