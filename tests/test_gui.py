@@ -288,6 +288,43 @@ def board_cases():
     expect(len(doc.Objects) == before, "one undo removes the whole case")
 
 
+def defaults():
+    """The page in FreeCAD's preferences"""
+    from freecad.snapfitcase import battery_case, preferences
+
+    group = App.ParamGet(preferences.PATH)
+
+    def in_dialog(action):
+        """Open the preferences on the page, do something there, and press OK."""
+        def act():
+            dialog = QtWidgets.QApplication.activeModalWidget()
+            try:
+                expect(dialog is not None and dialog.findChild(QtWidgets.QWidget, "DefaultNozzleDiameter") is not None, "the page is in the preferences")
+                action(dialog)
+                wait(200)
+                dialog.grab().save(os.path.join(OUT, "preferences.png"))
+            finally:
+                dialog.accept()
+        QtCore.QTimer.singleShot(1500, act)
+        Gui.showPreferences("Case Workbench", 0)
+        wait(300)
+
+    def fill(dialog):
+        f = lambda name: dialog.findChild(QtWidgets.QWidget, "Default" + name)
+        expect(abs(f("NozzleDiameter").property("rawValue") - 0.4) < 1e-9 and f("LatchStyle").currentText() == "Flat", "it shows the built-in defaults")
+        f("NozzleDiameter").setProperty("value", App.Units.Quantity("0.6 mm"))
+        f("ScrewDiameter").setProperty("value", App.Units.Quantity("3 mm"))
+        f("LatchStyle").setCurrentText("Pull lip")
+
+    in_dialog(fill)
+    stored = sorted(key for _kind, key, _value in group.GetContents() or ())
+    expect(stored == ["LatchStyle", "NozzleDiameter", "ScrewDiameter"], f"only what was changed is stored: {stored}")
+    case = battery_case.create(App.newDocument("GuiDefaults"))
+    expect(abs(case.NozzleDiameter.Value - 0.6) < 1e-9 and case.LatchStyle == "Pull lip", "a new case takes them")
+    in_dialog(lambda dialog: dialog.findChild(QtWidgets.QPushButton, "BuiltInDefaults").click())
+    expect(not group.GetContents(), "and the button brings the built-in ones back")
+
+
 def cut_open():
     from freecad.snapfitcase import board_case
 
@@ -426,7 +463,7 @@ def ready_made():
 def main():
     faulthandler.dump_traceback_later(150, file=log)
     try:
-        {"batteries": battery_cases, "closures": closures, "boards": board_cases, "openings": cut_open, "presets": ready_made}.get(os.environ.get("PART"), run)()
+        {"batteries": battery_cases, "closures": closures, "boards": board_cases, "openings": cut_open, "defaults": defaults, "presets": ready_made}.get(os.environ.get("PART"), run)()
     except Exception:
         say("FAIL crashed\n" + traceback.format_exc())
     faulthandler.cancel_dump_traceback_later()

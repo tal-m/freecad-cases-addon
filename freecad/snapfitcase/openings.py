@@ -40,7 +40,7 @@ PARAMETERS = [
         "PostScrewDiameter", "Circles", 0.0, "Screw diameter (0 = smallest)",
         "Nominal diameter of the screws, e.g. 2 for M2; 0 for the smallest whose head does not slip through the mounting holes",
     ),
-    Parameter("PostFastener", "Circles", FASTENERS, "Screw into", "What the screws hold on to in the posts"),
+    Parameter("PostFastener", "Circles", FASTENERS, "Screw into", "What the screws hold on to in the posts", setting="FastenWith"),
     *(p.but(name="Post" + p.name, group="Circles", **USUAL_INSERT[p.name]) for p in INSERT),
 ]
 

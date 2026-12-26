@@ -13,14 +13,18 @@ from .geometry.boards import LAYOUTS, NUT_BELOW, ROUTES, STACKED, TWO_LIDS, UNIT
 from .geometry.cutouts import is_circle
 from .geometry.solids import V
 from .outline_case import SCREWS as MAIN_SCREWS
-from .outline_case import CLOSING, HINGE, LATCHES, PIVOT_PARAMETERS, SPLIT_HEIGHT, ShellCase, lid_screws, shell
+from .outline_case import (
+    CLOSING, HINGE, INSIDE_SNAP, LATCHES, PIVOT_PARAMETERS, SLOTS_INSIDE, SPLIT_HEIGHT, ShellCase, lid_screws, shell,
+)
+from .outline_case import CLOSURES as SHELL_CLOSURES
 from .parameters import (
-    DISTANCE, FASTENERS, HIDDEN, INSERT, INSERTS, NUT_CLEARANCE, NUTS, PINS, PRINTING, READ_ONLY, USUAL_INSERT, WALLS, Parameter,
+    DISTANCE, FASTENERS, HIDDEN, HOOKS, INSERT, INSERTS, NUT_CLEARANCE, NUTS, PINS, PRINTING, READ_ONLY, SLOTS, USUAL_INSERT, WALLS, Parameter,
 )
 
 SNAPS, SCREWS = HOLDING = ["Snaps", "Screws"]
 AUTOMATIC, MANUAL = PLACING = ["Automatic", "Manual"]
 PLACES = {"Bottom": "Base", "Front": "Base", "Back": "Base", "Left": "Base", "Right": "Base", "Top": "Lid"}
+ON_LID, ON_BASE = STANDS = ["Lid (batteries below)", "Base (board below)"]
 ANY = "Automatic"
 ALONG, TOWARD = "Along the board", "Toward the board"
 WIRED = "Connected to the board"
@@ -32,6 +36,11 @@ LAYOUT = [
         "Stacked: the batteries are in a tray above the board, for the smallest footprint. "
         "Side by side: they are next to the board, for a flat case without a tray. "
         "With a separate battery lid the board stays covered while you change batteries",
+    ),
+    Parameter(
+        "StandsOn", "Layout", STANDS, "Stands on",
+        "Which way up a stacked case is used. On its lid the batteries are at the bottom, and latches turn on the base, so that "
+        "they are opened from below as well. It is printed the same way",
     ),
     Parameter(
         "BatterySide", "Layout", [ANY, "Right", "Left", "Back", "Front"], "Batteries at the",
@@ -123,6 +132,17 @@ class BoardCase(CellCase, ShellCase):
         *WALLS,
         *parameters.changed(
             CLOSING,
+            Closure=dict(
+                default=[*SHELL_CLOSURES, INSIDE_SNAP],
+                tip="Snap tabs on the lid, separate slide-on clips, a hinge on one side with latches, spring catches or snaps inside opposite, "
+                "or screws into posts at the corners, for a case that is rarely opened. With snaps inside, the wall there is 3 mm thicker",
+            ),
+            HingeStyle=dict(
+                default=[HOOKS, SLOTS, PINS, SLOTS_INSIDE],
+                tip="Hooks: on the lid, under ledges on the base. Slots: tabs on the lid go into slots behind it. "
+                "Screws: the lid stays on, and turns on a screw and nut in each hinge. "
+                "Slots inside: the slots are in the wall, which is a little thicker for them, and nothing sticks out",
+            ),
             ScrewDiameter=dict(label="Latch and hinge screw diameter"),
             ScrewLength=dict(label="Latch and hinge screw length"),
         ),
@@ -153,6 +173,11 @@ class BoardCase(CellCase, ShellCase):
     def hinged(self, obj, lid="Lid"):
         return obj.BatteryLidType in HINGED if lid == "BatteryLid" else super().hinged(obj)
 
+    def clip_carrier(self, obj):
+        if obj.Closure == LATCHES and obj.Layout == STACKED and obj.StandsOn == ON_LID:
+            return "Base"
+        return super().clip_carrier(obj)
+
     def screwed(self, obj):
         return super().screwed(obj) or obj.Layout == TWO_LIDS and obj.BatteryLidType in SCREWED
 
@@ -166,12 +191,13 @@ class BoardCase(CellCase, ShellCase):
         return {
             **ShellCase.shown(self, obj),
             **CellCase.shown(self, obj),
+            "StandsOn": stacked and obj.Closure == LATCHES,
             **dict.fromkeys(("BatterySide", "BatteriesRun"), not stacked),
             "BatteryLidType": two_lids,
             HINGE: any_hinge,  # for the hinge style
             **dict.fromkeys(PIVOT_PARAMETERS, pivots),
             "HingeSide": main_hinge,
-            "LatchCount": main_hinge,
+            "LatchCount": main_hinge and obj.Closure != INSIDE_SNAP,
             "LidScrewCount": obj.Closure == MAIN_SCREWS,
             "SnapEngagement": obj.Closure != MAIN_SCREWS or stacked or two_lids,
             **dict.fromkeys(("TabWidth", "TabSpacing"), obj.Closure != MAIN_SCREWS or two_lids),
@@ -199,7 +225,7 @@ class BoardCase(CellCase, ShellCase):
         )
         return BoardParams(
             cells=batteries,
-            shell=shell(obj, total_height=0.0, split_height=0.0),
+            shell=shell(obj, total_height=0.0, split_height=0.0, latch_on_base=self.clip_carrier(obj) == "Base"),
             **parameters.values(
                 obj, thickness="BoardThickness", below="BoardToBottom", above="BoardToTray", floor="TrayThickness", route="BoardScrews",
                 insert_hole="InsertHole", insert_length="InsertLength", screw="BoardScrewDiameter", screw_length="BoardScrewLength", spacer="SpacerDiameter",

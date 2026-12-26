@@ -9,7 +9,9 @@ import FreeCAD as App
 import Part
 
 from .batteries import BatteryParams
-from .screws import LENGTHS, around_insert, chosen_insert, clearance_radius, corner_radius, hexagon, holds, nut_size, smallest_holding, socket_head
+from .screws import (
+    LENGTHS, SHELF, around_insert, chosen_insert, clearance_radius, corner_radius, hexagon, holds, nut_size, nut_slot, smallest_holding, socket_head,
+)
 from .shell import Params, Result
 from .solids import UP, V, need, placeholder, prism, round_down, round_up
 
@@ -94,6 +96,7 @@ class BoardResult(Result):
     offset: tuple = (0.0, 0.0)
     raised: float = 0.0  # by how much the batteries are, to make room for nuts or inserts
     inside: object = None  # Rect of the hollow, or of the part under the main lid
+    skin: object = None  # Rect one side wall inside the outside of that; the hollow itself unless the closure is inside
     outer: object = None  # Rect of the whole case, without hinges and the like
     fixings: list = field(default_factory=list)
     levels: object = None
@@ -104,7 +107,6 @@ class BoardResult(Result):
     layout: object = None
     cells: BatteryParams = None  # as used
     shell: Params = None  # as used
-    ring: object = None  # the hollow's outline: front, right, back, left
     faces: dict = field(default_factory=dict)  # {name: (placement, [(line's name, geometry)])}
 
 
@@ -123,6 +125,11 @@ class Wall:
     def prism(self, profile, s0, s1):
         """From (inward, z) points."""
         return prism([self.point(s0, o, z) for o, z in profile], self.along * (s1 - s0))
+
+    @property
+    def inward(self):
+        """The direction away from it, in degrees."""
+        return math.degrees(math.atan2(-self.out.y, -self.out.x))
 
     def spot(self, hole):
         """(position along the wall, distance from it)"""
@@ -251,15 +258,16 @@ class Fixing(_Screw):
         self.head_at = max(lowest, min(highest, ideal - self.length))
 
     def _into_post(self, p):
-        """It ends in an insert in the top of the post, or in a nut put into the bottom of the case."""
+        """It ends in an insert in the top of the post, or in a nut that slides into the post from the side."""
         self.head_at = p.below + p.thickness if p.beside else p.under + self.seat
+        self.blind = p.shell.bed + max(0.8, 2 * p.shell.layer)  # the hole must not go lower
         if p.nuts:
             self.post = self.nut_pocket + self.wall
-            lowest, highest = p.shell.bed, p.below - ROOF - self.nut - 0.5
+            slot = nut_slot(self.d)
+            lowest, highest = max(self.blind + 0.5, slot - self.nut - 0.5), p.below - ROOF - self.nut - 0.5
             missing = lowest - highest
         else:
             self.post = self.around_insert
-            self.blind = p.shell.bed + max(0.8, 2 * p.shell.layer)  # the hole must not go lower
             lowest, highest = self.blind + 0.5, p.below - 0.75 * self.insert_length
             missing = max(lowest - highest, self.blind + self.insert_length + 0.5 - p.below)
         need(missing <= 1e-6, f"Board to bottom must be at least {round_up(p.below + missing):.1f} mm for the {self.part[0].split()[-1]}s below the board.")
@@ -268,6 +276,8 @@ class Fixing(_Screw):
         need(self.length <= self.longest + 1e-6, f"The board's screws can be at most {round_down(self.longest):.1f} mm long for this case.")
         if p.nuts:
             self.nut_at = min(self.head_at - self.length + self.nut + 0.5, p.below - ROOF)
+        # The post needs nothing below this
+        self.post_low = (self.nut_at - slot if p.nuts else p.below - self.insert_length) - SHELF
 
 
 class Holder(_Screw):

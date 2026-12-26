@@ -10,7 +10,7 @@ import re
 
 import FreeCAD as App
 
-from . import parameters
+from . import parameters, preferences
 from .parameters import HIDDEN, READ_ONLY
 
 
@@ -44,7 +44,8 @@ class Case(Proxy):
         for name, value in self.START.items():
             setattr(obj, name, value)
         for name, formula in self.FORMULAS.items():
-            obj.setExpression(name, formula)
+            if not preferences.is_set(name):
+                obj.setExpression(name, formula)
 
     def add_properties(self, obj):
         add = obj.addProperty
@@ -87,6 +88,10 @@ class Case(Proxy):
     def clip_name(self, obj):
         """What the Clip body holds: "Clip", "Latch", or None if it is not used."""
         return None
+
+    def clip_carrier(self, obj):
+        """The part that the clips slide or turn on."""
+        return "Lid" if self.clip_name(obj) == "Latch" else "Base"
 
     def hinged(self, obj, lid="Lid"):
         return False

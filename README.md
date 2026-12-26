@@ -11,9 +11,10 @@ The **Case Workbench** has five buttons:
 - **Board case** holds a circuit board and batteries, above it in a tray or beside it. See
   [Board cases](#board-cases).
 - **Openings** cuts holes and windows in any of these, and adds mounting posts. See [Openings](#openings).
-- **Connector, light, button or display** makes such openings from a list. See [Presets](#presets).
+- **Connector, light, button, knob or display** makes such openings from a list. See [Presets](#presets).
 
-Everything updates when the outline or a parameter changes, and nothing needs supports.
+Everything updates when the outline or a parameter changes, and nothing needs supports. Your own defaults, such as
+the nozzle diameter or the size of screws, go into [the preferences](#your-own-defaults).
 
 Developed and tested with FreeCAD 26.3.
 
@@ -67,7 +68,7 @@ face disappears, for example because a sketch line is deleted, FreeCAD marks the
 | Hinge side | *Latches or spring catch:* 0 puts the hinge on the longest suitable side, 1 on the next, and so on |
 | Hinge style | *Latches or spring catch:* hooks, tabs on the lid that go into slots behind it, or screws |
 | Number of latches or catches | How many opposite the hinge |
-| Latch style | *Hooks and latches:* *Pull lip* sticks out for an easy grip; *Flat* is level with its mounts and a little longer |
+| Latch style | *Hooks and latches:* *Flat* (default) is level with its mounts; *Pull lip* is a little shorter and sticks out for an easy grip |
 | Screw diameter, length | *Latches, or a hinge on screws:* length is without the head, and sets the width of latches and hinges. M2 x 12 by default |
 | Nut clearance | *Latches, or a hinge on screws:* gap per side around the nuts. Follows the fit clearance by default |
 | Teardrop holes | *Latches, or a hinge on screws:* screw holes come to a 45 degree point in each part's printing direction, and nut pockets have a corner there. Turn off for short bridges instead |
@@ -84,10 +85,16 @@ where they stick out by 3 to 5 mm.
 |---|---|
 | Number of screws | 0 for four, or more on a large case |
 | Screw diameter, length | M2 x 8 by default. In a deep lid the heads are sunk as far as needed; with longer screws less |
-| Screw into | Heat-set inserts in the base from above, or nuts from below |
+| Screw into | Heat-set inserts in the base from above, or nuts that slide in from the side |
 | Insert hole, length | 0 for the usual ones |
 
 With a gasket, the posts stop the lid at the right height, so tighten the screws until it rests on them.
+
+## Your own defaults
+
+*Edit > Preferences > Case Workbench* has the defaults for new cases: nozzle, layer height, clearances, wall and gasket
+thickness, tabs, latch style, and the screws of latches, hinges, lids and boards. Existing cases do not change.
+Only what differs from the built-in defaults is stored.
 
 ## Hooks and latches
 
@@ -229,9 +236,13 @@ M2.5 for 3.2 or 3.5 mm. *Screw diameter* sets another one.
 | Screws go | Result | Good for |
 |---|---|---|
 | From the board into the tray | Board and tray are one unit. The nuts or inserts go into the tray from above | A sealed bottom, and access to both sides of the board |
-| From the tray into the case | The board stands on posts in the base, with inserts in their tops, or nuts put in from below | The smallest case; everything from above. Sealed with inserts, not with nuts |
+| From the tray into the case | The board stands on posts in the base, with inserts in their tops, or nuts slid in from the side | The smallest case, with everything from above and a sealed bottom |
 | From below the case into the tray | The same posts, with the screw heads sunk into the bottom | Nuts or inserts that the screws pull tight. The bottom is not sealed |
 | From the tray, nut under the board | One unit, with a loose nut on each screw | No inserts or nut pockets at all |
+
+Near a side wall, a post is only as deep as its insert or nut needs, and hangs on the wall with a 45° slope below it. It
+goes down to the bottom where that takes less plastic, or where there is no wall. *From below the case* always has posts
+that go down.
 
 A unit of board and tray stands on ribs in the base. With **Held in the case by: Snaps** it clicks under
 small ridges; to take it out, pull the tray up, bending its spring fingers inward. With *Screws*, two
@@ -255,13 +266,28 @@ where the nuts, inserts or screw heads need no extra height; otherwise the batte
 which hole is the reason and by how much. Holes under the battery contacts cannot work at all, so then
 the case grows a little, also with a note.
 
+### Which way up, and closures
+
+![Standing on its lid, with latches on the base; and with snaps and slots inside](docs/board-closures.png)
+
+A stacked case usually stands on its lid, with the batteries at the bottom. Its latches therefore turn on the base and click
+under the lid, so that you open them in the same way as on other cases. Set **Stands on** to *Base* for latches on the lid.
+Nothing else depends on it, and the base is still printed with its floor on the bed.
+
+A board case can have all the closures of a case from an outline, and two more, so that almost nothing sticks out:
+
+- **Hinge and inside snap:** snap tabs inside the wall opposite the hinge. That wall is about 3 mm thicker.
+- **Slots inside**, a hinge style for latches, spring catches and inside snaps: the slots are in the wall, which is
+  about 1 mm thicker. With inside snaps, prefer another hinge style if you open the case often: the lid swings forward on
+  its slots, so the snaps bend more. A note gives the strain.
+
 ### Batteries beside the board
 
 ![With one lid and with a separate battery lid, and sections through both](docs/board-beside.png)
 
 **Layout** can also put the batteries next to the board, for a flatter case with a larger footprint and
-no tray or spacers. The board is screwed onto posts, from above into heat-set inserts, or into nuts put
-in from below.
+no tray or spacers. The board is screwed onto posts, from above into heat-set inserts, or into nuts slid
+in from the side.
 
 | Layout | Result | Good for |
 |---|---|---|
@@ -291,7 +317,7 @@ origin is that of the board sketch.
 
 ![The four styles, cut through the middle, and a display's window with mounting posts](docs/openings.png)
 
-For connectors, lights, buttons and displays, in the base or lid of every kind of case:
+For connectors, lights, buttons, knobs and displays, in the base or lid of every kind of case:
 
 1. Activate the Base or Lid body and draw a sketch with closed shapes on an outside plane or face.
 2. Select the sketch and click **Openings**.
@@ -318,7 +344,7 @@ right behind or in front of it, and when a post runs into another part.
 ### Presets
 
 Select a flat outside face of a case's Base or Lid, or one of a board case's planes, and click
-**Connector, light, button or display**. Choose what it is for, where its middle goes and its rotation.
+**Connector, light, button, knob or display**. Choose what it is for, where its middle goes and its rotation.
 You get a fully constrained sketch with openings in the usual style, and with posts for a display.
 Both can be changed like any others: to place it in another way, delete the constraints *X* and *Y* in the
 sketch. Choosing another preset or rotation draws the sketch again.
@@ -334,9 +360,15 @@ facing the bottom. For the other side, set *Middle, Y* to the board's thickness 
 | Light behind a thin skin | 5, 5 x 2 | Change to taste |
 | Button on the board | 3.5 | Omron B3F |
 | Button or switch with 12 or 16 mm thread | 12, 16 | Thread size; *the part's own drawing may ask for more* |
+| Rotary encoder, 7 mm bushing (EC11 type) | 7 | Bourns PEC11R |
+| Rotary encoder, 9 mm bushing and lug | 9, and 3 for the lug | Bourns PEC16 |
+| Rotary encoder on the board, 6 mm shaft | 6 | Bourns PEC11R |
 | OLED 0.91", 0.96", 1.3"; TFT 1.3", 2.8" by Adafruit | screen and holes | Adafruit's board files, newest version |
 | OLED 0.96" with 4 pins | 21.74 x 10.86, holes 23.5 x 23.8 | GoldenMorning GME12864-11 |
 | LCD 16 x 2, 20 x 4 characters | 71.2 x 25.2, 98 x 42 (metal frame) | DisplayModule DM-LCD1602-410, Powertip PC2004-A |
+
+The nut of an encoder clamps the wall, so check that its bushing is long enough: 5 or 7 mm for the PEC11R, less 2.5 mm for
+nut and washer.
 
 Similar-looking parts differ, above all displays from other makers, so measure yours first. Use the *whole
 plug* presets when the wall is so thick, or the socket so far inside, that the plug itself has to go into the wall.
@@ -365,7 +397,7 @@ roofs of nut pockets and sunk socket caps in battery cases.
 
 | Part | Material | Orientation |
 |---|---|---|
-| Base | PETG | Floor on the bed |
+| Base | PETG | Floor on the bed, also if the case stands on its lid |
 | Battery tray | PETG | Floor on the bed |
 | Spacers | PETG | Standing |
 | Lid | PETG | Top on the bed (flip it); the cover of a drawer stands on its closed end |
@@ -377,8 +409,8 @@ Print a small test case first to tune **Fit clearance**: raise it if parts bind,
 they are loose. If the snap is too weak or strong, change **Snap engagement**.
 
 Snap tabs open by pushing up on the skirt's lower edge, one side at a time. Clips slide on
-along the wall and wedge tight; push them back the same way to release. Push the pad of a spring catch in to open it. Latches open by pulling
-the lip at the bottom outward; for flat ones, put a fingertip behind the lower end and pull.
+along the wall and wedge tight; push them back the same way to release. Push the pad of a spring catch in to open it. To open a
+flat latch, put a fingertip behind its free end and pull; one with a lip opens by pulling the lip outward.
 
 ## Limits
 
@@ -399,6 +431,7 @@ the lip at the bottom outward; for flat ones, put a fingertip behind the lower e
   `parameters.py`, `case.py`, `assembly.py` (bodies), `joints.py` (moving parts), `source.py` (reading sketches) and `naming.py` (stable
   names for faces and edges).
 - `commands.py`, `panels.py`, `views.py`: the buttons, the panels and the tree.
+- `preferences.py`, `preference_page.py`: the user's own defaults, and the page to set them.
 
 ## Tests
 
@@ -408,8 +441,8 @@ the lip at the bottom outward; for flat ones, put a fingertip behind the lower e
     freecadcmd tests/test_board.py       # VARIANTS=usual,hooks to limit
     freecadcmd tests/test_beside.py      # VARIANTS=one,two to limit
     freecadcmd tests/test_openings.py    # PART=walls,posts to limit
-    freecad tests/test_gui.py            # drives the real panel, then exits; PART=batteries, closures, boards, openings or presets
-    freecad tests/test_drag.py           # drags parts; WHICH=snap, clips, latch, spring, slide, hinge, slots, pins or beside
+    freecad tests/test_gui.py            # drives the real panel, then exits; PART=batteries, closures, boards, openings, presets or defaults
+    freecad tests/test_drag.py           # drags parts; WHICH=snap, clips, latch, spring, slide, hinge, slots, pins, beside or below
 
 ## License
 

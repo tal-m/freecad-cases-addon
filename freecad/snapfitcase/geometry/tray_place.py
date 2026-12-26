@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from . import board_rim
 from .boards import Holder, Spot, Wall
 from .outline import Rect
 from .snaps import length_for, strain
@@ -48,6 +49,7 @@ class Place:
     needed: float = math.inf  # how far the batteries have to be raised
     culprit: object = None  # the Fixing that they are raised for
     inside: Rect = None
+    hinge: float = None  # direction of its side, if the size of the case depends on it
 
     @property
     def area(self):
@@ -126,10 +128,18 @@ class _Search:
                     beside, zone = (sizes.beside, sizes.zone) if axis == pair else (0.0, sizes.clear)
                     board.append(self.board[k] + 2 * beside)
                     tray.append(lying[k] + 2 * zone)
-                    size.append(max(board[k], tray[k], (p.length_total, p.width_total)[k] - 2 * p.shell.side) + extra[k])
+                    size.append(max(board[k], tray[k]))
+                outer, hinge = self._outer(*size)
+                size = [max(s, s + total - o) + e for s, total, o, e in zip(size, (p.length_total, p.width_total), outer, extra)]
                 slack = [max(0.0, s - (a + b) / 2) for s, a, b in zip(size, board, tray)]
-                found.append(Place(rotation, pair, *size, slack, tray))
+                found.append(Place(rotation, pair, *size, slack, tray, hinge=hinge))
         return found
+
+    def _outer(self, wide, high):
+        """((outside length, width), the hinge's side if that matters) for a hollow of this size."""
+        shell, room = self.p.shell, Rect(0, wide, 0, high)
+        whole = board_rim.skin(room, shell, self.p.cells).grown(*(shell.side,) * 4)
+        return (whole.wide, whole.high), board_rim.hinge_angle(room, shell) if board_rim.is_inside(shell) else shell.hinge_angle
 
     def _settle(self, place, step=STEP):
         """Find the tray's best position for this rotation and size."""

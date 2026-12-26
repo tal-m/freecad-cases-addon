@@ -58,7 +58,8 @@ def build(p):
     if result.clip is None:
         result.clip, result.clip_placements = placeholder(), [App.Placement()]
 
-    _turn_back(result, to.inverse())
+    result.turn = to.inverse()
+    turn_back(result, result.turn)
     result.contents = battery_inside.contents(p, lay)
     result.contacts = contacts(p, lay)
     if p.parallel and p.count > 1:
@@ -123,9 +124,8 @@ def _let_wires_out(box, base, lid, full, to, sideways):
     return base.cut([turned(cut, to) for cut in battery_inside.wire_exit(p, lay, y, z, thick)]), lid
 
 
-def _turn_back(result, turn):
-    """Into the frame of the batteries."""
-    result.turn = turn
+def turn_back(result, turn):
+    """Out of the frame of the closure, which has the hinge at the back."""
     result.base, result.lid, result.gasket = (turned(shape, turn) for shape in (result.base, result.lid, result.gasket))
     if not turn.isIdentity():
         result.clip_placements = [turn * placement for placement in result.clip_placements]

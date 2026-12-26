@@ -86,6 +86,13 @@ def wall_prism(profile, x0, x1, rise=0.0):
     return prism([V(x0, -out, z) for out, z in profile], V(x1 - x0, 0, rise))
 
 
+def on_slope(back, front, low, high):
+    """Profile of something that stands out from a wall and needs no floor: its underside slopes at 45 degrees.
+
+    back: inside the wall; front: how far it stands out; low: height of the front's lower edge."""
+    return [(back, low - front + back), (front, low), (front, high), (back, high)]
+
+
 def block(x0, x1, y0, y1, z0, z1):
     x0, x1 = min(x0, x1), max(x0, x1)
     return Part.makeBox(x1 - x0, y1 - y0, z1 - z0, V(x0, y0, z0))

@@ -17,7 +17,7 @@ import Part
 from test_battery import params
 from test_geometry import common, moved, overhang
 
-from freecad.snapfitcase.geometry import board_case, outline_case
+from freecad.snapfitcase.geometry import board_case, board_rim
 from freecad.snapfitcase.geometry import boards as bo
 from freecad.snapfitcase.geometry.shell import Params
 from freecad.snapfitcase.geometry.solids import CaseError
@@ -27,6 +27,7 @@ UP = V(0, 0, 1)
 N06 = dict(nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=2.4)
 HOOKS = dict(hooks=True)
 SPRING = dict(hooks=True, spring=True)
+INSIDE = dict(hooks=True, inside_snap=True)
 
 
 def board(w, h, inset, d=3.2, more=(), corners=4):
@@ -48,6 +49,15 @@ VARIANTS = {
     "usual": (board(70, 50, 3.5), "AA", 2, {}, {}),
     "usual_nuts": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6), dict(nuts=True)),
     "hooks": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, **HOOKS), {}),
+    "hooks_down": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, latch_on_base=True, flat_latch=True, **HOOKS), {}),
+    "pins_down": (board(70, 50, 3.0), "AA", 2, dict(latch_on_base=True, flat_latch=True, pins=True, latch_count=2, **HOOKS), {}),
+    "in_snap": (board(70, 50, 3.5), "AA", 2, INSIDE, {}),
+    "in_snap_slots": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, slots_inside=True, **INSIDE), {}),
+    "in_snap_pins": (board(70, 50, 3.5), "AA", 2, dict(pins=True, hinge_side=2, **INSIDE), {}),
+    "in_snap_wanted": (board(60, 40, 3), "AA", 2, dict(slots_inside=True, **INSIDE), dict(length_total=90, width_total=100)),
+    "in_snap_n06": (board(80, 60, 4), "AA", 2, dict(slots=True, **N06, **INSIDE), {}),
+    "in_latch": (board(70, 50, 3.5), "AA", 2, dict(slots_inside=True, latch_on_base=True, flat_latch=True, **HOOKS), {}),
+    "in_spring": (board(70, 50, 3.5), "AA", 2, dict(slots_inside=True, gasket=1.6, hinge_side=1, **SPRING), {}),
     "pins": (board(70, 50, 3.0), "AA", 2, dict(gasket=1.6, pins=True, **HOOKS), {}),
     "pins_springs": (board(70, 50, 3.0), "AA", 2, dict(pins=True, **SPRING), {}),
     "screwed": (board(70, 50, 3.0), "AA", 2, dict(gasket=1.6, screws=True), {}),
@@ -91,8 +101,71 @@ VARIANTS = {
     "screws_m2": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, **SPRING), dict(holder=2.0, nuts=True)),
     "screws_n06": (board(80, 60, 4), "AA", 2, N06, dict(holder=2.5)),
     "screws_small": (board(45, 18, 1.8, 2.0), "14500", 1, {}, dict(holder=2.0, nuts=True)),
+    "posts_high": (board(70, 50, 3.5), "AA", 2, {}, dict(route=bo.POSTS, below=20.0)),
+    "posts_high_nuts": (board(70, 50, 3.0), "AA", 2, {}, dict(route=bo.POSTS, below=20.0, nuts=True)),
+    "screws_high": (board(70, 50, 3.5), "AA", 2, {}, dict(holder=2.0, below=20.0)),
     "no_tabs": (board(70, 50, 3.5), "AA", 2, {}, dict(above=6.0)),
 }
+
+
+def sunk_roof(p, f):
+    """Largest area of the bridges over a nut or screw head in the base."""
+    if p.route == bo.THROUGH:
+        return math.pi * (f.head / 2 + 0.2) ** 2
+    return 2 * f.nut_across * (f.post + f.nut_pocket) if p.nuts and (p.beside or p.route == bo.POSTS) else 0.0
+
+
+def nut_goes_in(p, f, r):
+    """Whether a nut slides from the middle of the room to its place, without falling through or turning there."""
+    ways = []
+    for angle in range(0, 360, 90):
+        along = App.Rotation(UP, angle)
+        at = lambda out: App.Placement(V(f.hole.x, f.hole.y, f.nut_at - f.nut - 0.05) + along.multVec(V(out, 0, 0)), along)
+        nut = Part.makePolygon([V(f.nut_radius * math.cos(k * math.pi / 3), f.nut_radius * math.sin(k * math.pi / 3)) for k in range(7)])
+        nut = Part.Face(nut).extrude(UP * f.nut)
+        put = lambda out: nut.transformed(at(out).toMatrix(), True)
+        ways.append(all(common(put(out), r.base) < 0.01 for out in (0, 1, 2, 4, 6, 8)))
+        held = common(moved(put(0), UP * -0.6), r.base) > 0.2 * f.nut
+    return any(ways) and held
+
+
+def latch_works(r, p, expect):
+    """It turns on the right part, holds the other one, and swings free of both."""
+    turn, level = r.clip_placements[0] * r.clip_motion, r.shell.parting - r.shell.latch_drop
+    expect((turn.Base.z < level) == p.shell.latch_on_base, "the latch turns on the wrong part")
+    latch = r.clip.copy()
+    latch.Placement = r.clip_placements[0] * latch.Placement
+    box = latch.BoundBox
+    expect(box.ZMin > r.shell.bed - 0.01 and box.ZMax < r.shell.roof + 0.01, "the latch is longer than the case is high")
+    for angle in (0, 5, 20, 45, 70, 95):
+        q = latch.copy()
+        q.Placement = turn * App.Placement(V(), App.Rotation(UP, angle)) * turn.inverse() * q.Placement
+        for n, s in (("base", r.base), ("lid", r.lid)):
+            expect(common(q, s) < 0.02, f"latch at {angle} degrees hits the {n}")
+    outward = r.tabs[0].placement.Rotation.multVec(V(0, -1, 0))
+    reach = lambda s: max(v.Point.dot(outward) for v in s.Vertexes)
+    expect(reach(q) > reach(latch) + 5, "the latch does not swing outward")
+
+
+def inside_snaps(r, p, expect):
+    """They hold the lid, bend within limits, and nothing stands out but the lip and the hinge."""
+    turn = r.lid_motion
+    ajar = lambda angle: moved_by(r.lid, turn * App.Placement(V(), App.Rotation(UP, angle)) * turn.inverse())
+    expect(common(r.lid, r.base) < 0.02, "the closed lid overlaps the base")
+    expect(common(ajar(1.5), r.base) > 0.2, "the snaps do not hold")
+    for angle in (12, 20, 40, 80):
+        expect(common(ajar(angle), r.base) < 0.02, f"the lid jams at {angle} degrees")
+    slots = p.shell.slots or p.shell.slots_inside
+    expect(r.strain < 0.02 or slots and r.strain < 0.045 and any("another hinge style" in w for w in r.warnings), f"the snaps bend too far: {r.strain:.3f}")
+    r0, b = r.outer, r.base.BoundBox
+    if p.shell.slots_inside:
+        expect(abs(b.XLength - r0.wide) < 1e-6 and abs(b.YLength - r0.high) < 1e-6, "something stands out")
+
+
+def moved_by(shape, placement):
+    q = shape.copy()
+    q.Placement = placement * q.Placement
+    return q
 
 
 def check(name, spec):
@@ -114,10 +187,9 @@ def check(name, spec):
         expect(s.isValid() and len(s.Solids) == 1 and s.isClosed(), f"{n} is not a valid solid")
     e, c = p.shell.engagement, p.shell.clearance
     # Overhangs of the outline case's own parts are its tests' business; here what was added.
-    plain = outline_case.build(r.ring, r.shell)
-    # Sunk nuts and screw heads have a roof, printed as bridges.
-    sunk = {bo.THROUGH: lambda f: f.head / 2 + 0.2, bo.POSTS: lambda f: f.nut_pocket if p.nuts else 0.0}.get(p.route, lambda f: 0.0)
-    roofs = sum(math.pi * sunk(f) ** 2 for f in r.fixings)
+    plain = board_rim.build(r.inside, r.shell, r.cells)
+    # Slots for nuts and sunk screw heads have a roof, printed as bridges.
+    roofs = sum(sunk_roof(p, f) for f in r.fixings)
     expect(overhang(r.base, UP) - overhang(plain.base, UP) < roofs + 0.05, f"base overhang {overhang(r.base, UP):.2f}")
     expect(overhang(r.tray, UP) < 0.05, f"tray overhang {overhang(r.tray, UP):.2f}")
 
@@ -140,7 +212,7 @@ def check(name, spec):
             expect(common(moved(r.tray, d * sign * (c + 0.1)), r.base) > 0.5, "tray is loose")
     # Lifted out, only the teeth of the fingers touch, no deeper than they bend.
     height = r.shell.total_height + 5
-    x0, y1 = r.inside.x0, r.inside.y1
+    x0, y1 = r.skin.x0, r.skin.y1
     for d in [0.7, 1.5, 3, 6] + [height * k / 8 for k in range(2, 9)]:
         hit = moved(r.tray, UP * d).common(r.base)
         for q in hit.Solids:
@@ -164,7 +236,8 @@ def check(name, spec):
             top = p.below if f in r.fixings else r.levels.tray
             end = f.head_at - f.length
             if p.nuts and f in r.fixings:
-                expect(-p.shell.bottom - 1e-6 <= end <= f.nut_at - f.nut and p.below - f.nut_at >= bo.ROOF - 1e-6, "nut out of reach")
+                expect(end <= f.nut_at - f.nut and p.below - f.nut_at >= bo.ROOF - 1e-6, "nut out of reach")
+                expect(nut_goes_in(p, f, r), f"no way in for the nut at {f.hole.name}")
                 roof = column(f.nut_across - 0.1, f.nut_at + 2 * p.shell.layer, p.below).cut(column(f.bore + 0.05, f.nut_at, p.below))
                 expect(common(roof, r.base) > 0.98 * roof.Volume, "nothing above the nut")
             else:
@@ -172,8 +245,8 @@ def check(name, spec):
                 expect(common(column(f.insert_hole / 2 - 0.05, top - f.insert_length, top), r.base) < 0.02, "insert does not fit")
                 ring = column(f.insert_hole / 2 + 1.1, top - f.insert_length, top).cut(column(f.insert_hole / 2 + 0.05, 0, top))
                 expect(common(ring, r.base) > 0.9 * ring.Volume, "little plastic around an insert in the base")
-                floor = column(f.d / 2, -p.shell.bottom, -p.shell.bottom + 0.7)
-                expect(common(floor, r.base) > 0.99 * floor.Volume, "hole through the bottom")
+            floor = column(f.d / 2, -p.shell.bottom, -p.shell.bottom + 0.7)
+            expect(common(floor, r.base) > 0.99 * floor.Volume, "hole through the bottom")
         if p.route == bo.THROUGH:
             seat = column(f.head / 2 - 0.05, f.head_at + 2 * p.shell.layer, p.below).cut(column(f.bore + 0.05, f.head_at, p.below))
             expect(f.head_at - f.head_height >= -p.shell.bottom and common(seat, r.base) > 0.98 * seat.Volume, "nothing for the screw head")
@@ -194,6 +267,10 @@ def check(name, spec):
             q.translate(UP * step)
         for n, s in unit:
             expect(common(q, s) < 0.02, f"lid hits {n} when opened by {step}: {common(q, s):.2f}")
+    if p.shell.hooks and not p.shell.spring and not p.shell.inside_snap:
+        latch_works(r, p, expect)
+    if p.shell.inside_snap:
+        inside_snaps(r, p, expect)
     # Lines to refer to
     for face, (place, lines) in r.faces.items():
         names = [n for n, _l in lines]
@@ -218,10 +295,15 @@ def check(name, spec):
         expect(r.raised > 0 and any("raised" in w for w in r.warnings), "should be raised, with a note")
     if name in ("posts", "through", "nut_below", "screws", "screws_m2"):
         expect(not [w for w in r.warnings if "wall" not in w], "should need no notes")
+    if name.endswith(("_high", "_high_nuts")):
+        near = [V(f.hole.x, f.hole.y, 1.0) for f in (r.holders or r.fixings)]
+        expect(not any(r.base.isInside(q, 1e-6, True) for q in near), "a post goes down to the floor")
     if name == "fixed":
         expect(r.rotation == 90 and abs(r.offset[0] - 15) < 1e-6, "tray not where it was put")
     if name == "wanted_size":
         expect(abs(r.size[0] - 90) < 1e-6 and abs(r.size[1] - 70) < 1e-6, "not the wanted size")
+    if name == "in_snap_wanted":
+        expect(abs(r.size[0] - 90) < 1e-6 and abs(r.size[1] - 100) < 1e-6, "not the wanted size")
     if name == "deep":
         expect(any("Split height" in w for w in r.warnings), "should note the split height")
     print(f"{'FAIL' if bad else 'ok  '} {name} {' x '.join(f'{v:.1f}' for v in r.size)} rot={r.rotation} raised={r.raised} {took:.1f}+{time.time() - t0 - took:.1f}s {'; '.join(bad)} {r.hardware} {r.warnings or ''}")

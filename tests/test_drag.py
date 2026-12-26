@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Drags parts of the assembly with the mouse.
 
-Run with: freecad tests/test_drag.py   (env WHICH=snap, clips, latch, spring, slide, hinge, slots or pins; TILT=1; SHOTS=folder)
+Run with: freecad tests/test_drag.py   (env WHICH=snap, clips, latch, spring, slide, hinge, slots, pins, beside or below; TILT=1; SHOTS=folder)
 """
 
 import faulthandler
@@ -13,7 +13,7 @@ import traceback
 import FreeCAD as App
 import FreeCADGui as Gui
 import Part
-from freecad.snapfitcase import battery_case, board_case, outline_case
+from freecad.snapfitcase import battery_case, board_case, joints, outline_case
 from freecad.snapfitcase.geometry import batteries, boards
 from PySide import QtCore, QtGui, QtWidgets
 
@@ -92,6 +92,7 @@ def run():
     doc.recompute()
     case = outline_case.create(doc, sk)
     case.GasketThickness, case.Closure, case.LatchCount = 1.6, KIND, 2
+    case.LatchStyle = "Pull lip"  # a flat one is pulled in below()
     if KIND == outline_case.SPRINGS:
         case.HingeStyle = "Slots"
     doc.recompute()
@@ -202,9 +203,7 @@ def battery_cases():
     Gui.ActiveDocument.resetEdit()
 
 
-def beside():
-    """WHICH=beside: the battery lid of a board case, with the main lid closed."""
-    Gui.getMainWindow().resize(1300, 900)
+def new_board():
     doc = App.newDocument("DragTest")
     sk = doc.addObject("Sketcher::SketchObject", "Board")
     p = [V(*q) for q in ((0, 0), (70, 0), (70, 50), (0, 50))]
@@ -212,7 +211,52 @@ def beside():
     for x, y in ((3.5, 3.5), (66.5, 3.5), (66.5, 46.5), (3.5, 46.5)):
         sk.addGeometry(Part.Circle(V(x, y), V(0, 0, 1), 1.6))
     doc.recompute()
-    case = board_case.create(doc, sk)
+    return board_case.create(doc, sk)
+
+
+def below():
+    """WHICH=below: the latch of a board case that stands on its lid turns on the base."""
+    Gui.getMainWindow().resize(1300, 900)
+    case = new_board()
+    doc = case.Document
+    case.Closure = outline_case.LATCHES
+    joints.update(doc)
+    wait(500)
+    axis = case.Frame * case.ClipPlacement * case.ClipMotion
+    latch, home = doc.Clip.Shape.copy(), doc.Clip.Placement
+    box = latch.BoundBox
+    local = latch.copy()
+    local.Placement = axis.inverse() * latch.Placement
+    # The free end is above the screw; look along the screw
+    along = axis.Rotation.multVec(V(0, 0, 1))
+    side = max(v.Point.z for v in local.Vertexes)
+    grip = V(box.Center.x, box.Center.y, box.ZMax - 1.5)
+    grip = grip + along * (side - (grip - axis.Base).dot(along))
+    expect(box.ZMax - axis.Base.z > axis.Base.z - box.ZMin, "its screw is at the lower end")
+    view = Gui.ActiveDocument.ActiveView
+    view.setCameraOrientation(App.Rotation(V(0, 0, 1).cross(along), V(0, 0, 1), along, "ZYX").Q)
+    Gui.SendMsgToActiveView("ViewFit")
+    wait(200)
+    view.getCameraNode().height.setValue(150)
+    wait(100)
+    Gui.ActiveDocument.setEdit(doc.BoardAssembly.Name)
+    turned = lambda a: axis.multVec(App.Rotation(V(0, 0, 1), a).multVec(axis.inverse().multVec(grip)))
+
+    def angle():
+        turn = (axis.inverse() * doc.Clip.Placement * home.inverse() * axis).Rotation
+        return math.degrees(turn.Angle) * (1 if turn.Axis.z > 0 else -1)
+
+    got = drag(grip, [turned(a) for a in (30, 60, 90, 130)], angle, "below")
+    expect(20 < got[0] < got[1] < got[2] < 100 and abs(got[3] - 100) < 0.2, f"latch turns down and stops at 100: {got}")
+    expect(doc.Base.Placement.isSame(case.Frame, 1e-6) and doc.Lid.Placement.isSame(case.Frame, 1e-6), "the case stays closed")
+    Gui.ActiveDocument.resetEdit()
+
+
+def beside():
+    """WHICH=beside: the battery lid of a board case, with the main lid closed."""
+    Gui.getMainWindow().resize(1300, 900)
+    case = new_board()
+    doc = case.Document
     case.Layout, case.BatterySide, case.BatteriesRun = boards.TWO_LIDS, "Back", "Along the board"
     doc.recompute()
     wait(500)
@@ -233,7 +277,7 @@ def beside():
 def main():
     faulthandler.dump_traceback_later(50, file=log)
     try:
-        run() if KIND else beside() if WHICH == "beside" else battery_cases()
+        run() if KIND else {"beside": beside, "below": below}.get(WHICH, battery_cases)()
     except Exception:
         say("FAIL crashed\n" + traceback.format_exc())
     faulthandler.cancel_dump_traceback_later()

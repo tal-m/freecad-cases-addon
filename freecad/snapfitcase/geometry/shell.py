@@ -29,6 +29,8 @@ class Params:
     hooks: bool = False  # a hinge along one side, latches opposite
     slots: bool = False  # hinge: tongues on the lid in slots behind it, instead of hooks
     pins: bool = False  # hinge: on screws, which need not come apart
+    slots_inside: bool = False  # the same in the wall itself, which is thicker for that; only for a rectangular hollow
+    inside_snap: bool = False  # tabs inside the wall opposite the hinge instead of latches; also only for a rectangular one
     spring: bool = False  # spring catches opposite the hinge instead of latches
     screws: bool = False  # the lid is screwed on
     screw_count: int = 0  # zero to choose one
@@ -42,6 +44,7 @@ class Params:
     hinge_side: int = 0
     latch_count: int = 1
     flat_latch: bool = False  # a tail to pull from behind instead of a lip
+    latch_on_base: bool = False  # for a case that stands on its lid: the latches turn on the base and close over the lid's screws
     screw_diameter: float = 2.0  # of latches and hinges
     screw_length: float = 12.0
     nut_clearance: float = 0.15  # per side

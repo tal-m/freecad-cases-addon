@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: MIT
+"""The page in FreeCAD's preferences with the defaults for new cases."""
+
+import FreeCAD as App
+from PySide import QtWidgets
+
+from . import preferences
+from .board_case import BOARD, TRAY
+from .outline_case import CLOSING, HINGE, LID_SCREWS
+from .panels import make_field
+from .parameters import NUT_CLEARANCE, PRINTING, WALLS, changed, number
+
+TITLE = "Case Workbench"
+_BY_NAME = {p.name: p for p in (*WALLS, *PRINTING, *CLOSING, *BOARD, *TRAY)}
+
+
+def _pick(group, *names, **changes):
+    return [p.but(group=group) for p in changed([_BY_NAME[name] for name in names], **changes)]
+
+
+SETTINGS = [
+    *_pick("Printing", "NozzleDiameter", "LayerHeight", "FitClearance"),
+    NUT_CLEARANCE.but(group="Printing", default=0.0, label="Nut clearance (0 = fit clearance)"),
+    *_pick(
+        "Walls and gasket", "SideWallThickness", "BottomThickness", "TopThickness", "GasketThickness",
+        TopThickness=dict(tip="Top thickness. Unless it is changed here, battery cases have 1.6 mm"),
+    ),
+    *_pick(
+        "Closure", "SnapEngagement", "TabWidth", "TabSpacing",
+        SnapEngagement=dict(default=0.0, label="Snap engagement (0 = nozzle diameter)"),
+    ),
+    *_pick(
+        HINGE, "LatchStyle", "ScrewDiameter", "ScrewLength", "TeardropHoles",
+        ScrewDiameter=dict(tip="Nominal diameter of the screws of latches and hinges; in a battery case also of those of the lid"),
+    ),
+    *_pick(LID_SCREWS, "LidScrewDiameter", "LidScrewLength", "LidScrewHead", "LidScrewInto"),
+    *_pick(
+        "Board and displays", "FastenWith", "BoardScrewDiameter", "HoldingScrewDiameter",
+        FastenWith=dict(tip="What the screws of boards and displays hold on to"),
+        HoldingScrewDiameter=dict(label="Tray holding screw diameter"),
+    ),
+]
+
+
+class PreferencePage:
+    """FreeCAD makes one, and calls loadSettings() and saveSettings()."""
+
+    def __init__(self, _parent=None):
+        self.form = QtWidgets.QWidget()
+        self.form.setWindowTitle("Defaults")
+        layout = QtWidgets.QVBoxLayout(self.form)
+        note = QtWidgets.QLabel("For new cases. Those that exist keep their own values.")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        self.fields, groups = [], {}
+        for p in SETTINGS:
+            if p.group not in groups:
+                box = QtWidgets.QGroupBox(p.group)
+                groups[p.group] = QtWidgets.QFormLayout(box)
+                layout.addWidget(box)
+            widget, _signal, value = make_field(p)
+            widget.setObjectName("Default" + p.name)
+            widget.setToolTip(p.tip)
+            groups[p.group].addRow(p.label, widget)
+            self.fields.append((p, widget, value))
+        reset = QtWidgets.QPushButton("Built-in defaults")
+        reset.setObjectName("BuiltInDefaults")
+        reset.setToolTip("Fill in the values that the workbench comes with")
+        reset.clicked.connect(lambda: self._fill(preferences.built_in))
+        layout.addWidget(reset)
+        layout.addStretch()
+
+    def _fill(self, value_of):
+        for p, widget, value in self.fields:
+            now = value_of(p)
+            widget.setProperty(value, App.Units.Quantity(now, App.Units.Length) if isinstance(now, float) else now)
+
+    def loadSettings(self):
+        self._fill(preferences.default)
+
+    def saveSettings(self):
+        for p, widget, value in self.fields:
+            preferences.store(p, number(widget.property(value)))

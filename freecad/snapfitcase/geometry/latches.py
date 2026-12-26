@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: MIT
-"""Latches that turn on a screw in the lid and snap under a screw in the base, opposite a hinge."""
+"""Latches that turn on a screw in the lid and snap under a screw in the base, opposite a hinge.
+
+For a case that stands on its lid they are the other way up: on the base, to snap over the lid's screw.
+"""
 
 import math
 
@@ -30,10 +33,15 @@ class Sizes(pivots.Pivot):
         self.reach = max(self.front, self.outer + (0.0 if p.flat_latch else 4.0))  # of everything
         self.jaw = self.spring + 0.2
         self.preload = 0.35 * p.engagement
-        # Room around the screws
-        self.hanging = self.radius - self.preload + self.jaw  # the latch below the base's screw
-        self.below = max(self.ear, self.hanging)
-        self.above = max(self.ear, self.eye)
+        # Room around the screws: that which the latch turns on, and that which it catches
+        self.hanging = self.radius - self.preload + self.jaw  # the latch beyond the caught screw
+        self.turning, self.caught = max(self.ear, self.eye), max(self.ear, self.hanging)
+        self.on_base = p.latch_on_base
+
+    def room(self, tail):
+        """(below the lower screw, above the upper one), with this much for the tail of a flat latch"""
+        ends = self.caught + tail, self.turning
+        return ends[::-1] if self.on_base else ends
 
     def strain(self, rise):
         """rise: distance of each screw from the parting plane."""
@@ -49,11 +57,11 @@ class Sizes(pivots.Pivot):
 def hang_beside(p, ceiling):
     """(ceiling, drop): raise the lid as far as the latches need, and hang them on its side."""
     z = Sizes(p)
-    below = z.below + (3.0 if p.flat_latch else 0.0)
+    below, above = z.room(3.0 if p.flat_latch else 0.0)
     least = z.ear + 0.25
-    top = max(ceiling + p.top, z.above + below + 2 * least - p.bottom)
-    level = max((top - z.above + below - p.bottom) / 2, top - z.above - max(least, z.gentle_rise()))
-    level = min(level, top - z.above - least)
+    top = max(ceiling + p.top, above + below + 2 * least - p.bottom)
+    level = max((top - above + below - p.bottom) / 2, top - above - max(least, z.gentle_rise()))
+    level = min(level, top - above - least)
     drop = p.parting - level
     if drop <= 0:
         return top - p.top, 0.0
@@ -61,7 +69,7 @@ def hang_beside(p, ceiling):
         drop = p.gasket + 0.6
         if p.parting - drop + p.bottom - below < least:
             drop = 0.0
-            top = max(top, p.parting + z.above + least)
+            top = max(top, p.parting + above + least)
     return top - p.top, drop
 
 
@@ -103,10 +111,12 @@ def build(outline, p, result, blanks, side, hinge, latches=None):
     x0 = parts.x0
     to_print = App.Placement(V(x0, 0, 0), App.Rotation(V(1, 1, 1), 120))
     result.clip = turned(parts.latch(tail), to_print.inverse())
-    result.clip_placements = [
-        t.placement * App.Placement(V(-2 * x0 - z.width if t.flip else 0, 0, level), App.Rotation()) * to_print for t in latches
-    ]
-    pivot = App.Placement(V(0, -z.out, level + rise), App.Rotation(V(0, 1, 0), -90))
+    # Upside down on the base; its width is not in the middle between the ears, which flipped mounts have mirrored.
+    stand = App.Rotation(V(0, 1, 0), 180 if p.latch_on_base else 0)
+    aside = 2 * x0 + z.width
+    shift = lambda t: aside * (p.latch_on_base - t.flip)
+    result.clip_placements = [t.placement * App.Placement(V(shift(t), 0, level), stand) * to_print for t in latches]
+    pivot = App.Placement(V(0, 0, level), stand) * App.Placement(V(0, -z.out, rise), App.Rotation(V(0, 1, 0), -90))
     result.clip_motion = result.clip_placements[0].inverse() * latches[0].placement * pivot
     # Those of the hinge are the same size
     result.hardware = pivots.hardware(p, 2 * len(latches) + (len(result.hooks) if p.pins else 0))
@@ -116,7 +126,8 @@ def _rise_and_tail(p, z, level, result):
     """(distance of each screw from the parting plane, how far a flat latch reaches below its jaw)
 
     The screws are far enough apart for the spring to flex gently, if there is room."""
-    room_base, room_lid = level - p.bed - z.below, p.roof - level - z.above
+    below, above = z.room(0.0)
+    room_base, room_lid = level - p.bed - below, p.roof - level - above
     least = z.ear + 0.2
     need(room_base >= least - 1e-6, f"Split height must be at least {p.split_height + least - room_base:.1f} mm for latches with these screws.")
     need(
@@ -125,16 +136,17 @@ def _rise_and_tail(p, z, level, result):
     )
     rise = least
     # A flat latch keeps some height for its tail.
-    room = min(room_base - (4.0 if p.flat_latch else 0.0), room_lid)
+    below, above = z.room(4.0 if p.flat_latch else 0.0)
+    room = min(level - p.bed - below, p.roof - level - above)
     while z.strain(rise) > TARGET_STRAIN and rise < room - 0.1:
         rise += 0.1
     tail = 0.0
     if p.flat_latch:
-        tail = min(6.0, level - p.bed - rise - z.hanging)
+        tail = min(6.0, (p.roof - level if p.latch_on_base else level - p.bed) - rise - z.hanging)
         if tail < 3.0:
             result.warnings.append(
-                f"The latches reach only {tail:.1f} mm below the catch, which is little to pull on; "
-                "raise the split height or use smaller screws."
+                f"The latches reach only {tail:.1f} mm beyond the catch, which is little to pull on; "
+                f"{'lower' if p.latch_on_base else 'raise'} the split height or use smaller screws."
             )
     result.strain = z.strain(rise)
     if result.strain > MAX_STRAIN:

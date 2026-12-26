@@ -107,15 +107,15 @@ CLOSING = [
         "in the wall, and nothing sticks out. Screws outside: the lid stays on, and turns on a screw and nut in each hinge",
     ),
     SCREW_DIAMETER.but(tip=SCREW_DIAMETER.tip + " It fills in the usual insert size"),
-    SCREW_LENGTH,
-    SCREW_HEAD,
-    Parameter("ScrewInto", "Closure", FASTENERS, "Screw into", "What the screws hold on to in the base"),
+    SCREW_LENGTH.but(setting="LidScrewLength"),
+    SCREW_HEAD.but(setting="LidScrewHead"),
+    Parameter("ScrewInto", "Closure", FASTENERS, "Screw into", "What the screws hold on to in the base", setting="LidScrewInto"),
     *INSERT,
     LATCH_COUNT.but(tip="Number of latches opposite the hooks"),
     LATCH_STYLE,
     Parameter(
         "LatchScrewLength", "Closure", 12.0, "Latch and hinge screw length",
-        "Length of the screws of latches and hinges, without the head. It sets their width",
+        "Length of the screws of latches and hinges, without the head. It sets their width", setting="ScrewLength",
     ),
     NUT_CLEARANCE,
     SNAP_ENGAGEMENT.but(
@@ -241,6 +241,7 @@ class BatteryCase(CellCase):
     def add_properties(self, obj):
         super().add_properties(obj)
         obj.addProperty("App::PropertyPlacement", "Frame", "Case", "Where the case stands")
+        self.onChanged(obj, "ScrewDiameter")  # the user's own default may need another insert
 
     def onChanged(self, obj, name):
         super().onChanged(obj, name)

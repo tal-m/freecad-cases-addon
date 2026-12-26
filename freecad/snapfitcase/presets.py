@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Ready-made sketches for the openings of common connectors, lights, buttons and displays.
+"""Ready-made sketches for the openings of common connectors, lights, buttons, rotary encoders and displays.
 
 A preset is an ordinary sketch, fully constrained around one point, so it can be edited like any
 other.  Sizes are those of the parts, seen from outside with y up; `gap` is added on each side.
@@ -27,6 +27,7 @@ class Preset:
     style: str = OPEN
     holes: tuple = ()  # for mounting: (spacing in x, in y, diameter, their middle from the opening's in x, in y)
     post: float = 0.0  # height of the posts
+    lug: tuple = ()  # hole below it for a lug that keeps the part from turning: (diameter, distance)
     board: bool = False  # a part that sits on the edge of the board
     source: str = ""  # drawing the sizes are from; empty if they are not from one
 
@@ -46,6 +47,9 @@ PRESETS = {
     "Button on the board (6 x 6 mm type)": Preset(3.5, gap=0.4, source="Omron B3F"),
     "Button or switch with 12 mm thread": Preset(12.0, gap=0.15),
     "Button or switch with 16 mm thread": Preset(16.0, gap=0.15),
+    "Rotary encoder, 7 mm bushing (EC11 type)": Preset(7.0, gap=0.15, source="Bourns PEC11R"),
+    "Rotary encoder, 9 mm bushing and lug": Preset(9.0, gap=0.2, lug=(3.4, 9.0), source="Bourns PEC16"),
+    "Rotary encoder on the board, 6 mm shaft": Preset(6.0, gap=0.5, source="Bourns PEC11R"),
     'OLED 0.91" 128 x 32 (Adafruit)': Preset(22.4, 5.6, 1.0, style=BEVELLED, holes=(27.94, 16.51, 2.5, 2.49, -0.82), post=4.5, source="Adafruit's board files"),
     'OLED 0.96" 128 x 64 (4 pins, GME12864)': Preset(21.74, 10.86, 1.0, style=BEVELLED, holes=(23.5, 23.8, 2.0, 0, -2.1), post=3.5, source="GoldenMorning GME12864-11"),
     'OLED 0.96" 128 x 64 (Adafruit)': Preset(21.74, 10.86, 1.0, style=BEVELLED, holes=(24.13, 26.67, 2.5, 0, -3.53), post=4.5, source="Adafruit's board files"),
@@ -84,6 +88,8 @@ def fill(sketch, name, rotation=0, x=0.0, y=0.0):
         drawing.rectangle(width, height)
     if preset.holes:
         drawing.holes(*preset.holes)
+    if preset.lug:
+        drawing.lug(*preset.lug)
 
 
 class _Drawing:
@@ -150,6 +156,14 @@ class _Drawing:
         self.fix("", "Equal", one, two)
         self.fix("EndRadius", "Radius", one, radius)
         self.fix("BetweenEnds", "Distance", one, 3, two, 3, width - height)
+
+    def lug(self, diameter, distance):
+        """A hole below the opening."""
+        away = self.up * -distance
+        hole = self.sketch.addGeometry(Part.Circle(self.at + away, UP, diameter / 2))
+        self.fix("LugX", "DistanceX", self.middle, 1, hole, 3, away.x)
+        self.fix("LugY", "DistanceY", self.middle, 1, hole, 3, away.y)
+        self.fix("LugDiameter", "Diameter", hole, diameter)
 
     def holes(self, across, upward, diameter, x, y):
         """Four mounting holes, with their middle at x, y."""

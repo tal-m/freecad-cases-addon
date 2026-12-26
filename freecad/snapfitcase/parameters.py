@@ -8,6 +8,8 @@ from dataclasses import dataclass, replace
 
 import FreeCAD as App
 
+from . import preferences
+
 DISTANCE = "App::PropertyDistance"  # a length that may be negative
 READ_ONLY, HIDDEN = 1, 4
 
@@ -22,6 +24,7 @@ class Parameter:
     kind: str = ""  # of property; empty to go by the default value
     most: int = 99  # for a whole number, whose default is also its least value
     step: float = 0.0  # of the arrows in the panel; zero to go by the default value
+    setting: str = ""  # which of the user's own defaults it takes; empty for the one with its name
 
     @property
     def type(self):
@@ -42,7 +45,9 @@ def changed(parameters, **changes):
 def add(obj, parameters):
     for p in parameters:
         obj.addProperty(p.type, p.name, p.group, p.tip)
-        setattr(obj, p.name, p.default)
+        if isinstance(p.default, list):
+            setattr(obj, p.name, p.default)  # the choices
+        setattr(obj, p.name, preferences.default(p))
 
 
 def number(value):
@@ -77,7 +82,7 @@ def put(obj, name, value):
 # --------------------------------------------------------------------------
 
 HOOKS, SLOTS, PINS = "Hooks", "Slots", "Screws"
-PULL_LIP, FLAT = LATCH_STYLES = ["Pull lip", "Flat"]
+FLAT, PULL_LIP = LATCH_STYLES = ["Flat", "Pull lip"]
 
 WALLS = [
     Parameter("SideWallThickness", "Case", 2.0, "Side wall thickness", "Side wall thickness"),
@@ -103,7 +108,7 @@ SNAP_ENGAGEMENT = Parameter(
 SCREW_DIAMETER = Parameter("ScrewDiameter", "Closure", 2.0, "Screw diameter", "Nominal screw diameter, e.g. 2 for M2 or 3 for M3.")
 LATCH_STYLE = Parameter(
     "LatchStyle", "Closure", LATCH_STYLES, "Latch style",
-    "Pull lip: a lip that sticks out. Flat: level with its mounts, opened with a finger behind its lower end",
+    "Flat: level with its mounts, opened with a finger behind its end. Pull lip: a lip that sticks out",
 )
 LATCH_COUNT = Parameter("LatchCount", "Closure", 1, "Number of latches or catches", "Number of latches or spring catches opposite the hinge")
 TABS = [

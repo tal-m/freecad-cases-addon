@@ -83,6 +83,9 @@ VARIANTS = {
     "flat_m2": dict(hooks=True, flat_latch=True, screw_diameter=2, screw_length=12),
     "flat_n06": dict(hooks=True, flat_latch=True, nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=2.4),
     "drop": dict(hooks=True, teardrop=True, latch_count=2),
+    "down": dict(hooks=True, latch_on_base=True, latch_count=2),
+    "down_flat_m2": dict(hooks=True, latch_on_base=True, teardrop=True, flat_latch=True, screw_diameter=2, screw_length=12, latch_count=2),
+    "down_drop": dict(hooks=True, latch_on_base=True, teardrop=True, flat_latch=True, screw_diameter=2, screw_length=12, pins=True, latch_drop=4.0),
     "drop_flat_m2": dict(hooks=True, teardrop=True, flat_latch=True, screw_diameter=2, screw_length=12),
     "drop_m4": dict(hooks=True, teardrop=True, screw_diameter=4, screw_length=20, gasket=0),
     "short_lip": dict(hooks=True, side=1.8, gasket=1.2, nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2),
@@ -222,7 +225,10 @@ def screwed(name, r, p, expect):
         expect(common(tube(p.split_height + p.gasket, seat, wide, p.screw / 2 + 0.3), r.lid) > 3, "nothing under a screw's head")
         if p.nuts:
             flats = nut_size(p.screw)[0] / 2
-            expect(common(rod(-p.bottom, tip + nut_size(p.screw)[1], flats), r.base) < 0.01, "a nut does not go in")
+            out = t.placement.Rotation.multVec(V(0, -1, 0))
+            disc = rod(tip + 0.45, tip + 0.45 + nut_size(p.screw)[1], flats)
+            expect(all(common(moved(disc, out * k), r.base) < 0.01 for k in (0, 1, 2, 4, 8)), "a nut does not go in")
+            expect(common(moved(disc, V(0, 0, -0.6)), r.base) > 1, "a nut falls out")
             expect(common(tube(tip + nut_size(p.screw)[1] + 0.9, tip + nut_size(p.screw)[1] + 2.4, flats, flats - 0.5), r.base) > 1, "a nut holds on nothing")
         else:
             top = p.split_height + p.gasket
@@ -455,23 +461,23 @@ def faults(p, name, wire):
             if p.flat_latch:
                 expect(stick < 0.01, f"flat latch sticks out {stick:.2f}")
             # Only the preload may overlap the screw it closes under.
-            low = 2 * (p.split_height + p.gasket) - (c.BoundBox.ZMax - z.eye)
+            turning = r.clip_placements[0].multiply(r.clip_motion).Base.z
+            expect((turning < p.parting - p.latch_drop) == p.latch_on_base, "the latch turns on the wrong part")
+            low = 2 * (p.parting - p.latch_drop) - turning
             screw = Part.makeCylinder(z.radius, 60, V(-30, -z.out, low), V(1, 0, 0))
             overlap = local.common(screw).Volume / z.width
             expect(0 < overlap < 2 * z.radius * z.preload, f"catch overlap {overlap:.3f} mm2")
-            expect(c.BoundBox.ZMin > -p.bottom - 0.01, "latch reaches below the case")
+            expect(c.BoundBox.ZMin > -p.bottom - 0.01 and c.BoundBox.ZMax < p.roof + 0.01, "latch is longer than the case is high")
             for angle in (0, 5, 20, 45, 70, 95):
                 for n in ("base", "lid"):
                     q = c.copy()
-                    top = c.BoundBox.ZMax - z.eye
-                    q.rotate(V(axis.x, axis.y, top), t.placement.Rotation.multVec(V(1, 0, 0)), -angle)
+                    q.rotate(V(axis.x, axis.y, turning), t.placement.Rotation.multVec(V(1, 0, 0)), angle if p.latch_on_base else -angle)
                     v = common(q, parts[n][0])
                     expect(v < 0.02, f"latch at {angle} degrees hits the {n}: {v:.3f}")
         # A nut with a little less than the clearance around it fits; with a little more it does not.
         t, z = r.tabs[0], latches.Sizes(p)
-        low = 2 * (p.split_height + p.gasket) - (
-            r.clip_placements[0].multiply(r.clip_motion).Base.z
-        )
+        turning, level = r.clip_placements[0].multiply(r.clip_motion).Base.z, p.parting - p.latch_drop
+        low = level - abs(turning - level)
         flats, depth = screws.nut_size(p.screw_diameter)
         for extra, fits in ((-0.01, True), (0.02, False)):
             size = (flats / 2 + p.nut_clearance + extra) * 2 / math.sqrt(3)

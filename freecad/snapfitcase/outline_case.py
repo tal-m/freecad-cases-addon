@@ -13,7 +13,8 @@ from .parameters import (
 )
 
 SNAP, CLIPS, LATCHES, SPRINGS, SCREWS = CLOSURES = ["Snap tabs", "Separate clips", "Hooks and latches", "Hinge and spring catch", "Screws"]
-HINGED = (LATCHES, SPRINGS)
+INSIDE_SNAP, SLOTS_INSIDE = "Hinge and inside snap", "Slots inside"  # only for a rectangular case
+HINGED = (LATCHES, SPRINGS, INSIDE_SNAP)
 FASTENED_BY = {SNAP: "tab", CLIPS: "clip", LATCHES: "latch", SPRINGS: "spring catch", SCREWS: "screw"}
 
 HINGE, LID_SCREWS = "Hinge and latches", "Lid screws"  # groups
@@ -58,10 +59,10 @@ CLOSING = [
 PIVOT_PARAMETERS = ("ScrewDiameter", "ScrewLength", "NutClearance", "TeardropHoles")
 
 
-def shell(obj, **heights):
+def shell(obj, **more):
     """The parameters of a base and lid, from any case with these WALLS, PRINTING and CLOSING."""
     return Params(
-        **heights,
+        **more,
         **parameters.values(
             obj, nozzle="NozzleDiameter", layer="LayerHeight", clearance="FitClearance", side="SideWallThickness", bottom="BottomThickness",
             top="TopThickness", gasket="GasketThickness", engagement="SnapEngagement", tab_width="TabWidth", tab_spacing="TabSpacing",
@@ -71,7 +72,9 @@ def shell(obj, **heights):
         clips=obj.Closure == CLIPS,
         hooks=obj.Closure in HINGED,
         spring=obj.Closure == SPRINGS,
+        inside_snap=obj.Closure == INSIDE_SNAP,
         slots=obj.HingeStyle == SLOTS,
+        slots_inside=obj.HingeStyle == SLOTS_INSIDE,
         pins=obj.HingeStyle == PINS,
         flat_latch=obj.LatchStyle == FLAT,
         screws=obj.Closure == SCREWS,
@@ -106,7 +109,8 @@ class ShellCase(Case):
         pivots = latch or hinged and obj.HingeStyle == PINS
         nuts = obj.LidScrewInto == NUTS
         return {
-            HINGE: hinged, "LatchStyle": latch, **dict.fromkeys(PIVOT_PARAMETERS, pivots), "NutClearance": pivots or self.screwed(obj) and nuts,
+            HINGE: hinged, "LatchCount": obj.Closure != INSIDE_SNAP, "LatchStyle": latch, **dict.fromkeys(PIVOT_PARAMETERS, pivots),
+            "NutClearance": pivots or self.screwed(obj) and nuts,
             LID_SCREWS: self.screwed(obj), **dict.fromkeys(("LidInsertHole", "LidInsertLength"), not nuts),
             **dict.fromkeys(("TabWidth", "TabSpacing", "SnapEngagement"), obj.Closure != SCREWS),
         }

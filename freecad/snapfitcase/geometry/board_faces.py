@@ -17,9 +17,7 @@ from .solids import UP, V
 
 def faces(outline, named, holes, p, result):
     """{name: (placement, [(line's name, geometry)])}.  named: [(name, edge)] of the board's outline."""
-    side = p.shell.side
-    main = result.inside.grown(side, side, side, side)  # under the main lid
-    outer = result.outer or main
+    outer, main = result.outer, result.skin.grown(*(p.shell.side,) * 4)  # main: under the main lid
     found = {
         "Bottom": _level(_facing(p.shell.bed, 180), True, outer, named, holes, p, result),
         "Top": _level(_facing(result.shell.roof, 0), False, main, named, holes, p, result),

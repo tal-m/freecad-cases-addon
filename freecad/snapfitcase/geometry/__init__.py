@@ -18,7 +18,8 @@ What is built from them:
   battery_inside (rails, dividers and wires), battery_plan (heights and footprint for each kind of
   closure), and battery_closures and battery_rim (base and lid)
 - board_case: from boards (parameters and screws), tray_place (where the tray goes), tray,
-  board_faces (planes and lines to measure from), an outline case, and a battery case without lid
+  board_faces (planes and lines to measure from), board_rim (base and lid: those of an outline case,
+  or of a battery case for snaps or slots inside), and a battery case without lid
 - cutouts: openings and posts in the walls of any of these
 
 Conventions: a case is printed and described floor down, with Z from the base to the lid, and all

@@ -5,7 +5,9 @@ import math
 
 import numpy as np
 
-from .solids import V, block, cylinder, need, z_prism
+import FreeCAD as App
+
+from .solids import UP, V, block, cylinder, need, turned, z_prism
 
 SIZES = (2.0, 2.5, 3.0, 4.0, 5.0)
 LENGTHS = (4, 5, 6, 8, 10, 12, 16, 20, 25, 30, 35, 40, 45, 50, 55, 60)  # that are easy to buy
@@ -91,6 +93,24 @@ def hexagon(x, y, radius, z0, z1, first=0.0):
     """Upright, with a corner in this direction."""
     angles = [first + i * math.pi / 3 for i in range(6)]
     return z_prism([(x + radius * math.cos(a), y + radius * math.sin(a)) for a in angles], z0, z1)
+
+
+SHELF = 1.0  # plastic below an insert, or below a nut that goes in from the side
+
+
+def nut_slot(d):
+    """Height of the slot for a nut from the side."""
+    return nut_size(d)[1] + 0.4
+
+
+def nut_from_side(x, y, angle, d, clearance, seat, end, radius, layer, reach):
+    """Cuts for a nut that slides in below `seat`, from this direction (in degrees), and the hole above it up to `end`.
+
+    clearance: around the nut; radius: of the hole; reach: how far the slot goes."""
+    low, across = seat - nut_slot(d), nut_size(d)[0] + 2 * clearance
+    pocket = hexagon(0, 0, corner_radius(across), low, seat).fuse(block(0, reach, -across / 2, across / 2, low, seat))
+    to = App.Placement(V(x, y), App.Rotation(UP, angle))
+    return [turned(cut, to) for cut in bridged_hole(pocket.removeSplitter(), 0, 0, seat, end, radius, layer)]
 
 
 def bridged_hole(pocket, x, y, seat, end, radius, layer):

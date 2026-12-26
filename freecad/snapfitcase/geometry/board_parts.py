@@ -6,10 +6,10 @@ from dataclasses import replace
 
 import Part
 
-from . import clips, latches, screw_posts
-from .boards import NUT_BELOW, POSTS, THROUGH
-from .screws import LENGTHS, bridged_hole, counted
-from .solids import UP, cylinder, round_up, shifted, solid_on
+from . import clips, hinges, latches, screw_posts
+from .boards import NUT_BELOW, POSTS, SIDES, THROUGH, Wall
+from .screws import LENGTHS, bridged_hole, counted, nut_from_side
+from .solids import UP, cylinder, on_slope, round_up, shifted, solid_on
 
 
 def with_lid(shell, split, room):
@@ -17,7 +17,9 @@ def with_lid(shell, split, room):
     shell = replace(shell, split_height=split)
     parting = shell.parting
     total = max(room, parting + 6 * shell.nozzle + shell.clearance - shell.top + 0.1, parting + 0.5)
-    if shell.hooks and not shell.spring:  # hung lower than the lid's edge if that is far up
+    if shell.slots_inside:
+        total = max(total, parting + hinges.Tongue(shell).crest - shell.top)
+    if shell.hooks and not shell.spring and not shell.inside_snap:  # hung lower than the lid's edge if that is far up
         total, drop = latches.hang_beside(shell, total)
         shell = replace(shell, latch_drop=drop)
     elif shell.clips:
@@ -41,25 +43,49 @@ def add_shell(made, result):
 # --------------------------------------------------------------------------
 
 
-def post(p, f):
-    """Starts inside the bottom, so that it merges with it."""
-    return cylinder(f.hole.x, f.hole.y, p.shell.bed / 2, p.below, f.post)
+BESIDE = 3.0  # a post this close to a wall can hang on it
 
 
-def post_holes(p, f, inside):
-    """For an insert in the top of the post, or for a nut or screw head from below."""
-    x, y, top, low = f.hole.x, f.hole.y, p.below + 1, p.shell.bed - 1
-    if p.route == POSTS and not p.nuts:
+def _walls(f, room):
+    """[(distance, side, Wall)], the nearest first.  room: Rect of the room for the board"""
+    found = [(Wall(side, room).spot(f.hole)[1], side, Wall(side, room)) for side in SIDES]
+    return sorted(found, key=lambda w: round(w[0], 3))
+
+
+def post(p, f, room, carries=lambda side, bracket: True):
+    """A column that merges with the bottom or, if it takes less plastic, a bracket on a wall beside it.
+
+    carries: whether there is a wall for a bracket on this side of the room"""
+    x, y, r, root = f.hole.x, f.hole.y, f.post, p.shell.bed / 2
+    column = cylinder(x, y, root, p.below, r)
+    if p.route != POSTS:  # the screw comes from below
+        return column
+    for off, side, wall in _walls(f, room):
+        if off > r + BESIDE:
+            break
+        s, _off = wall.spot(f.hole)
+        solid = column.fuse(wall.prism([(-0.2, root), (off, root), (off, p.below), (-0.2, p.below)], s - r, s + r))
+        bracket = solid.common(wall.prism(on_slope(-0.2, off + r, f.post_low, p.below), s - r - 1, s + r + 1))
+        if carries(side, bracket):
+            return min((column, bracket), key=lambda q: q.Volume)
+    return column
+
+
+def post_holes(p, f, room):
+    """For an insert in the top of the post, a nut from the side, or a screw head from below."""
+    x, y, top = f.hole.x, f.hole.y, p.below + 1
+    if p.route == POSTS and p.nuts:
+        away = _walls(f, room)[0][2].inward
+        blind = cylinder(x, y, max(f.blind, f.tip_at - 0.5), f.nut_at, f.bore)
+        return [blind, *nut_from_side(x, y, away, f.d, p.shell.nut_clearance, f.nut_at, top, f.bore, p.shell.layer, f.post + 1)]
+    if p.route == POSTS:
         under_insert = p.below - f.insert_length
         return [
             cylinder(x, y, under_insert - 0.5, top, f.insert_hole / 2),
             cylinder(x, y, max(f.blind, min(f.tip_at, under_insert) - 0.5), top, f.bore),
         ]
-    if p.route == POSTS:
-        seat, pocket = f.nut_at, f.hexagon(f.nut_pocket, low, f.nut_at, inside)
-    else:
-        seat, pocket = f.head_at, cylinder(x, y, low, f.head_at, f.head / 2 + 0.2)
-    return bridged_hole(pocket, x, y, seat, top, f.bore, p.shell.layer)
+    pocket = cylinder(x, y, p.shell.bed - 1, f.head_at, f.head / 2 + 0.2)
+    return bridged_hole(pocket, x, y, f.head_at, top, f.bore, p.shell.layer)
 
 
 # --------------------------------------------------------------------------
@@ -125,7 +151,7 @@ def beneath_note(p, fixings):
 
 def edge_notes(p, outline, fixings, inside):
     """inside: Rect of the room for the board."""
-    if p.shell.gasket > 0 and (p.route == THROUGH or p.route == POSTS and p.nuts):
+    if p.shell.gasket > 0 and p.route == THROUGH:
         yield "The screw holes in the bottom are not sealed."
     for f in fixings:
         if Part.Vertex(f.hole.x, f.hole.y, 0).distToShape(outline)[0] < max(f.head / 2, f.outer) - 1e-6:

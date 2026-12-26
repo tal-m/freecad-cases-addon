@@ -9,8 +9,9 @@ import traceback
 import FreeCAD as App
 import Part
 import Sketcher
-from freecad.snapfitcase import battery_case, board_case, joints, openings, outline_case, presets
-from freecad.snapfitcase.geometry import batteries, boards, cutouts
+from freecad.snapfitcase import battery_case, board_case, joints, openings, outline_case, preferences, presets
+from freecad.snapfitcase.geometry import batteries, boards, cutouts, screws
+from freecad.snapfitcase.parameters import has_formula
 
 V = App.Vector
 failures = 0
@@ -209,10 +210,11 @@ def latches():
     case.TeardropHoles = False
     joints.update(doc)
     expect(case.isValid() and doc.Base.Shape.Volume > solid, "round holes remove less")
-    lip = doc.Base.Shape.BoundBox.united(doc.Clip.Shape.BoundBox).YLength
-    case.LatchStyle = "Flat"
-    joints.update(doc)
+    expect(case.LatchStyle == "Flat", "flat latches unless asked for")
     flat = doc.Base.Shape.BoundBox.united(doc.Clip.Shape.BoundBox).YLength
+    case.LatchStyle = "Pull lip"
+    joints.update(doc)
+    lip = doc.Base.Shape.BoundBox.united(doc.Clip.Shape.BoundBox).YLength
     expect(case.isValid() and flat < lip - 4, f"flat latch is slimmer: {lip:.1f} -> {flat:.1f}")
     case.Closure = "Separate clips"
     joints.update(doc)
@@ -303,7 +305,7 @@ def names():
     chamfer.Base, chamfer.Size = (tip, [edge]), 0.4
     doc.Base.Tip = chamfer
     changes = [
-        ("GasketThickness", 1.6), ("Closure", outline_case.CLIPS), ("Closure", outline_case.LATCHES), ("LatchCount", 2), ("LatchStyle", "Flat"),
+        ("GasketThickness", 1.6), ("Closure", outline_case.CLIPS), ("Closure", outline_case.LATCHES), ("LatchCount", 2), ("LatchStyle", "Pull lip"),
         ("Closure", outline_case.SPRINGS), ("HingeStyle", "Slots"), ("TotalHeight", 45), ("SplitHeight", 25), ("TabSpacing", 25),
         ("SideWallThickness", 3), ("Closure", outline_case.SNAP), ("GasketThickness", 0), ("HingeSide", 1),
     ]
@@ -684,6 +686,10 @@ def fastened():
     become(["4 nuts M2.5"], BoardScrews=below)
     become(["2 screws M2 x", "4 nuts M2.5", "2 heat-set inserts M2 x"], TrayHeldBy="Screws")
     become(["2 screws M2.5", "2 heat-set inserts M2.5"], HoldingScrewDiameter=2.5, Closure=outline_case.LATCHES)
+    turning = lambda: next(j for j in doc.Joints.Group if getattr(j, "CasePart", "") == "Clip").Reference1[0]
+    expect(case.StandsOn == board_case.ON_LID and turning() == base and case.LatchStyle == "Flat", "standing on its batteries, a flat latch turns on the base")
+    become([], StandsOn=board_case.ON_BASE)
+    expect(turning() == doc.Lid, "and otherwise on the lid")
     expect(become(["4 screws", "2 screws M2.5"], BoardScrews=boards.UNIT, FastenWith="Heat-set inserts") == {"LeftHolder", "RightHolder"}, "posts at the walls")
     hidden = case.Proxy.shown(case)
     expect(hidden["HoldingScrewDiameter"] and hidden["TrayHeldBy"], "settings in use are shown")
@@ -703,6 +709,66 @@ def fastened():
     case.BoardScrewDiameter = 4
     joints.update(doc)
     expect(not case.isValid() and "do not go through" in case.getStatusString(), f"too thick: {case.getStatusString()}")
+
+
+def inside():
+    """Snaps and slots inside the walls of a board case."""
+    doc = App.newDocument("Inside")
+    board_sketch(doc, 70, 50)
+    doc.recompute()
+    case = board_case.create(doc, doc.Outline)
+    joints.update(doc)
+    marks = [build_on(doc.Base, n) for n in ("Outer_Front", "Outer_Back", "Floor", "Inner_Back", "Bottom")] + [build_on(doc.Lid, "Top")]
+    small = case.Size
+    for closure, style, clips in (
+        (outline_case.INSIDE_SNAP, "Hooks", False), (outline_case.INSIDE_SNAP, "Slots inside", False), (outline_case.LATCHES, "Slots inside", True),
+        (outline_case.SPRINGS, "Slots inside", False), (outline_case.INSIDE_SNAP, "Screws", False),
+    ):
+        case.Closure, case.HingeStyle = closure, style
+        joints.update(doc)
+        shown = case.Proxy.shown(case)
+        lost = [o.Name for o in doc.Objects if not o.isValid()]
+        lost += [sk.Label for first, sk, _pad in marks if named(first.Shape, sk.Label.split("#")[0].removeprefix("On ")) != sk.AttachmentSupport[0][1][0]]
+        hinge = joints.structure(case).joints["Lid", 0]
+        expect(not lost and hinge.JointType == "Revolute" and doc.Clip.Tip.InUse == clips, f"{closure}, {style}: {case.Size} {lost or ''} {case.Notes}")
+        expect(shown["LatchCount"] == (closure != outline_case.INSIDE_SNAP) and case.Size != small, "  with its own settings, and thicker walls")
+        for face in ("Front", "Back", "Top"):
+            plane, body = doc.getObject(face + "Plane"), doc.getObject(board_case.PLACES[face])
+            q = body.Tip.Shape
+            n = plane.Placement.Rotation.multVec(V(0, 0, 1))
+            expect(any(near(n.dot(f.CenterOfMass - plane.Placement.Base), 0) and n.dot(f.normalAt(0, 0)) > 0.999 and f.Area > 200 for f in q.Faces), f"  {face} plane is on its face")
+    case.Closure, case.HingeStyle = outline_case.SNAP, "Hooks"
+    joints.update(doc)
+    expect(case.Size == small and case.isValid(), "and back")
+
+
+def own_defaults():
+    """The user's own defaults for new cases"""
+    group = App.ParamGet(preferences.PATH)
+    expect(not group.GetContents(), "none to begin with")
+    for key, value in (("NozzleDiameter", 0.6), ("LayerHeight", 0.3), ("NutClearance", 0.25), ("ScrewDiameter", 3.0), ("ScrewLength", 16.0), ("LidScrewLength", 10.0)):
+        group.SetFloat(key, value)
+    group.SetString("LatchStyle", "Pull lip")
+    group.SetString("LidScrewInto", "Nuts")
+    group.SetString("LidScrewHead", "No longer there")
+    group.SetString("FastenWith", "Nuts")
+    group.SetBool("TeardropHoles", False)
+    try:
+        doc = App.newDocument("Defaults")
+        board_sketch(doc, 70, 50)
+        doc.recompute()
+        case, cells = board_case.create(doc, doc.Outline), battery_case.create(doc)
+        doc.recompute()
+        for c in (case, cells):
+            same = near(c.NozzleDiameter.Value, 0.6) and near(c.NutClearance.Value, 0.25) and near(c.ScrewDiameter.Value, 3) and c.LatchStyle == "Pull lip"
+            expect(same and near(c.SnapEngagement.Value, 0.6) and c.isValid(), f"{c.Label} takes them, and formulas follow: {c.getStatusString()}")
+        expect(near(case.ScrewLength.Value, 16) and near(cells.LatchScrewLength.Value, 16) and near(cells.ScrewLength.Value, 10) and near(case.LidScrewLength.Value, 10), "each length its own")
+        expect(cells.ScrewInto == case.LidScrewInto == case.FastenWith == "Nuts" and case.LidScrewHead == "Countersunk (Phillips)" and not case.TeardropHoles, "choices too, if they exist")
+        expect(near(cells.InsertHole.Value, screws.usual_insert(3)[0]) and near(cells.TopThickness.Value, 1.6), "an insert for the screw; others as built in")
+    finally:
+        group.Clear()
+    case = battery_case.create(App.newDocument("BuiltIn"))
+    expect(near(case.NozzleDiameter.Value, 0.4) and has_formula(case, "NutClearance"), "and the built-in ones again")
 
 
 def beside():
@@ -1003,8 +1069,8 @@ def ready_made():
 
 
 try:
-    for name in os.environ.get("PART", "basics,closures,latches,springs,names,recovery,sources,batteries,boards,fastened,beside,openings,openings_others,presets").split(","):
-        {"basics": basics, "closures": closures, "latches": latches, "springs": springs, "names": names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "boards": board_cases, "fastened": fastened, "beside": beside, "openings": cut_open, "openings_others": cut_others, "presets": ready_made}[name]()
+    for name in os.environ.get("PART", "basics,closures,latches,springs,names,recovery,sources,batteries,boards,fastened,inside,defaults,beside,openings,openings_others,presets").split(","):
+        {"basics": basics, "closures": closures, "latches": latches, "springs": springs, "names": names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "openings": cut_open, "openings_others": cut_others, "presets": ready_made}[name]()
 except Exception:
     failures += 1
     traceback.print_exc()

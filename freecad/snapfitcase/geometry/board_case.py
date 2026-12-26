@@ -15,15 +15,15 @@ from dataclasses import dataclass, replace
 import FreeCAD as App
 import Part
 
-from . import board_beside, board_faces, outline_case, tray, tray_place
+from . import board_beside, board_faces, board_rim, tray, tray_place
 from .batteries import OPEN
 from .battery_layout import Layout
 from .battery_plan import levels as battery_levels
 from .board_parts import add_shell, beneath_note, contents, edge_notes, hardware, length_notes, post, post_holes, with_lid
 from .boards import THROUGH, BoardResult, Fixing, Wall
-from .screws import LENGTHS, counted
+from .screws import LENGTHS, SHELF, counted
 from .snaps import tooth
-from .solids import UP, V, cylinder, finished, fused, need, need_not_negative, need_positive, round_up, without
+from .solids import UP, V, cylinder, finished, fused, need, need_not_negative, need_positive, on_slope, round_up, without
 
 
 @dataclass
@@ -65,11 +65,12 @@ def build(outline, holes, p, named=()):
     _note_position(p, place, result)
     result.rotation, result.offset, result.raised, result.inside = place.rotation, (place.x, place.y), place.needed, place.inside
     centre = outline.BoundBox.Center
-    result.shell = _heights(p, sizes, lay, result)
+    result.shell = replace(_heights(p, sizes, lay, result), hinge_angle=place.hinge)
     result.turn = App.Placement(V(centre.x + place.x, centre.y + place.y, result.levels.floor), App.Rotation(UP, place.rotation))
 
-    result.ring = place.inside.wire()
-    for_latches = add_shell(outline_case.build(result.ring, result.shell), result)
+    result.skin = board_rim.skin(place.inside, result.shell, p.cells)
+    result.outer = result.skin.grown(*(shell.side,) * 4)
+    for_latches = add_shell(board_rim.build(place.inside, result.shell, p.cells), result)
     adds, cuts = _in_base(p, sizes, result)
     result.base = finished(without(fused(result.base, adds), cuts), "base")
     screws = fixings + result.holders
@@ -80,8 +81,7 @@ def build(outline, holes, p, named=()):
 
     result.spacers = Part.makeCompound([_spacer(p, f) for f in fixings])
     result.contents = contents(p, outline, batteries.contents, screws, result)
-    side = shell.side
-    result.size = place.wide + 2 * side, place.high + 2 * side, result.shell.roof - result.shell.bed
+    result.size = result.outer.wide, result.outer.high, result.shell.roof - result.shell.bed
     result.hardware = hardware(screws, for_latches)
     result.faces = board_faces.faces(outline, named, holes, p, result)
     return result
@@ -119,7 +119,7 @@ def _heights(p, sizes, lay, result):
 
     least = ridge + c + e + 0.2 if result.fingers else plate + 0.2
     split = max(least, floor + lay.axis)
-    if shell.hooks and shell.slots:
+    if shell.hooks and (shell.slots or shell.slots_inside):
         split = max(split, walls + 0.2)  # as it opens, the lid's back tips inward
     if p.split:
         if p.split < least - 1e-6:
@@ -147,12 +147,13 @@ def _in_base(p, sizes, result):
     root = p.shell.bed / 2  # inside the bottom, so that the posts merge with it
     for f in result.fixings:
         if f.post:
-            adds.append(post(p, f))
+            adds.append(post(p, f, inside))
             cuts += post_holes(p, f, inside)
     for h in result.holders:
         front, x, y = h.off + h.half, h.hole.x, h.hole.y
-        profile = [(-0.2, root), (front, root), (front, lev.tray), (-0.2, lev.tray)]
-        adds.append(Wall(h.spot.side, inside).prism(profile, h.spot.middle - h.half, h.spot.middle + h.half))
+        wall, ends = Wall(h.spot.side, inside), (h.spot.middle - h.half, h.spot.middle + h.half)
+        column = wall.prism([(-0.2, root), (front, root), (front, lev.tray), (-0.2, lev.tray)], *ends)
+        adds.append(column.common(wall.prism(on_slope(-0.2, front, lev.tray - h.insert_length - 1 - SHELF, lev.tray), *ends)))
         cuts.append(cylinder(x, y, lev.tray - h.insert_length - 1, lev.tray + 1, h.insert_hole / 2))
         cuts.append(cylinder(x, y, lev.tray - h.deep, lev.tray + 1, h.bore))
     return adds, cuts

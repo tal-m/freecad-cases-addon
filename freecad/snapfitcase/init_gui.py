@@ -2,7 +2,7 @@
 import FreeCAD as App
 import FreeCADGui as Gui
 
-from . import commands, views
+from . import commands, preference_page, views
 
 
 class CaseWorkbench(Gui.Workbench):
@@ -21,4 +21,6 @@ class CaseWorkbench(Gui.Workbench):
 App.addDocumentObserver(views.Arranger())
 for name, command in commands.COMMANDS.items():
     Gui.addCommand(name, command())
+Gui.addIconPath(views.ICONS)
+Gui.addPreferencePage(preference_page.PreferencePage, preference_page.TITLE)  # its icon: preferences-case_workbench
 Gui.addWorkbench(CaseWorkbench())

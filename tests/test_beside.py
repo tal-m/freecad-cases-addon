@@ -15,11 +15,11 @@ os.environ["HELPERS"] = os.environ["BATTERY_HELPERS"] = os.environ["BOARD_HELPER
 import FreeCAD as App
 import Part
 from test_battery import params
-from test_board import HOOKS, N06, SPRING, board, shell
+from test_board import HOOKS, INSIDE, N06, SPRING, board, inside_snaps, nut_goes_in, shell, sunk_roof
 from test_geometry import common, moved, overhang
 
 from freecad.snapfitcase.geometry import batteries as ba
-from freecad.snapfitcase.geometry import battery_case, battery_plan, board_case, boards, outline_case
+from freecad.snapfitcase.geometry import battery_case, battery_plan, board_case, board_rim, boards
 from freecad.snapfitcase.geometry.solids import CaseError
 
 V, UP = App.Vector, App.Vector(0, 0, 1)
@@ -42,6 +42,11 @@ VARIANTS = {
     "one_clips": (USUAL, "AA", 1, dict(clips=True, gasket=1.6), ONE, {}),
     "one_n06": (board(80, 60, 4), "AA", 2, N06, ONE, {}),
     "one_screws": (USUAL, "AA", 2, dict(gasket=1.6, screws=True), ONE, {}),
+    "one_high": (USUAL, "AA", 2, {}, dict(**ONE, nuts=True, below=16.0), {}),
+    "two_high": (USUAL, "AA", 2, {}, dict(**TWO, below=16.0), {}),
+    "one_in": (USUAL, "AA", 2, dict(slots_inside=True, **INSIDE), ONE, {}),
+    "two_in": (USUAL, "AA", 2, dict(gasket=1.6, slots_inside=True, **INSIDE), TWO, dict(closure=ba.HINGE_IN)),
+    "two_in_toward": (USUAL, "AA", 3, INSIDE, dict(**TWO, toward=True, length_total=130, width_total=80), dict(closure=ba.HINGE_IN)),
     "one_long": (board(40, 30, 3), "18650", 1, {}, ONE, {}),
     "one_flat": (USUAL, "AA", 2, {}, dict(**ONE, above=3.0), {}),
     "one_d": (board(120, 80, 5, 4.3), "D", 2, {}, dict(**ONE, nuts=True), {}),
@@ -111,17 +116,18 @@ def check(name, spec):
     expect(abs(low + p.shell.bottom) < 1e-6, f"something is below the bottom: {low:.2f}")
 
     # Printing: nothing hangs in the air that does not in the outline and battery cases themselves
-    plain = outline_case.build(r.ring, r.shell)
+    plain = board_rim.build(r.inside, r.shell, r.cells)
     known = overhang(plain.base, UP)
     if two:
         known += overhang(battery_case.build(r.cells).base, UP)
-    sunk = sum(math.pi * f.nut_pocket**2 for f in r.fixings) if p.nuts else 0.0
+    sunk = sum(sunk_roof(p, f) for f in r.fixings)
     expect(overhang(r.base, UP) < known + sunk + 0.1, f"base overhang {overhang(r.base, UP):.2f}, not {known + sunk:.2f}")
     expect(overhang(r.lid, UP * -1) < overhang(plain.lid, UP * -1) + 0.1, "lid overhang")
 
     # The board rests on its posts, and it and the batteries come out when the lids are off.
     rest = common(moved(r.contents.Solids[0], UP * -0.05), r.base)
     expect(rest > 0.15 * len(r.fixings), f"posts do not carry the board {rest:.2f}")
+    expect(not p.nuts or all(nut_goes_in(p, f, r) for f in r.fixings), "no way in for a nut")
     for d in (0.5, 2, 6, 15, 40):
         expect(common(moved(r.contents.Solids[0], UP * d), r.base) < 0.02, f"board jams when lifted {d}")
     lay = r.layout
@@ -150,11 +156,13 @@ def check(name, spec):
         out, side = (V(-1, 0, 0), V(0, 1, 0)) if r.toward else (V(0, -1, 0), V(1, 0, 0))
         r0, a, way = r.inside, r.turn.multVec(start), r.turn.Rotation.multVec(out)
         far = {(-1, 0): a.x - r0.x1, (1, 0): r0.x0 - a.x, (0, -1): a.y - r0.y1, (0, 1): r0.y0 - a.y}[round(way.x), round(way.y)] if two else 1.2
-        reach = far + (1.2 if name == "two_behind" else 3.5)
+        reach = far + (1.2 if name in ("two_behind", "one_high") else 3.5)
         wires = [Part.makeCylinder(0.35 * cells.wire, reach, start, out + side * (k / 16)) for k in range(-16, 17)]
         ends = [r.turn.multVec(start + (out + side * (k / 16)).normalize() * reach) for k in range(-16, 17)]
         inside = [r0.x0 < q.x < r0.x1 and r0.y0 < q.y < r0.y1 for q in ends]
         expect(any(ok and common(turn(wire), r.base) < 0.01 for ok, wire in zip(inside, wires)), "no way for the wires to the board")
+    if p.shell.inside_snap:
+        inside_snaps(r, p, expect)
     b = r.base.BoundBox
     expect(b.XLength > r.size[0] - 1e-4 and b.YLength > r.size[1] - 1e-4, "case is smaller than its size")
     expect(not any("The case" in w for w in r.warnings), "note about a size that nobody asked for")

@@ -143,8 +143,8 @@ def arrange(case):
     name = case.Proxy.clip_name(case)
     count = len(case.ClipPlacements) if name else 1
     name = name or "Clip"
-    # Clips slide on the base; latches turn on the lid and go with it.
-    carrier = found.bodies["Lid" if name == "Latch" else "Base"]
+    # Clips slide on the base; latches usually turn on the lid and go with it.
+    carrier = found.bodies[case.Proxy.clip_carrier(case)]
     changes = [_remove_clips(found, count), _add_clips(found, name, count), _join_clips(found, carrier, count)]
     if any(changes):
         for part in found.bodies:

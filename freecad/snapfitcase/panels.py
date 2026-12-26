@@ -24,6 +24,23 @@ def quantity_field(**properties):
     return widget
 
 
+def make_field(p):
+    """(widget for a parameter, its signal for changes, its property with the value)"""
+    if isinstance(p.default, list):
+        widget = QtWidgets.QComboBox()
+        widget.addItems(p.default)
+        return widget, "currentTextChanged(QString)", "currentText"
+    if isinstance(p.default, bool):
+        return QtWidgets.QCheckBox(), "toggled(bool)", "checked"
+    if isinstance(p.default, int):
+        widget = Gui.UiLoader().createWidget("Gui::IntSpinBox")
+        widget.setProperty("minimum", p.default)
+        widget.setProperty("maximum", p.most)
+        return widget, "valueChanged(int)", "value"
+    step = p.step or (1.0 if p.default >= 5 else 0.1)
+    return quantity_field(minimum=-999.0 if p.kind == DISTANCE else 0.0, singleStep=step), "valueChanged(double)", "value"
+
+
 def set_silently(widget, name, value):
     """Set a property of a widget without telling the panel."""
     widget.blockSignals(True)
@@ -72,29 +89,15 @@ class CasePanel:
         return self.groups[name]
 
     def field(self, p):
-        if isinstance(p.default, list):
-            widget = QtWidgets.QComboBox()
-            widget.addItems(p.default)
-            widget.setCurrentText(getattr(self.case, p.name))
-            widget.currentTextChanged.connect(lambda text: self.set(p.name, text))
-            return widget
-        if isinstance(p.default, bool):
-            widget = QtWidgets.QCheckBox()
-            widget.setChecked(getattr(self.case, p.name))
-            connect(widget, "toggled(bool)", lambda on: self.set(p.name, on))
-            return widget
-        if isinstance(p.default, int):
-            widget, signal = Gui.UiLoader().createWidget("Gui::IntSpinBox"), "valueChanged(int)"
-            widget.setProperty("minimum", p.default)
-            widget.setProperty("maximum", p.most)
+        widget, signal, value = make_field(p)
+        widget.setProperty(value, getattr(self.case, p.name))
+        if value == "value":  # a number, which also takes formulas
+            binding = Gui.ExpressionBinding(widget)
+            binding.bind(self.case, p.name)
+            binding.setAutoApply(True)
+            connect(widget, signal, lambda _value: self.changed(p.name))
         else:
-            step = p.step or (1.0 if p.default >= 5 else 0.1)
-            widget, signal = quantity_field(minimum=-999.0 if p.kind == DISTANCE else 0.0, singleStep=step), "valueChanged(double)"
-        widget.setProperty("value", getattr(self.case, p.name))
-        binding = Gui.ExpressionBinding(widget)
-        binding.bind(self.case, p.name)
-        binding.setAutoApply(True)
-        connect(widget, signal, lambda _value: self.changed(p.name))
+            connect(widget, signal, lambda now: self.set(p.name, now))
         return widget
 
     def enable(self):

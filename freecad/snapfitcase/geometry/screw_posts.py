@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 """A lid that is screwed onto the base, with posts for the screws outside the wall.
 
-Each post is a round column over the whole height, so it prints without support.  Its middle is on a
+The posts hang on the wall: they are only as high as the screws need, with a 45 degree slope to the
+wall, below in the base and above in the lid, so they print without support.  Their middles are on a
 line at a constant distance around the outline, which puts posts at the corners half inside them.
 """
 
@@ -11,11 +12,12 @@ from dataclasses import replace
 import numpy as np
 
 import FreeCAD as App
+import Part
 
 from . import lid_screws
 from .outline import Tab
 from .shell import join
-from .solids import V, cylinder, need, round_up
+from .solids import UP, V, block, cylinder, need, on_slope, placed, round_up, upside_down, wall_prism
 
 SPACING = 120.0  # of the screws, if their number is not given
 
@@ -36,20 +38,37 @@ def build(outline, p, result, blanks):
     need(missing <= 1e-6, f"Total height must be at least {round_up(p.total_height + missing):.1f} mm for these screw heads and this split height.")
     around, radius = _distance(p, seat), seat.radius
     centres = _places(outline, p, around, radius)
-    result.tabs = [Tab(App.Placement(V(x, y), App.Rotation()), 2 * radius, 0.0) for x, y in centres]
-    column = lambda low, high: [cylinder(x, y, low, high, radius) for x, y in centres]
-    base = column(p.bed, p.split_height)
-    if p.gasket > 0:
-        # Beyond the gasket they are higher and stop the lid, so that it is not squeezed too far.
-        rim = outline.prism(p.side + 0.3, p.split_height, p.parting + 1)
-        base += [stop.cut(rim) for stop in column(p.split_height - 1, p.parting)]
-    # The heads are sunk as deep as the screws need to reach their inserts, or to go deep for nuts.
+    result.tabs = [_on_wall(outline, x, y, 2 * radius) for x, y in centres]
+    # A post in the frame of its Tab, up to the wall and beyond
+    plan = lambda low, high: cylinder(0, 0, low, high, radius).fuse(block(-radius, radius, 0, around, low, high))
+    slope = lambda low, high: plan(low - around - radius, high).common(wall_prism(on_slope(-around, radius, low, high), -radius, radius))
+    everywhere = lambda shape: [placed(shape, t) for t in result.tabs]
+
+    # The heads are as far above the lid's edge as their inserts ask for, or as low as possible for nuts.
     under = seat.lid - seat.recess
     if not p.nuts:
         under = max(under, p.screw_length - p.insert_length - 1.5)
-    seat = replace(seat, recess=max(seat.recess, p.roof - p.parting - under))
-    base_cuts, lid_cuts = lid_screws.cuts(p, seat, centres, p.parting, p.roof, result)
-    join(outline, p, result, blanks, around + radius + 5, base=base, base_cuts=base_cuts, lid=column(p.parting, p.roof), lid_cuts=lid_cuts)
+    under = min(under, p.roof - p.parting - seat.recess)
+    top = p.parting + under + seat.recess  # of the posts on the lid
+    seat = replace(seat, recess=p.roof - p.parting - under)
+    base = everywhere(slope(lid_screws.post_low(p, seat, p.parting, p.roof), p.split_height))
+    if p.gasket > 0:
+        # Beyond the gasket they are higher and stop the lid, so that it is not squeezed too far.
+        rim = outline.prism(p.side + 0.3, p.split_height, p.parting + 1)
+        base += [stop.cut(rim) for stop in everywhere(plan(p.split_height - 1, p.parting))]
+    outward = [math.degrees(math.atan2(*reversed(tuple(t.placement.Rotation.multVec(V(0, -1, 0)))[:2]))) for t in result.tabs]
+    base_cuts, lid_cuts = lid_screws.cuts(p, seat, centres, p.parting, p.roof, result, outward)
+    join(
+        outline, p, result, blanks, around + radius + 5, base=base, base_cuts=base_cuts,
+        lid=everywhere(upside_down(slope(-top, -p.parting))), lid_cuts=lid_cuts,
+    )
+
+
+def _on_wall(outline, x, y, width):
+    """The Tab of a post here, which looks away from the nearest point of the outline."""
+    nearest = Part.Vertex(x, y, 0).distToShape(outline.face.OuterWire)[1][0][1]
+    out = V(x, y) - nearest
+    return Tab(App.Placement(V(x, y), App.Rotation(UP, math.degrees(math.atan2(out.x, -out.y)))), width, 0.0)
 
 
 def _distance(p, seat):

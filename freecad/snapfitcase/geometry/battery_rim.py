@@ -8,7 +8,7 @@ from dataclasses import replace
 
 import FreeCAD as App
 
-from . import lid_screws, hinges, latches
+from . import hinges, latches, lid_screws, springs
 from .batteries import HINGE_IN, HINGE_LATCH, HINGE_SCREW, HINGE_SPRING, SCREWS
 from .battery_plan import (
     BESIDE, LIP, catch_width, groove_depth, latch_length, pocket_depth, raised_wall, ridge_and_groove, spread, spring_gap, tail_beyond,
@@ -33,7 +33,7 @@ def build(box):
     else:
         base, lid = outline.prism(side, -p.bottom, lev.split), outline.prism(side, lev.parting, lev.top)
         if p.hinged:
-            hinge = (hinges.pin if p.pins else hinges.hang)(box.shared, box.result, place.hooks)
+            hinge = hinges.build(box.shared, box.result, place.hooks)
     if p.gasket > 0 and _gasket_inside(box):
         base = fused(base, _squeeze_stop(box, whole))
     if p.closure == HINGE_LATCH:
@@ -48,7 +48,7 @@ def build(box):
 
 
 def _latched(box, base, lid, whole, outline, place, hinge):
-    """(base, lid) with latches opposite the hinge."""
+    """(base, lid) with latches opposite the hinge, or the spring catches of an outline case."""
     latch_places = None
     if box.plan.beside:
         corners, latch_places = _latch_corners(box, whole)
@@ -56,7 +56,10 @@ def _latched(box, base, lid, whole, outline, place, hinge):
     top = box.levels.top
     nothing = block(0, 1, 0, 1, top + 5, top + 6)
     blanks = Blanks(base, box.cavity, lid, box.dome or nothing)
-    latches.build(outline, box.shared, box.result, blanks, place, hinge, latch_places)
+    if box.shared.spring:
+        springs.build(outline, box.shared, box.result, blanks, place, hinge)
+    else:
+        latches.build(outline, box.shared, box.result, blanks, place, hinge, latch_places)
     return box.result.base, box.result.lid
 
 
@@ -214,8 +217,8 @@ def _front_snaps(box, axis):
     # The lid turns, so the tabs do not leave straight up and may bend a little more.
     bend = max(e, hinges.swing(axis, points, surface, parting - p.gasket, inside))
     advice = {}
-    if inside and p.slots:
-        advice["advice"] = "With slots inside, the lid swings forward as it opens; a spring catch or an outside snap bends less."
+    if inside and (p.slots or box.shared.slots):
+        advice["advice"] = "On slots, the lid swings forward as it opens; with another hinge style or closure the snaps bend less."
     note_bending(box.result, skirt, bend, length, **advice)
     cuts = []
     for x in xs:
