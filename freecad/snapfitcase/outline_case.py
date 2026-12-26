@@ -145,6 +145,11 @@ class OutlineCase(ShellCase):
         NUT_CLEARANCE.but(group="Printing"),
     ]
 
+    ACTUAL = {"TotalHeight": "ActualTotalHeight", "SplitHeight": "ActualSplitHeight"}
+
+    def actual(self, result):
+        return result.shell.total_height, result.shell.split_height
+
     def add_properties(self, obj):
         add = obj.addProperty
         add("App::PropertyLinkSubGlobal", "Source", "Case", "Sketch, face or closed edges giving the inner outline")

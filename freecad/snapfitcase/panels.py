@@ -60,11 +60,13 @@ class CasePanel:
         self.message.setWordWrap(True)
         layout.addWidget(self.message)
         self.inputs, self.groups = {}, {}
+        self.rows, self.actual = {}, {}  # what is in the form for a parameter; labels with the actual sizes
         for p in obj.Proxy.PARAMETERS:
             self.inputs[p.name] = widget = self.field(p)
             widget.setToolTip(p.tip)
             widget.setObjectName(p.name)
-            self.group(p.group).addRow(p.label, widget)
+            self.rows[p.name] = row = self.with_actual(p.name, widget)
+            self.group(p.group).addRow(p.label, row)
         if "Reversed" in obj.PropertiesList:
             group, label = obj.Proxy.REVERSED
             self.reverse = QtWidgets.QCheckBox(label)
@@ -100,6 +102,27 @@ class CasePanel:
             connect(widget, signal, lambda now: self.set(p.name, now))
         return widget
 
+    def with_actual(self, name, widget):
+        """The field, with a label for the actual size beside it if the case has one."""
+        if name not in getattr(self.case.Proxy, "ACTUAL", {}):
+            return widget
+        row = QtWidgets.QWidget()
+        layout = QtWidgets.QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(widget, 1)
+        self.actual[name] = label = QtWidgets.QLabel()
+        label.setObjectName("Actual" + name)
+        label.setToolTip("What the case has now")
+        layout.addWidget(label)
+        return row
+
+    def show_actual(self):
+        """Only where it differs from the field, and is up to date."""
+        for name, label in self.actual.items():
+            now = getattr(self.case, self.case.Proxy.ACTUAL[name])
+            label.setText(f"now {now.UserString}")
+            label.setVisible(self.case.isValid() and abs(now.Value - getattr(self.case, name).Value) > 0.005)
+
     def enable(self):
         proxy = self.case.Proxy
         for name, on in proxy.enabled(self.case).items():
@@ -108,9 +131,9 @@ class CasePanel:
             if name in self.groups:
                 self.groups[name].parentWidget().setVisible(on)
             else:
-                widget = self.inputs[name]
-                widget.setVisible(on)
-                widget.parentWidget().layout().labelForField(widget).setVisible(on)
+                row = self.rows[name]
+                row.setVisible(on)
+                row.parentWidget().layout().labelForField(row).setVisible(on)
 
     # Changes
 
@@ -165,6 +188,7 @@ class CasePanel:
         text = self.summary() if valid else f"<b>Cannot build:</b> {self.case.getStatusString()}"
         self.message.setText(text)
         self.message.setVisible(bool(text))
+        self.show_actual()
 
     def summary(self):
         return self.case.Proxy.summary(self.case)

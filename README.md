@@ -170,7 +170,7 @@ There are three ways to connect the case:
 | Spring lengths | Measured from the plate: free, fully compressed, and with a battery |
 | Spring to dimple distance | On a double contact. It also sets the distance between the batteries |
 | Wire diameter, wire hole | *Wire channels:* for the trenches, and the hole in the end wall |
-| Total length, width, height | Outside size, with latches and everything else except the solder tabs. 0 for the smallest |
+| Total length, width, height | Outside size, with latches and everything else except the solder tabs. 0 for the smallest; the panel shows the actual size beside the field |
 | Hinge edge | Back or front (along the batteries), or the left or right end |
 | Hinge style | Hooks outside, tabs on the lid that go into slots in the wall, or screws outside |
 | Top thickness | The lid gets thicker where a screw head needs it |
@@ -267,8 +267,8 @@ case about 10 mm longer or wider, so if you want no snaps, first consider screws
 | Tray position | *Automatic*, or *Manual* with a rotation and an offset from the board's centre |
 | Bottom of the case on the other side | Turns the case over |
 | Contact wiring | *Tabs through bottom of tray*: the solder tabs of the end contacts stick out above the board. *Wire channels*: wires run inside the tray to one hole above the board; the tray is a few mm longer. *No contact wiring*: only the slots |
-| Total length and width | 0 for as small as possible |
-| Split height | 0 to choose one |
+| Total length and width | 0 for as small as possible; the panel shows the actual size beside the field |
+| Split height | 0 to choose one, which the panel shows as well |
 
 **Automatic position:** the case is made as small as possible first. For that size, the tray goes
 where the nuts, inserts or screw heads need no extra height; otherwise the batteries are raised, and a note says

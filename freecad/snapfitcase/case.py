@@ -38,6 +38,8 @@ class Case(Proxy):
     LIDS = ("Lid",)  # the parts among them that open by themselves
     MORE_SHAPES = ()  # shown in the assembly, but no Bodies
 
+    ACTUAL = {}  # {parameter for a size: property with what it became}
+
     def __init__(self, obj):
         super().__init__(obj)
         self.add_properties(obj)
@@ -53,6 +55,8 @@ class Case(Proxy):
         add("App::PropertyString", "Hardware", "Result", "Screws and nuts to buy", READ_ONLY)
         add("App::PropertyFloat", "TabStrainPercent", "Result", "Estimated peak strain in a tab when it snaps", READ_ONLY)
         add("App::PropertyString", "Notes", "Result", "Warnings from the last recompute", READ_ONLY)
+        for name in self.ACTUAL.values():
+            add("App::PropertyLength", name, "Result", "What the case has now", READ_ONLY)
         for kind, names in (
             ("App::PropertyPlacement", ["ClipPlacement", "ClipMotion", *(lid + "Motion" for lid in self.LIDS)]),
             ("App::PropertyPlacementList", ("ClipPlacements",)),
@@ -61,6 +65,10 @@ class Case(Proxy):
         ):
             for name in names:
                 add(kind, name, "Internal", "", HIDDEN)
+
+    def actual(self, result):
+        """The values for the properties in ACTUAL."""
+        return ()
 
     def store(self, obj, result, warnings, names):
         """Put a result into the properties.  names: an element map for each part."""
@@ -75,6 +83,8 @@ class Case(Proxy):
         for lid in self.LIDS:
             setattr(obj, lid + "Motion", getattr(result, field_of(lid) + "_motion"))
             setattr(obj, lid + "Angle", getattr(result, field_of(lid) + "_angle"))
+        for name, value in zip(self.ACTUAL.values(), self.actual(result), strict=True):
+            setattr(obj, name, value)
         obj.ClipMotion = result.clip_motion
         obj.Hardware = result.hardware
         obj.TabStrainPercent = round(100 * result.strain, 2)

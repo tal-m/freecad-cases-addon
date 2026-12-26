@@ -242,6 +242,10 @@ class BatteryCase(CellCase):
         *PRINTING,
     ]
     FORMULAS = {**CELL_FORMULAS, "WireHole": "WireDiameter * 2 + 0.4 mm"}
+    ACTUAL = {"CaseLength": "ActualLength", "CaseWidth": "ActualWidth", "CaseHeight": "ActualHeight"}
+
+    def actual(self, result):
+        return result.size
 
     def add_properties(self, obj):
         super().add_properties(obj)

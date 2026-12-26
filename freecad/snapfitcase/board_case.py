@@ -154,6 +154,10 @@ class BoardCase(CellCase, ShellCase):
         NUT_CLEARANCE.but(group="Printing", tip=NUT_CLEARANCE.tip.replace("the nuts", "nuts")),
     ]
     FORMULAS = CELL_FORMULAS
+    ACTUAL = {"CaseLength": "ActualLength", "CaseWidth": "ActualWidth", "SplitHeight": "ActualSplitHeight"}
+
+    def actual(self, result):
+        return *result.size[:2], result.shell.split_height
 
     def add_properties(self, obj):
         add = obj.addProperty
