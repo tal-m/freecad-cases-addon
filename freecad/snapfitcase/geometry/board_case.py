@@ -91,7 +91,7 @@ def _check(p, holes, result):
     need_positive(Board_thickness=p.thickness, Board_to_bottom=p.below, Board_to_tray=p.above, Side_wall_thickness=p.shell.side)
     need_not_negative(
         Insert_hole=p.insert_hole, Insert_length=p.insert_length, Screw_length=p.screw_length, Spacer_diameter=p.spacer,
-        Split_height=p.split, Case_length=p.length_total, Case_width=p.width_total, Holding_screw_diameter=p.holder,
+        Split_height=p.split, Case_length=p.length_total, Case_width=p.width_total, Holding_screw_diameter=p.holder, Screw_diameter=p.screw,
         Nut_clearance=p.shell.nut_clearance,
     )
     need(p.floor >= 2 * p.shell.layer - 1e-6, "Tray thickness must be at least two layers.")

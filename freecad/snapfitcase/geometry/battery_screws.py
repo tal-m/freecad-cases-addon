@@ -56,7 +56,8 @@ def cuts(p, head, centres, parting, top, result):
     count, size = len(centres), f"M{p.screw:g} x "
     kind = "socket head" if p.socket_head else "countersunk (Phillips)"
     fastener = counted(count, "nut") if p.nuts else counted(count, "heat-set insert", size + f"{p.insert_length:g} mm")
-    result.hardware = f"{counted(count, 'screw', size + f'{p.screw_length:g} mm')}, {kind}, and {fastener}"
+    hinge = f", for the hinge {result.hardware}" if result.hardware else ""
+    result.hardware = f"{counted(count, 'screw', size + f'{p.screw_length:g} mm')}, {kind}, and {fastener}{hinge}"
     return base, lid
 
 

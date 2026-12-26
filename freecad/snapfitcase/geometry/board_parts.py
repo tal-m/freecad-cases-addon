@@ -83,7 +83,7 @@ def hardware(screws, for_latches, for_battery_lid=""):
     counts = Counter(("screw", f"M{f.d:g} x {f.length:g} mm") for f in screws) + Counter(f.part for f in screws)
     items = [counted(count, *item) for item, count in counts.items()]
     if for_latches:
-        items.append(f"for the latches {for_latches}")
+        items.append(f"for the lid {for_latches}")
     if for_battery_lid:
         items.append(f"for the battery lid {for_battery_lid}")
     return ", ".join(items)
@@ -96,6 +96,9 @@ def hardware(screws, for_latches, for_battery_lid=""):
 
 def length_notes(p, fixings):
     """About the first screw of each kind of problem."""
+    loose = next((f for f in fixings if f.loose), None)
+    if loose:
+        yield f"The head of an M{loose.d:g} screw may slip through the hole at {loose.hole}; use washers or larger screws."
     short = next((f for f in fixings if f.length < f.shortest - 1e-6), None)
     if short:
         yield f"The {short.length:g} mm screws are too short; at least {round_up(short.shortest):.1f} mm is needed at {short.hole}."

@@ -8,7 +8,7 @@ from .geometry.outline import Outline
 from .geometry.screws import counted
 from .geometry.shell import Params
 from .parameters import (
-    FLAT, HIDDEN, HOOKS, LATCH_COUNT, LATCH_STYLE, NUT_CLEARANCE, PRINTING, READ_ONLY, SCREW_DIAMETER, SLOTS, SNAP_ENGAGEMENT, TABS, WALLS, Parameter,
+    FLAT, HIDDEN, HOOKS, LATCH_COUNT, LATCH_STYLE, NUT_CLEARANCE, PINS, PRINTING, READ_ONLY, SCREW_DIAMETER, SLOTS, SNAP_ENGAGEMENT, TABS, WALLS, Parameter,
 )
 
 SNAP, CLIPS, LATCHES, SPRINGS = CLOSURES = ["Snap tabs", "Separate clips", "Hooks and latches", "Hinge and spring catch"]
@@ -28,14 +28,15 @@ CLOSING = [
         "HingeSide", HINGE, 0, "Hinge side (0 = longest)", "Side with the hinge: 0 is the longest suitable side, 1 the next, and so on"
     ),
     Parameter(
-        "HingeStyle", HINGE, [HOOKS, SLOTS], "Hinge style",
+        "HingeStyle", HINGE, [HOOKS, SLOTS, PINS], "Hinge style",
         "Hooks: on the lid, under ledges on the base. Slots: tabs on the lid go into slots behind it; "
-        "they stick out less, but the lid's back wall tips up to 2 mm into the case as it opens",
+        "they stick out less, but the lid's back wall tips up to 2 mm into the case as it opens. "
+        "Screws: the lid stays on, and turns on a screw and nut in each hinge",
     ),
     LATCH_COUNT.but(group=HINGE),
     LATCH_STYLE.but(group=HINGE),
-    SCREW_DIAMETER.but(group=HINGE, tip=SCREW_DIAMETER.tip + " Each latch takes two screws and nuts"),
-    Parameter("ScrewLength", HINGE, 16.0, "Screw length", "Screw length without the head. It sets the width of the latches"),
+    SCREW_DIAMETER.but(group=HINGE, tip=SCREW_DIAMETER.tip + " Each latch takes two screws and nuts, and each hinge on screws one"),
+    Parameter("ScrewLength", HINGE, 12.0, "Screw length", "Screw length without the head. It sets the width of the latches and hinges"),
     NUT_CLEARANCE.but(group=HINGE),
     Parameter(
         "TeardropHoles", HINGE, True, "Teardrop holes",
@@ -43,8 +44,8 @@ CLOSING = [
         "instead of ending them in a short bridge",
     ),
 ]
-# Only for latches
-LATCH_PARAMETERS = ("LatchStyle", "ScrewDiameter", "ScrewLength", "NutClearance", "TeardropHoles")
+# Only for latches, or a hinge on screws
+PIVOT_PARAMETERS = ("ScrewDiameter", "ScrewLength", "NutClearance", "TeardropHoles")
 
 
 def shell(obj, **heights):
@@ -61,6 +62,7 @@ def shell(obj, **heights):
         hooks=obj.Closure in HINGED,
         spring=obj.Closure == SPRINGS,
         slots=obj.HingeStyle == SLOTS,
+        pins=obj.HingeStyle == PINS,
         flat_latch=obj.LatchStyle == FLAT,
     )
 
@@ -77,7 +79,9 @@ class ShellCase(Case):
         return obj.Closure in HINGED
 
     def shown(self, obj):
-        return {HINGE: self.hinged(obj), **dict.fromkeys(LATCH_PARAMETERS, obj.Closure == LATCHES)}
+        hinged, latch = self.hinged(obj), obj.Closure == LATCHES
+        pivots = latch or hinged and obj.HingeStyle == PINS
+        return {HINGE: hinged, "LatchStyle": latch, **dict.fromkeys(PIVOT_PARAMETERS, pivots)}
 
     def enabled(self, obj):
         return {"SnapEngagement": obj.Closure != CLIPS}

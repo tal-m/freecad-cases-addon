@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 import FreeCAD as App
 import Part
 
-from .screws import around_insert, chosen_insert, counted, largest_fitting
+from .screws import around_insert, chosen_insert, counted, holds, smallest_holding
 from .solids import FAR, UP, V, CaseError, cylinder, need, prism, round_up, shifted
 
 OPEN, BEVELLED, WINDOW, SKIN = STYLES = ["Open", "Bevelled", "Window", "Thin skin"]
@@ -30,6 +30,7 @@ class Params:
     skin: float = 0.0
     height: float = 5.0
     inserts: bool = True
+    screw: float = 0.0  # diameter, zero for the smallest that holds
     insert_hole: float = 0.0
     insert_length: float = 0.0
     nozzle: float = 0.4
@@ -175,8 +176,11 @@ class _Work:
 
     def post(self, centre, diameter):
         p, n = self.p, self.p.nozzle
-        d = largest_fitting(diameter)
+        d = p.screw or smallest_holding(diameter)
         need(d, f"A mounting hole of {diameter:.2f} mm is too small; the smallest screw is M2.")
+        need(d <= diameter + 1e-6, f"M{d:g} screws do not go through a mounting hole of {diameter:.2f} mm.")
+        if not holds(d, diameter):
+            self.warn(f"The head of an M{d:g} screw may slip through a hole of {diameter:g} mm; use a washer or larger screws.")
         need(p.height > 0, "The posts need a height.")
         if p.inserts:
             hole, length = chosen_insert(d, p.insert_hole, p.insert_length)

@@ -8,7 +8,7 @@ always at the back (+Y).
 import math
 from dataclasses import dataclass, replace
 
-from . import latches
+from . import latches, pivots
 from .batteries import (
     COVER, CURVED, HINGE_IN, HINGE_LATCH, HINGE_OUT, HINGE_SCREW, HINGE_SPRING, LIDLESS, OPEN, SCREWS, SLIDING,
 )
@@ -34,7 +34,7 @@ def shared(p, split=0.0, ceiling=0.0, drop=0.0):
     return Params(
         total_height=ceiling, split_height=split, latch_drop=drop, nozzle=p.nozzle, layer=p.layer, side=p.side, bottom=p.bottom,
         top=p.top, gasket=p.gasket, clearance=p.clearance, engagement=p.engagement, tab_width=p.tab_width,
-        tab_spacing=p.tab_spacing, hooks=True, latch_count=p.latch_count, flat_latch=p.flat_latch, screw_diameter=p.screw,
+        tab_spacing=p.tab_spacing, hooks=True, pins=p.pins, latch_count=p.latch_count, flat_latch=p.flat_latch, screw_diameter=p.screw,
         screw_length=p.latch_screw_length, nut_clearance=p.nut_clearance, teardrop=True, hinge_angle=90.0,
     )
 
@@ -206,6 +206,9 @@ def plans(p, lay, inner, head, exit_beside):
 def _hinged_plans(p, lay, inner, head, exit_beside):
     n, c, wall = p.nozzle, p.clearance, p.side
     back = sum(raised_wall(p)) if p.slots else wall + 9 * n + c
+    if p.pins:
+        pivot = pivots.Pivot(shared(p))
+        back = wall + pivot.out + pivot.ear
     around = (wall, wall, wall, back)
     deep = pocket_depth(p)
     pocketed = 2 * BESIDE + 7  # the least width of a case with a pocket for a tab

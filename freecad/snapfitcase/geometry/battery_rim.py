@@ -33,7 +33,7 @@ def build(box):
     else:
         base, lid = outline.prism(side, -p.bottom, lev.split), outline.prism(side, lev.parting, lev.top)
         if p.hinged:
-            hinge = hinges.hang(box.shared, box.result, place.hooks)
+            hinge = (hinges.pin if p.pins else hinges.hang)(box.shared, box.result, place.hooks)
     if p.gasket > 0 and _gasket_inside(box):
         base = fused(base, _squeeze_stop(box, whole))
     if p.closure == HINGE_LATCH:

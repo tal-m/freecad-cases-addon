@@ -65,17 +65,17 @@ face disappears, for example because a sketch line is deleted, FreeCAD marks the
 | Tab, clip or hook width, spacing | Narrower tabs are used automatically on tight curves |
 | Snap engagement | How far a snap or latch flexes to close; more holds harder. Follows the nozzle by default |
 | Hinge side | *Latches or spring catch:* 0 puts the hinge on the longest suitable side, 1 on the next, and so on |
-| Hinge style | *Latches or spring catch:* hooks, or tabs on the lid that go into slots behind it |
+| Hinge style | *Latches or spring catch:* hooks, tabs on the lid that go into slots behind it, or screws |
 | Number of latches or catches | How many opposite the hinge |
 | Latch style | *Hooks and latches:* *Pull lip* sticks out for an easy grip; *Flat* is level with its mounts and a little longer |
-| Screw diameter, length | *Hooks and latches:* length is without the head, and sets the latch width |
-| Nut clearance | *Hooks and latches:* gap per side around the nuts. Follows the fit clearance by default |
-| Teardrop holes | *Hooks and latches:* screw holes come to a 45 degree point in each part's printing direction, and nut pockets have a corner there. Turn off for short bridges instead |
+| Screw diameter, length | *Latches, or a hinge on screws:* length is without the head, and sets the width of latches and hinges. M2 x 12 by default |
+| Nut clearance | *Latches, or a hinge on screws:* gap per side around the nuts. Follows the fit clearance by default |
+| Teardrop holes | *Latches, or a hinge on screws:* screw holes come to a 45 degree point in each part's printing direction, and nut pockets have a corner there. Turn off for short bridges instead |
 
 ## Hooks and latches
 
 The back of the lid tilts in under ledges on the base; the front is held by latches. The lid
-comes off completely when opened.
+comes off completely when opened, unless the hinge is one on screws.
 
 Each latch needs **two screws and two nuts**: the latch turns on the one in the lid and clicks
 under the one in the base. The *Hardware* property lists what to buy. Plain nuts sit flush in
@@ -84,9 +84,14 @@ must turn freely. A drop of thread locker keeps the nuts in place.
 
 ## Hinge styles and spring catch
 
+![A hinge on screws: closed, open, and on a battery case](docs/hinge-screws.png)
+
 - **Hooks** go under ledges on the base. **Slots** stand behind the lid, take tabs on the lid and
   stick out less. Slots need a little room: as the lid opens, its back wall tips up to 2 mm into the
   case near the split, so leave that free behind tall contents.
+- **Screws:** the lid turns on a screw and nut in each hinge, and stays on. It opens until it lies flat
+  behind the case if it is not higher than the base, and otherwise until its edge reaches the table. The
+  screws are the same size as those of the latches. Tighten them only until snug.
 - **Spring catch:** a spring on the lid clicks into a housing on the outside of the base. It needs no
   screws. Push the pad in to open it. Its spring is a straight one, not a V as in battery cases,
   because a V could not be printed without support on a deep lid.
@@ -135,7 +140,7 @@ There are three ways to connect the case:
 | Wire diameter, wire hole | *Wire channels:* for the trenches, and the hole in the end wall |
 | Total length, width, height | Outside size, with latches and everything else except the solder tabs. 0 for the smallest |
 | Hinge edge | Back or front (along the batteries), or the left or right end |
-| Hinge style | Hooks outside, or tabs on the lid that go into slots in the wall |
+| Hinge style | Hooks outside, tabs on the lid that go into slots in the wall, or screws outside |
 | Top thickness | The lid gets thicker where a screw head needs it |
 | Screw length | Without the head for a socket cap, with it for a countersunk screw |
 | Insert hole, length | Follow the screw diameter; check your inserts' data sheet |
@@ -167,7 +172,7 @@ the battery: raise it for thinner batteries that fall out, lower it if they are 
 
 ![Slots inside, a hinge at the end, and latches beside the batteries](docs/battery-hinges.png)
 
-Either kind of hinge lets go when the lid is open, so the lid comes off completely.
+Hooks and slots let go when the lid is open, so the lid comes off completely. With screws it stays on.
 
 **Total size:** a larger size than needed is filled up with solid plastic, which the slicer fills
 sparsely. The batteries stay at the top, and centred. Extra length or width is also used to move
@@ -198,8 +203,9 @@ floor fills the case and hides the electronics.
 2. Select it and click **Board case**.
 
 From the bottom of the case up there are the board, a loose spacer on each mounting hole, the battery
-tray and the lid. A screw through each mounting hole clamps them together. The size of the circle sets
-the screw: the largest of M2, M2.5, M3, M4 and M5 that fits.
+tray and the lid. A screw through each mounting hole clamps them together. The screw is
+the smallest of M2, M2.5, M3, M4 and M5 whose head and nut do not slip through the hole: M2 for a 3 mm hole,
+M2.5 for 3.2 or 3.5 mm. *Screw diameter* sets another one.
 
 ![Sections through the mounting holes for each way to screw it together](docs/board-screws.png)
 
@@ -220,6 +226,7 @@ case about 10 mm longer or wider, so if you want no snaps, first consider screws
 | Board to bottom | Free height below the board, such as for a display. The sketch is on this side of the board |
 | Board to tray or lid | Free height above the board, and the length of the spacers. The solder tabs of the contacts need a few mm of it |
 | Screw into | Heat-set inserts or nuts, in the tray or the posts |
+| Screw diameter | 0 picks the smallest that holds |
 | Screw length | 0 picks the shortest common length that fits; the panel shows it |
 | Tray position | *Automatic*, or *Manual* with a rotation and an offset from the board's centre |
 | Bottom of the case on the other side | Turns the case over |
@@ -282,7 +289,8 @@ All shapes in one sketch get the same style; use another sketch for another styl
 | Thin skin | Closed outside, with only two layers left (one line in a side wall), for a light to shine through |
 
 With **Circles are: Mounting posts**, circles become posts inside the case instead, for the mounting
-holes of a display or small board. The size of the circle sets the screw, from M2 to M5. The screws go
+holes of a display or small board. The screw is the smallest whose head does not
+slip through the circle, or set *Screw diameter*. The screws go
 into heat-set inserts or, as self-tapping ones, straight into the plastic.
 
 Posts, frames and pockets in side walls have 45° slopes, so they print without supports. The upper edge
@@ -323,7 +331,7 @@ Double-click *Snap-fit case* or *Battery case* (the assembly) in the tree, then 
 
 - **Snap tabs:** the lid slides up, and stops when closed.
 - **Separate clips:** each clip slides off along the wall, and stops when seated. The lid slides up.
-- **Hooks and latches:** each latch turns on its screw, and the lid turns open on the hooks.
+- **Hooks and latches:** each latch turns on its screw, and the lid turns open on its hinge.
 - **Battery cases:** the lid lifts, slides or turns open, depending on the closure.
 
 Joints do not know about collisions, so FreeCAD lets you open the lid with the clips or latches
@@ -384,7 +392,7 @@ the lip at the bottom outward; for flat ones, put a fingertip behind the lower e
     freecadcmd tests/test_beside.py      # VARIANTS=one,two to limit
     freecadcmd tests/test_openings.py    # PART=walls,posts to limit
     freecad tests/test_gui.py            # drives the real panel, then exits; PART=batteries, closures, boards, openings or presets
-    freecad tests/test_drag.py           # drags parts; WHICH=snap, clips, latch, spring, slide, hinge, slots or beside
+    freecad tests/test_drag.py           # drags parts; WHICH=snap, clips, latch, spring, slide, hinge, slots, pins or beside
 
 ## License
 

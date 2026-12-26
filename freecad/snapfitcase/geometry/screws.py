@@ -10,6 +10,8 @@ from .solids import V, block, cylinder, need, z_prism
 SIZES = (2.0, 2.5, 3.0, 4.0, 5.0)
 LENGTHS = (4, 5, 6, 8, 10, 12, 16, 20, 25, 30, 35, 40, 45, 50, 55, 60)  # that are easy to buy
 
+EDGE = 0.4  # least width of a head that rests on the edge of a hole
+
 # By nominal diameter
 NUTS = {2.0: (4.0, 1.6), 2.5: (5.0, 2.0), 3.0: (5.5, 2.4), 4.0: (7.0, 3.2), 5.0: (8.0, 4.7)}  # width, thickness; ISO 4032
 SOCKET_HEADS = {2.0: (3.8, 2.0), 2.5: (4.5, 2.5), 3.0: (5.5, 3.0), 4.0: (7.0, 4.0), 5.0: (8.5, 5.0)}  # diameter, height; ISO 4762
@@ -55,9 +57,16 @@ def around_insert(hole, nozzle):
     return hole / 2 + max(1.6, 2 * nozzle)
 
 
-def largest_fitting(hole):
-    """The largest screw that goes through a hole, or None."""
-    return max((d for d in SIZES if d <= hole + 1e-6), default=None)
+def smallest_holding(hole):
+    """The smallest screw whose head, or nut, does not slip through a hole, or None if the hole is too small."""
+    fitting = [d for d in SIZES if d <= hole + 1e-6]
+    holding = [d for d in fitting if holds(d, hole)]
+    return min(holding) if holding else max(fitting, default=None)
+
+
+def holds(d, hole):
+    """Whether the head and the nut reach far enough beyond the edge of a hole."""
+    return min(socket_head(d)[0], nut_size(d)[0]) >= hole + 2 * EDGE - 1e-6
 
 
 def clearance_radius(d, clearance):

@@ -143,19 +143,20 @@ class BatteryParams:
     edge: str = "Back"  # with the hinge
     bare: str = "Bottom"  # side of the box that the cover leaves bare, and leaves by
     slots: bool = False  # tongues on the lid in slots in the wall, instead of hooks outside
+    pins: bool = False  # hinge on screws instead
     engagement: float = 0.4
     tab_width: float = 12.0
     tab_spacing: float = 40.0
-    screw: float = 3.0
+    screw: float = 2.0
     screw_length: float = 8.0
     socket_head: bool = False
     nuts: bool = False
-    insert_hole: float = 4.0
-    insert_length: float = 5.0
+    insert_hole: float = 3.2
+    insert_length: float = 4.0
     nut_clearance: float = 0.15
     latch_count: int = 1
     flat_latch: bool = False
-    latch_screw_length: float = 16.0
+    latch_screw_length: float = 12.0  # and of the hinge's screws
 
     @property
     def drawer(self):

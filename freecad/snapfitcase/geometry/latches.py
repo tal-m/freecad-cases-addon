@@ -6,29 +6,19 @@ import math
 import FreeCAD as App
 import Part
 
-from .hinges import axis_depth
-from .screws import corner_radius, nut_size
+from . import pivots
 from .shell import gasket_room, join
 from .snaps import MAX_STRAIN, TARGET_STRAIN, percent
-from .solids import V, finished, need, placed, round_up, turned, upside_down, wall_prism
+from .solids import V, finished, need, placed, turned, upside_down, wall_prism
 
 
-class Sizes:
+class Sizes(pivots.Pivot):
     """Distances outward from the wall, and heights from the screws."""
 
     def __init__(self, p):
+        super().__init__(p)
         n, c, d = p.nozzle, p.clearance, p.screw_diameter
-        flats, nut = nut_size(d)
         self.engagement = p.engagement
-        self.radius = d / 2
-        self.nut_corner = corner_radius(flats + 2 * p.nut_clearance)
-        self.nut_depth = nut + 0.6
-        self.ear = self.nut_corner + 2 * n  # ear radius around the screw
-        self.ear_head = max(4 * n, 0.6 * d)  # thickness of the ears
-        self.ear_nut = self.nut_depth + 3 * n
-        self.width = p.screw_length - self.ear_head - self.ear_nut - 2 * c
-        self.eye = d / 2 + c + max(3 * n, 0.5 * d)
-        self.out = self.ear + 0.5  # screw's distance from the wall
         self.spring = max(d, 4 * n)  # thickness of the C-shaped spring
         gap = 0.5 if p.flat_latch else 1.8
         self.offset = d / 2 + c + gap + self.spring / 2  # of the spring from the line of pull
@@ -77,10 +67,9 @@ def hang_beside(p, ceiling):
 
 def build(outline, p, result, blanks, side, hinge, latches=None):
     """Mounts on the base and lid, and the latch.  latches: Tabs, if their places are already known."""
-    need(1.5 <= p.screw_diameter <= 6, "Screw diameter must be between 1.5 and 6 mm.")
     need(p.latch_count >= 1, "At least one latch is needed.")
     z = Sizes(p)
-    _check_width(p, z, result)
+    pivots.check(p, z, result, "latches")
     level = p.parting - p.latch_drop
     rise, tail = _rise_and_tail(p, z, level, result)
     length = p.screw_length
@@ -90,7 +79,7 @@ def build(outline, p, result, blanks, side, hinge, latches=None):
         latches = side.opposite(p, result, length, z.width, free, "latches", "shorter screws")
     result.tabs = latches
 
-    gap = _swing_room(p, side, latches)
+    gap = _swing_room(p, side, latches, result.lid_motion.Base.z)
     parts = _Parts(p, z, rise, max(t.sag for t in latches), gap)
     base_ears, lid_ears = parts.ears(True), [upside_down(q) for q in parts.ears(False)]
     if gap:
@@ -98,7 +87,7 @@ def build(outline, p, result, blanks, side, hinge, latches=None):
         lid_ears = [ear.cut(wall) for ear in lid_ears]
     elif p.gasket > 0:
         base_ears = [ear.cut(gasket_room(p, length)) for ear in base_ears]
-    cuts = parts.screw_cuts()
+    cuts = z.cuts(-rise)
 
     def everywhere(shapes):
         flipped = [q.mirror(V(0, 0, 0), V(1, 0, 0)) for q in shapes] if any(t.flip for t in latches) else []
@@ -119,15 +108,8 @@ def build(outline, p, result, blanks, side, hinge, latches=None):
     ]
     pivot = App.Placement(V(0, -z.out, level + rise), App.Rotation(V(0, 1, 0), -90))
     result.clip_motion = result.clip_placements[0].inverse() * latches[0].placement * pivot
-    count = 2 * len(latches)
-    result.hardware = f"{count} screws M{p.screw_diameter:g} x {length:g} mm and {count} nuts"
-
-
-def _check_width(p, z, result):
-    least = 2 * p.nozzle
-    need(z.width >= least - 1e-6, f"The screws must be at least {round_up(p.screw_length + least - z.width, 10):.1f} mm long for this diameter.")
-    if z.width < 4.0:
-        result.warnings.append(f"The latches are only {z.width:.1f} mm wide; longer screws make them stronger.")
+    # Those of the hinge are the same size
+    result.hardware = pivots.hardware(p, 2 * len(latches) + (len(result.hooks) if p.pins else 0))
 
 
 def _rise_and_tail(p, z, level, result):
@@ -163,15 +145,15 @@ def _rise_and_tail(p, z, level, result):
     return rise, tail
 
 
-def _swing_room(p, side, latches):
+def _swing_room(p, side, latches, axis):
     """Room between the base's wall and lid ears that hang below the lid's edge.
 
-    As the lid opens, they first swing a little toward the wall."""
+    As the lid opens, they first swing a little toward the wall if the axis is lower.  axis: its height"""
     if p.latch_drop <= 0:
         return 0.0
     nearest = max(t.placement.Base.x * side.normal[0] + t.placement.Base.y * side.normal[1] for t in latches)
     away = max(1.0, side.sampled.farthest(side.normal) - nearest)
-    arm = axis_depth(p)
+    arm = max(0.0, p.parting - axis)
     return p.clearance + 0.1 + min(p.latch_drop, arm) * arm / away
 
 
@@ -181,9 +163,8 @@ class _Parts:
     def __init__(self, p, z, rise, sag, gap):
         self.p, self.z, self.rise = p, z, rise
         self.embed = sag + 0.4
-        self.half = p.screw_length / 2
-        self.x0 = -self.half + z.ear_head + p.clearance  # the latch's end at the screws' heads
-        self.hole = z.radius + p.clearance
+        self.half = z.half
+        self.x0 = z.start
         # A ridge keeps the lid from sliding toward the hooks: where it starts, and its height
         self.ridge = max(p.clearance, gap) + 0.4, 1.2
 
@@ -194,28 +175,10 @@ class _Parts:
         top = [(start, 0), (start + high, high), (start + 2 * high, 0)] if ridge else []
         low = -(self.rise + (math.sqrt(2) - 1) * z.ear)
         profile = [(-embed, 0), *top, (z.front, 0), (z.front, low), (-embed, low - z.front - embed)]
-        spans = (-self.half, -self.half + z.ear_head), (self.half - z.ear_nut, self.half)
-        return [wall_prism(profile, a, b) for a, b in spans]
+        return [wall_prism(profile, a, b) for a, b in z.ears]
 
     def ridge_groove(self):
         return wall_prism(ridge_groove(*self.ridge, self.p.clearance), -self.half - 1, self.half + 1)
-
-    def screw_cuts(self):
-        """The hole, with a roof that prints as a short bridge or none, and a hexagonal nut pocket."""
-        z, out, level, half = self.z, self.z.out, -self.rise, self.half
-        r = self.hole
-        side = r / math.sqrt(2)
-        if self.p.teardrop:
-            roof = [(out - side, side), (out, 2 * side), (out + side, side)]
-        else:
-            flat = r * (math.sqrt(2) - 1)
-            roof = [(out - side, side), (out - flat, r), (out + flat, r), (out + side, side)]
-        hole = Part.makeCylinder(r, 2 * half + 2, V(-half - 1, -out, level), V(1, 0, 0))
-        hole = hole.fuse(wall_prism([(o, level + h) for o, h in roof], -half - 1, half + 1))
-        first = math.pi / 6 if self.p.teardrop else 0.0  # a corner at the top, or a flat
-        angles = [first + i * math.pi / 3 for i in range(6)]
-        pocket = [(out + z.nut_corner * math.cos(a), level + z.nut_corner * math.sin(a)) for a in angles]
-        return [hole, wall_prism(pocket, half - z.nut_depth, half + 1)]
 
     def latch(self, tail):
         """It hangs from the lid's screw and its jaw closes under the base's screw."""
@@ -235,7 +198,7 @@ class _Parts:
                 bar(eye, 0),
             ]
         )
-        return finished(body.cut(bar(self.hole, 1)), "latch")
+        return finished(body.cut(bar(z.hole, 1)), "latch")
 
     def _jaw(self, seat, floor):
         z, out = self.z, self.z.out

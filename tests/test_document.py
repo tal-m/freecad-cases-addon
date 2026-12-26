@@ -148,7 +148,7 @@ def latches():
     case.LatchCount = 2
     joints.update(doc)
     expect(all(o.isValid() for o in doc.Objects) and case.TabCount == 2, "hooks and latches build")
-    expect("4 screws M3 x 16" in case.Hardware, "hardware: " + case.Hardware)
+    expect("4 screws M2 x 12" in case.Hardware, "hardware: " + case.Hardware)
     expect(doc.Clip.Label == "Latch" and [o.Label for o in copies(doc)] == ["Latch 2"], "bodies are renamed")
     parts = clip_shapes(doc)
     expect(len(parts) == 2 and all(s.common(doc.Base.Shape).Volume + s.common(doc.Lid.Shape).Volume < 0.02 for s in parts), "latches sit in place")
@@ -166,9 +166,22 @@ def latches():
     joints.update(doc)
     expect(doc.Clip.Shape.BoundBox.YMax > 55, "hinge side 1 swaps them")
     case.setExpression("LatchCount", "TotalHeight > 20 mm ? 1 : 2")
-    case.ScrewDiameter, case.ScrewLength = 2, 12
+    case.ScrewDiameter, case.ScrewLength = 3, 16
     joints.update(doc)
-    expect(case.TabCount == 1 and "2 screws M2 x 12" in case.Hardware, "formula and M2 screws: " + case.Hardware)
+    expect(case.TabCount == 1 and "2 screws M3 x 16" in case.Hardware, "formula and M3 screws: " + case.Hardware)
+    case.ScrewDiameter, case.ScrewLength, case.HingeStyle = 2, 12, "Screws"
+    joints.update(doc)
+    expect("4 screws M2 x 12 mm and 4 nuts" in case.Hardware and case.LidAngle.Value > 150, f"hinge on screws: {case.Hardware}, {case.LidAngle}")
+    opened = turned(case.LidMotion, 120)
+    lid = doc.Lid.Shape.copy()
+    lid.Placement = opened.multiply(lid.Placement)
+    expect(lid.common(doc.Base.Shape).Volume < 0.02, "it opens wide")
+    case.Closure = "Hinge and spring catch"
+    joints.update(doc)
+    shown = case.Proxy.shown(case)
+    expect("2 screws M2" in case.Hardware and shown["ScrewDiameter"] and not shown["LatchStyle"], f"with a spring catch: {case.Hardware}")
+    case.Closure, case.HingeStyle = "Hooks and latches", "Hooks"
+    joints.update(doc)
     solid = doc.Base.Shape.Volume
     expect(case.TeardropHoles, "a new case has teardrop holes")
     case.FitClearance = 0.2
@@ -380,6 +393,8 @@ def battery_cases():
     expect(near(doc.Base.Shape.BoundBox.XLength, long + 3.5), "sizes can be overridden")
     case.BatteryType = "Custom"
     expect(near(case.BatteryLength.Value, 69) and near(case.ContactWidth.Value, 13), "Custom keeps the sizes")
+    case.ScrewDiameter = 3
+    expect(near(case.InsertHole.Value, 4) and near(case.InsertLength.Value, 5), "screw size fills in the insert")
     case.ScrewDiameter = 2
     expect(near(case.InsertHole.Value, 3.2) and near(case.InsertLength.Value, 4), "screw size fills in the insert")
     case.setExpression("BatteryLength", "60 mm + BatteryCount * 1 mm")
@@ -537,7 +552,7 @@ def board_cases():
     parts = [doc.getObject(n) for n in ("Base", "Lid", "Tray", "Spacers", "Contents")]
     expect(all(o.isValid() for o in doc.Objects), "everything recomputes cleanly")
     expect(len(doc.TopologicalSortedObjects) == len(doc.Objects), "no dependency cycles")
-    expect("4 screws M3 x 20" in case.Hardware and not case.Notes and case.TrayAt.startswith("0 degrees"), f"{case.Hardware}; {case.TrayAt}")
+    expect("4 screws M2.5 x 20" in case.Hardware and not case.Notes and case.TrayAt.startswith("0 degrees"), f"{case.Hardware}; {case.TrayAt}")
     base, lid, tray = parts[:3]
     contents = doc.Contents
     clash = max(a.Shape.common(b.Shape).Volume for a, b in ((base, tray), (lid, tray), (base, contents), (lid, contents), (tray, contents), (base, lid)))
@@ -649,20 +664,20 @@ def fastened():
         return {n.split("_")[1] for n in shell.Shape.ElementMap if n.startswith("Post_")}  # those in the base
 
     posts, through, below = boards.POSTS, boards.THROUGH, boards.NUT_BELOW
-    expect(become(["4 screws M3 x 20", "4 heat-set"]) == set(), "no posts in the base")
-    expect(become(["4 screws M3 x 20", "4 heat-set"], BoardScrews=posts) == {n[5:] for n in doc.BottomOutline.LineNames if n.startswith("Hole_")}, "posts in the base")
+    expect(become(["4 screws M2.5 x 20", "4 heat-set"]) == set(), "no posts in the base")
+    expect(become(["4 screws M2.5 x 20", "4 heat-set"], BoardScrews=posts) == {n[5:] for n in doc.BottomOutline.LineNames if n.startswith("Hole_")}, "posts in the base")
     size = case.Size
-    become(["4 nuts M3"], FastenWith="Nuts")
-    become(["4 nuts M3"], ["not sealed"], BoardScrews=through, GasketThickness=1.6)
-    become(["4 nuts M3"], BoardScrews=below)
-    become(["2 screws M3", "4 nuts M3", "2 heat-set inserts M3"], TrayHeldBy="Screws")
+    become(["4 nuts M2.5"], FastenWith="Nuts")
+    become(["4 nuts M2.5"], ["not sealed"], BoardScrews=through, GasketThickness=1.6)
+    become(["4 nuts M2.5"], BoardScrews=below)
+    become(["2 screws M2 x", "4 nuts M2.5", "2 heat-set inserts M2 x"], TrayHeldBy="Screws")
     become(["2 screws M2.5", "2 heat-set inserts M2.5"], HoldingScrewDiameter=2.5, Closure=outline_case.LATCHES)
     expect(become(["4 screws", "2 screws M2.5"], BoardScrews=boards.UNIT, FastenWith="Heat-set inserts") == {"LeftHolder", "RightHolder"}, "posts at the walls")
     hidden = case.Proxy.shown(case)
     expect(hidden["HoldingScrewDiameter"] and hidden["TrayHeldBy"], "settings in use are shown")
     become(["4 heat-set"], BoardScrews=posts, GasketThickness=0, Closure=outline_case.SNAP)
     expect(case.Size == size and not case.Proxy.shown(case)["TrayHeldBy"], f"the same case again: {case.Size}")
-    become(["4 screws M3 x 16"], ["too short"], BoardScrewLength=16, BoardToTray=16)
+    become(["4 screws M2.5 x 16"], ["too short"], BoardScrewLength=16, BoardToTray=16)
     case.BoardScrewLength = 40
     joints.update(doc)
     expect(not case.isValid() and "at most" in case.getStatusString(), f"too long: {case.getStatusString()}")
@@ -671,6 +686,11 @@ def fastened():
     expect(not case.isValid() and "Board to bottom must be at least" in case.getStatusString(), f"no room: {case.getStatusString()}")
     become(["4 heat-set"], BoardToBottom=8, BoardToTray=13)
     become(["4 screws"], ["would do"], BoardToTray=14, FastenWith="Nuts", BoardToBottom=5)
+    become(["4 screws M3 x", "4 heat-set inserts M3"], BoardScrewDiameter=3, FastenWith="Heat-set inserts", BoardToBottom=8, BoardToTray=13)
+    become(["4 screws M2 x"], ["may slip through"], BoardScrewDiameter=2)
+    case.BoardScrewDiameter = 4
+    joints.update(doc)
+    expect(not case.isValid() and "do not go through" in case.getStatusString(), f"too thick: {case.getStatusString()}")
 
 
 def beside():
@@ -700,7 +720,7 @@ def beside():
         expect(doc.BoardAssembly.solve() == 0 and all(b.Placement.isSame(case.Frame, 1e-6) for b in (base, doc.Lid, doc.BatteryLid)), "  joints agree")
 
     one, two = boards.LAYOUTS[1:]
-    become(["4 screws M3 x 6", "4 heat-set"], Layout=one)
+    become(["4 screws M2.5 x 6", "4 heat-set"], Layout=one)
     expect(not doc.Tray.Tip.InUse and not doc.BatteryLid.Tip.InUse and not case.Notes, f"one lid: no tray, no battery lid {case.Notes}")
     marks += [build_on(base, n) for n in ("Bottom", "Floor")]
     shown = case.Proxy.shown(case)
@@ -719,6 +739,8 @@ def beside():
     expect(joint().JointType == "Revolute" and case.BatteryLidAngle.Value > 80 and joint().Label == "Battery lid hinge", f"hinged battery lid {case.BatteryLidAngle}")
     expect(case.Proxy.shown(case)[outline_case.HINGE] and not case.Proxy.shown(case)["HingeSide"], "with its hinge style")
     become(Closure=outline_case.LATCHES)
+    become(["for the lid", "for the battery lid 2 screws M2"], HingeStyle="Screws")
+    become(HingeStyle="Slots")
     become(BoardToBottom=12, SideWallThickness=3)
     become(Connections="No contact wiring")
     case.Closure = outline_case.CLIPS
@@ -780,7 +802,7 @@ def cut_open():
     expect(all(o.isValid() for o in doc.Objects), f"all valid {[(o.Name, o.getStatusString()) for o in doc.Objects if not o.isValid()]}")
     expect(base.Tip == display and display.BaseFeature == usb and lid.Tip == light, "they follow each other in the body")
     expect(len(doc.TopologicalSortedObjects) == len(doc.Objects), "no dependency cycles")
-    expect("pane 34.0 x 19.0 x 1 mm" in display.Hardware and "4 heat-set inserts M3" in display.Hardware, display.Hardware)
+    expect("pane 34.0 x 19.0 x 1 mm" in display.Hardware and "4 heat-set inserts M2" in display.Hardware, display.Hardware)
     expect(not display.Notes and not usb.Notes and not light.Notes, f"no warnings {display.Notes}{usb.Notes}{light.Notes}")
     expect(len(base.Shape.Solids) == 1 and not near(base.Shape.Volume, volume), "one piece")
     # Where they are: measured from the board sketch's origin, whatever the walls are
@@ -946,7 +968,7 @@ def ready_made():
     made = doc.getObject(label)
     presets.apply(made, "LCD 16 x 2 characters", "0")
     joints.update(doc)
-    expect(all(o.isValid() for o in doc.Objects) and "4 screws M2.5" in made.Hardware, "after reopening")
+    expect(all(o.isValid() for o in doc.Objects) and "4 screws M2," in made.Hardware, "after reopening")
     expect(presets.support(doc.Tray, "Face1") is None and presets.support(doc.Outline) is None, "not on other things")
 
     # A case around an outline, which has no planes of its own

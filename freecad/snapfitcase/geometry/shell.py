@@ -28,12 +28,13 @@ class Params:
     clips: bool = False
     hooks: bool = False  # a hinge along one side, latches opposite
     slots: bool = False  # hinge: tongues on the lid in slots behind it, instead of hooks
+    pins: bool = False  # hinge: on screws, which need not come apart
     spring: bool = False  # spring catches opposite the hinge instead of latches
     hinge_side: int = 0
     latch_count: int = 1
     flat_latch: bool = False  # a tail to pull from behind instead of a lip
-    screw_diameter: float = 3.0
-    screw_length: float = 16.0
+    screw_diameter: float = 2.0  # of latches and hinges
+    screw_length: float = 12.0
     nut_clearance: float = 0.15  # per side
     teardrop: bool = False  # pointed screw holes, and nut pockets with a corner at the top
     hinge_angle: float = None  # direction of the hinge side, if already known

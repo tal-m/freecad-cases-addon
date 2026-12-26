@@ -14,7 +14,7 @@ os.environ["HELPERS"] = "1"
 
 import FreeCAD as App
 import Part
-from test_geometry import common, moved, overhang
+from test_geometry import common, moved, overhang, pinned
 
 from freecad.snapfitcase.geometry import batteries as b
 from freecad.snapfitcase.geometry import battery_case, battery_inside, battery_plan, battery_screws, screws
@@ -60,6 +60,11 @@ VARIANTS = {
     # Other hinges
     "slots": dict(count=2, slots=True),
     "slots_gasket": dict(count=1, slots=True, gasket=1.6, flat_latch=True),
+    "pins": dict(count=2, pins=True),
+    "pins_gasket": dict(count=2, pins=True, gasket=1.6, **WIRES),
+    "pins_end": dict(count=3, pins=True, edge="Right end", **WIRES),
+    "pins_m3": dict(kind="18650", count=2, pins=True, screw=3, latch_screw_length=16),
+    "pins_n06": dict(kind="C", count=1, pins=True, **N06),
     "slots_front": dict(count=3, slots=True, edge="Front", **WIRES),
     "left": dict(kind="AAA", count=3, edge="Left end", **WIRES),
     "right_slots": dict(count=2, edge="Right end", slots=True, gasket=1.6, **WIRES),
@@ -143,14 +148,14 @@ def check(name, p):
                     bed = s.BoundBox.ZMin if u.z > 0 else -s.BoundBox.ZMax
                     if z > bed + 0.01:
                         roofs += f.Area
-                elif p.closure == b.HINGE_LATCH and abs(slope + math.cos(math.radians(30))) < 1e-3:
+                elif (p.closure == b.HINGE_LATCH or p.pins) and abs(slope + math.cos(math.radians(30))) < 1e-3:
                     roofs += f.Area
         flat = roofs
         if roofs:
             if n == "base" and not p.channels and p.tab_length:
                 roofs = 0 if roofs < 1.3 * 3.2 * len(lay.plates) else roofs  # over the tab holes
             sunk = (n == "base" and p.nuts and p.closure in b.SCREWED) or (n == "lid" and p.socket_head and p.closure in b.SCREWED)
-            expect(not roofs or sunk or (p.closure == b.HINGE_LATCH and n in ("base", "lid")), f"{n} has flat roofs {roofs:.1f}")
+            expect(not roofs or sunk or ((p.closure == b.HINGE_LATCH or p.pins) and n in ("base", "lid")), f"{n} has flat roofs {roofs:.1f}")
         expect(o - max(roofs, flat) < 0.05, f"{n} overhang {o - roofs:.2f} mm2")
     if p.closure in b.LIDLESS:
         r.lid = moved(r.lid, V(0, 0, 500))  # not used
@@ -319,7 +324,14 @@ def check(name, p):
             expect(common(r.base, moved(r.lid, d)) > 1, "cover is loose")
         expect((m.Rotation.multVec(up) + pull).Length < 1e-6, "joint direction")
     elif p.closure in b.HINGED:
-        expect(90 <= r.lid_angle <= 110, f"lid angle {r.lid_angle:.0f}")
+        expect(90 <= r.lid_angle <= (180 if p.pins else 110), f"lid angle {r.lid_angle:.0f}")
+        if p.pins:
+            sizes = battery_plan.shared(p, lay_split(p, lay), r.lid.BoundBox.ZMax - p.top)
+            held = pinned(replace(r, base=local(r.base), lid=local(r.lid), lid_motion=home.multiply(m)), sizes, expect).base
+            held.Placement = r.turn.multiply(held.Placement)
+            expect(common(held, r.contents) < 0.01, "a hinge's screw is in the batteries")
+            r.base = held
+            expect(f"x {p.latch_screw_length:g} mm" in r.hardware, "hinge screws: " + r.hardware)
         expect(common(r.base, moved(r.lid, up * 0.6)) > 0.1, "hooks do not hold the lid")
         expect(common(r.base, by(r.lid, m, turn(-2))) > 0.3, "lid can turn past closed")
         snap = p.closure in b.SNAPPED

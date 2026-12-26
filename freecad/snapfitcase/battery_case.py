@@ -17,7 +17,7 @@ CUSTOM = "Custom"
 SERIES, PARALLEL = WIRING = ["Series", "Parallel"]
 COUNTERSUNK, SOCKET = HEADS = ["Countersunk (Phillips)", "Socket cap (hex)"]
 THROUGH_FLOOR, CHANNELS, UNWIRED = CONNECTIONS = ["Tabs through the floor", "Wire channels", "No contact wiring"]
-HOOKS, SLOTS = HINGES = ["Hooks outside", "Slots inside"]
+HOOKS, SLOTS, PINS = HINGES = ["Hooks outside", "Slots inside", "Screws outside"]
 
 _AA = contact_defaults(BATTERIES["AA"][0])
 # Property, field of BatteryParams and contact_defaults(), label, tip
@@ -105,7 +105,7 @@ CLOSING = [
     Parameter(
         "HingeStyle", "Closure", HINGES, "Hinge style",
         "Hooks outside: on the lid, under ledges on the outside. Slots inside: tabs on the lid go into slots "
-        "in the wall, and nothing sticks out",
+        "in the wall, and nothing sticks out. Screws outside: the lid stays on, and turns on a screw and nut in each hinge",
     ),
     SCREW_DIAMETER.but(tip=SCREW_DIAMETER.tip + " It fills in the usual insert size"),
     Parameter(
@@ -119,8 +119,8 @@ CLOSING = [
     LATCH_COUNT.but(tip="Number of latches opposite the hooks"),
     LATCH_STYLE,
     Parameter(
-        "LatchScrewLength", "Closure", 16.0, "Latch screw length",
-        "Length of the latch screws without the head. It sets the width of the latches",
+        "LatchScrewLength", "Closure", 12.0, "Latch and hinge screw length",
+        "Length of the screws of latches and hinges, without the head. It sets their width",
     ),
     NUT_CLEARANCE,
     SNAP_ENGAGEMENT.but(
@@ -270,6 +270,7 @@ class BatteryCase(CellCase):
         closure = obj.Closure
         screwed, hinged, latch, cover = closure in SCREWED, closure in HINGED, closure == HINGE_LATCH, closure == COVER
         lid, wires = closure not in LIDLESS, obj.Connections == CHANNELS
+        pivots = latch or hinged and obj.HingeStyle == PINS
         cell = super().shown(obj)
         return {
             **cell,
@@ -279,11 +280,12 @@ class BatteryCase(CellCase):
             **dict.fromkeys(("TopThickness", "GasketThickness"), lid),
             "CoverOpening": cover,
             **dict.fromkeys(("HingeEdge", "HingeStyle"), hinged),
-            "ScrewDiameter": screwed or latch,
+            "ScrewDiameter": screwed or pivots,
             **dict.fromkeys(("ScrewLength", "ScrewHead", "ScrewInto"), screwed),
             **dict.fromkeys(("InsertHole", "InsertLength"), screwed and obj.ScrewInto == INSERTS),
-            "NutClearance": latch or screwed and obj.ScrewInto == NUTS,
-            **dict.fromkeys(("LatchCount", "LatchStyle", "LatchScrewLength"), latch),
+            "NutClearance": pivots or screwed and obj.ScrewInto == NUTS,
+            **dict.fromkeys(("LatchCount", "LatchStyle"), latch),
+            "LatchScrewLength": pivots,
             "SnapEngagement": latch or closure in SNAPPED or closure == CURVED,
             "TabWidth": hinged or cover,
             "TabSpacing": hinged or cover and obj.CoverOpening == BARE[0],
@@ -302,6 +304,7 @@ class BatteryCase(CellCase):
             ),
             channels=obj.Connections == CHANNELS,
             slots=obj.HingeStyle == SLOTS,
+            pins=obj.HingeStyle == PINS,
             socket_head=obj.ScrewHead == SOCKET,
             nuts=obj.ScrewInto == NUTS,
             flat_latch=obj.LatchStyle == FLAT,

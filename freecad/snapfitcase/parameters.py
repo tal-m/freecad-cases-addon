@@ -76,7 +76,7 @@ def put(obj, name, value):
 # Shared by several kinds of case
 # --------------------------------------------------------------------------
 
-HOOKS, SLOTS = "Hooks", "Slots"
+HOOKS, SLOTS, PINS = "Hooks", "Slots", "Screws"
 PULL_LIP, FLAT = LATCH_STYLES = ["Pull lip", "Flat"]
 
 WALLS = [
@@ -100,7 +100,7 @@ NUT_CLEARANCE = Parameter(
 SNAP_ENGAGEMENT = Parameter(
     "SnapEngagement", "Closure", 0.4, "Snap engagement", "How far the snap or latch must flex to close. More holds harder"
 )
-SCREW_DIAMETER = Parameter("ScrewDiameter", "Closure", 3.0, "Screw diameter", "Nominal screw diameter, e.g. 2 for M2 or 3 for M3.")
+SCREW_DIAMETER = Parameter("ScrewDiameter", "Closure", 2.0, "Screw diameter", "Nominal screw diameter, e.g. 2 for M2 or 3 for M3.")
 LATCH_STYLE = Parameter(
     "LatchStyle", "Closure", LATCH_STYLES, "Latch style",
     "Pull lip: a lip that sticks out. Flat: level with its mounts, opened with a finger behind its lower end",
@@ -111,8 +111,8 @@ TABS = [
     Parameter("TabSpacing", "Closure", 40.0, "Approximate spacing", "Approximate distance between tabs, clips or hooks"),
 ]
 INSERT = [
-    Parameter("InsertHole", "Closure", 4.0, "Insert hole diameter", "Hole for a heat-set insert; see its data sheet"),
-    Parameter("InsertLength", "Closure", 5.0, "Insert length", "Length of the heat-set inserts"),
+    Parameter("InsertHole", "Closure", 3.2, "Insert hole diameter", "Hole for a heat-set insert; see its data sheet"),
+    Parameter("InsertLength", "Closure", 4.0, "Insert length", "Length of the heat-set inserts"),
 ]
 USUAL_INSERT = dict(
     InsertHole=dict(default=0.0, label="Insert hole (0 = usual)", tip="Hole for a heat-set insert; 0 for the usual one"),

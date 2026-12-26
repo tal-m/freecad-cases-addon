@@ -139,7 +139,7 @@ def posts():
                     r = op.build(body, wires, at, V(0, 0, 1), op.Params(posts=True, inserts=inserts, height=8))
                     over = steep(r.shape, V(0, 0, 1), 0)
                     solid = all(through(r.shape, at, *q) >= 0.59 for q in spots)
-                    m = screws.largest_fitting(d)
+                    m = screws.smallest_holding(d)
                     pocket = screws.usual_insert(m)[0] if inserts else 0.85 * m + 0.1
                     reach = r.shape.isInside(at.multVec(V(-14 + pocket / 2 + 0.5, -9, -thick - 7.9)), 1e-6, True)
                     limit = 0.05 if level else thick * 20 + 4 * (8 + thick) * 0.75 * pocket  # the opening's and the screw holes' own ceilings

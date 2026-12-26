@@ -13,9 +13,9 @@ from .geometry.boards import LAYOUTS, NUT_BELOW, ROUTES, STACKED, TWO_LIDS, UNIT
 from .geometry.cutouts import is_circle
 from .geometry.screws import usual_insert
 from .geometry.solids import V
-from .outline_case import CLOSING, HINGE, LATCHES, SPLIT_HEIGHT, ShellCase, shell
+from .outline_case import CLOSING, HINGE, LATCHES, PIVOT_PARAMETERS, SPLIT_HEIGHT, ShellCase, shell
 from .parameters import (
-    DISTANCE, FASTENERS, HIDDEN, INSERT, INSERTS, NUT_CLEARANCE, NUTS, PRINTING, READ_ONLY, SCREW_DIAMETER, USUAL_INSERT, WALLS, Parameter,
+    DISTANCE, FASTENERS, HIDDEN, INSERT, INSERTS, NUT_CLEARANCE, NUTS, PINS, PRINTING, READ_ONLY, SCREW_DIAMETER, USUAL_INSERT, WALLS, Parameter,
 )
 
 SNAPS, SCREWS = HOLDING = ["Snaps", "Screws"]
@@ -68,8 +68,12 @@ BOARD = [
     ),
     Parameter("FastenWith", "Board", FASTENERS, "Screw into", "What the board's screws hold on to, in the tray or the posts, and those of a battery lid"),
     Parameter(
+        "BoardScrewDiameter", "Board", 0.0, "Screw diameter (0 = smallest)",
+        "Nominal diameter of the board's screws, e.g. 2 for M2; 0 for the smallest whose head and nut do not slip through the mounting holes",
+    ),
+    Parameter(
         "BoardScrewLength", "Board", 0.0, "Screw length (0 = automatic)",
-        "Length of the board's screws without the head; 0 for the shortest common one that fits. The mounting holes set their diameter",
+        "Length of the board's screws without the head; 0 for the shortest common one that fits",
     ),
     *(p.but(group="Board", **USUAL_INSERT[p.name]) for p in INSERT),
     Parameter("SpacerDiameter", "Board", 0.0, "Spacer diameter (0 = automatic)", "Outside diameter of the spacers; 0 to choose one"),
@@ -81,7 +85,7 @@ TRAY = [
         "which can make the case a little larger",
     ),
     Parameter(
-        "HoldingScrewDiameter", "Tray", 3.0, "Holding screw diameter", "Nominal diameter of the screws that hold the tray in the case"
+        "HoldingScrewDiameter", "Tray", 2.0, "Holding screw diameter", "Nominal diameter of the screws that hold the tray in the case"
     ),
     Parameter(
         "TrayPlacing", "Tray", PLACING, "Position",
@@ -124,8 +128,8 @@ class BoardCase(CellCase, ShellCase):
         *WALLS,
         *parameters.changed(
             [p for p in CLOSING if p.name != "NutClearance"],
-            ScrewDiameter=dict(label="Latch screw diameter"),
-            ScrewLength=dict(label="Latch screw length"),
+            ScrewDiameter=dict(label="Latch and hinge screw diameter"),
+            ScrewLength=dict(label="Latch and hinge screw length"),
         ),
         *PRINTING,
         NUT_CLEARANCE.but(group="Printing", tip=NUT_CLEARANCE.tip.replace("the nuts", "nuts")),
@@ -158,14 +162,16 @@ class BoardCase(CellCase, ShellCase):
         stacked, two_lids = obj.Layout == STACKED, obj.Layout == TWO_LIDS
         in_one, nut_below = stacked and obj.BoardScrews in (UNIT, NUT_BELOW), stacked and obj.BoardScrews == NUT_BELOW
         held = in_one and obj.TrayHeldBy == SCREWS
-        latch, manual = obj.Closure == LATCHES, obj.TrayPlacing == MANUAL
-        main_hinge = self.hinged(obj)
+        main_hinge, manual = self.hinged(obj), obj.TrayPlacing == MANUAL
+        any_hinge = main_hinge or two_lids and self.hinged(obj, "BatteryLid")
+        pivots = obj.Closure == LATCHES or any_hinge and obj.HingeStyle == PINS
         return {
             **ShellCase.shown(self, obj),
             **CellCase.shown(self, obj),
             **dict.fromkeys(("BatterySide", "BatteriesRun"), not stacked),
             "BatteryLidType": two_lids,
-            HINGE: main_hinge or two_lids and self.hinged(obj, "BatteryLid"),  # for the hinge style
+            HINGE: any_hinge,  # for the hinge style
+            **dict.fromkeys(PIVOT_PARAMETERS, pivots),
             "HingeSide": main_hinge,
             "LatchCount": main_hinge,
             **dict.fromkeys(("LidScrewDiameter", "LidScrewLength", "LidScrewHead"), two_lids and obj.BatteryLidType in SCREWED),
@@ -176,16 +182,17 @@ class BoardCase(CellCase, ShellCase):
             "TrayHeldBy": in_one,
             "HoldingScrewDiameter": held,
             **dict.fromkeys(("InsertHole", "InsertLength"), held or obj.FastenWith == INSERTS and not nut_below),
-            "NutClearance": latch or obj.FastenWith == NUTS and not nut_below,
+            "NutClearance": pivots or obj.FastenWith == NUTS and not nut_below,
             **dict.fromkeys(("TrayRotation", "TrayX", "TrayY"), manual),
         }
 
     def params(self, obj):
         shown = self.shown(obj)
+        lid_screw = "LidScrewDiameter" if obj.BatteryLidType in SCREWED else "ScrewDiameter"  # that of a hinge
         insert_hole, insert_length = usual_insert(obj.LidScrewDiameter.Value)
         batteries = BatteryParams(
             **cells(obj),
-            **parameters.values(obj, wire="WireDiameter", closure="BatteryLidType", screw="LidScrewDiameter", screw_length="LidScrewLength"),
+            **parameters.values(obj, wire="WireDiameter", closure="BatteryLidType", screw=lid_screw, screw_length="LidScrewLength"),
             channels=shown["WireDiameter"],
             socket_head=obj.LidScrewHead == SOCKET,
             insert_hole=insert_hole,
@@ -196,7 +203,7 @@ class BoardCase(CellCase, ShellCase):
             shell=shell(obj, total_height=0.0, split_height=0.0),
             **parameters.values(
                 obj, thickness="BoardThickness", below="BoardToBottom", above="BoardToTray", floor="TrayThickness", route="BoardScrews",
-                insert_hole="InsertHole", insert_length="InsertLength", screw_length="BoardScrewLength", spacer="SpacerDiameter",
+                insert_hole="InsertHole", insert_length="InsertLength", screw="BoardScrewDiameter", screw_length="BoardScrewLength", spacer="SpacerDiameter",
                 split="SplitHeight", length_total="CaseLength", width_total="CaseWidth", x="TrayX", y="TrayY",
             ),
             nuts=obj.FastenWith == NUTS,

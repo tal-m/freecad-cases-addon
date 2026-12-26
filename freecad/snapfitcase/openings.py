@@ -36,6 +36,10 @@ PARAMETERS = [
         "What circles in the sketch become. Mounting posts stand inside, for the mounting holes of a display or a small board",
     ),
     Parameter("PostHeight", "Circles", 5.0, "Post height", "Height of the posts above the inside of the wall"),
+    Parameter(
+        "PostScrewDiameter", "Circles", 0.0, "Screw diameter (0 = smallest)",
+        "Nominal diameter of the screws, e.g. 2 for M2; 0 for the smallest whose head does not slip through the mounting holes",
+    ),
     Parameter("PostFastener", "Circles", FASTENERS, "Screw into", "What the screws hold on to in the posts"),
     *(p.but(name="Post" + p.name, group="Circles", **USUAL_INSERT[p.name]) for p in INSERT),
 ]
@@ -64,6 +68,7 @@ class Openings(Proxy):
         params = cutouts.Params(
             **parameters.values(
                 obj, style="Style", bevel="BevelWidth", pane="PaneThickness", ledge="PaneLedge", skin="SkinThickness", height="PostHeight",
+                screw="PostScrewDiameter",
                 insert_hole="PostInsertHole", insert_length="PostInsertLength",
             ),
             **parameters.values(obj.Case, nozzle="NozzleDiameter", layer="LayerHeight", clearance="FitClearance"),
@@ -88,7 +93,7 @@ class Openings(Proxy):
             "BevelWidth": obj.Style == BEVELLED,
             **dict.fromkeys(("PaneThickness", "PaneLedge"), obj.Style == WINDOW),
             "SkinThickness": obj.Style == SKIN,
-            **dict.fromkeys(("PostHeight", "PostFastener"), posts),
+            **dict.fromkeys(("PostHeight", "PostScrewDiameter", "PostFastener"), posts),
             **dict.fromkeys(("PostInsertHole", "PostInsertLength"), posts and obj.PostFastener == INSERTS),
         }
 

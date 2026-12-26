@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Drags parts of the assembly with the mouse.
 
-Run with: freecad tests/test_drag.py   (env WHICH=snap, clips, latch, spring, slide, hinge or slots; TILT=1; SHOTS=folder)
+Run with: freecad tests/test_drag.py   (env WHICH=snap, clips, latch, spring, slide, hinge, slots or pins; TILT=1; SHOTS=folder)
 """
 
 import faulthandler
@@ -161,20 +161,22 @@ def run():
         else:
             look(*side)
             x, y, z = box.XMax, box.YMin + 5.5, box.ZMin + 14
-            path = [at(x, y - 15, z + 3), at(x, y - 40, z + 40), at(x, y + 10, z + 40)]
+            path = [at(x, y - 15, z + 3), at(x, y - 40, z + 40), at(x, y + 30, z + 30)]
             got = drag(at(x, y, z), path, lambda: angle(move(doc.Clip, home, carrier)), "latch")
-            expect(10 < got[0] < got[1] < 90 and abs(got[2] - 100) < 0.2, f"latch turns and stops at 100: {got}")
+            expect(5 < got[0] < got[1] < 90 and abs(got[2] - 100) < 0.2, f"latch turns and stops at 100: {got}")
     Gui.ActiveDocument.resetEdit()
 
 
 def battery_cases():
-    """WHICH=slide, hinge or slots: the lid of a battery case."""
+    """WHICH=slide, hinge, slots or pins: the lid of a battery case."""
     Gui.getMainWindow().resize(1300, 900)
     doc = App.newDocument("DragTest")
     case = battery_case.create(doc)
     case.Closure = {"slide": batteries.SLIDE_SNAP, "slots": batteries.HINGE_SPRING}.get(WHICH, batteries.HINGE_OUT)
     if WHICH == "slots":
         case.HingeStyle = "Slots inside"
+    elif WHICH == "pins":
+        case.HingeStyle = "Screws outside"
     doc.recompute()
     wait(500)
     view = Gui.ActiveDocument.ActiveView

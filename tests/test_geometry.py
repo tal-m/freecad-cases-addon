@@ -6,12 +6,14 @@ import os
 import sys
 import time
 import traceback
+from dataclasses import replace
 
 import FreeCAD as App
 import Part
 
-from freecad.snapfitcase.geometry import latches, outline_case, screws
+from freecad.snapfitcase.geometry import latches, outline_case, pivots, screws
 from freecad.snapfitcase.geometry.outline import Outline
+from freecad.snapfitcase.geometry.screws import nut_size, socket_head
 from freecad.snapfitcase.geometry.shell import Params
 from freecad.snapfitcase.geometry.solids import CaseError, placed, wall_prism
 
@@ -98,6 +100,14 @@ VARIANTS = {
     "spring_low": dict(hooks=True, spring=True, split_height=10, total_height=16, gasket=0, tab_width=8),
     "spring_slots": dict(hooks=True, spring=True, slots=True),
     "spring_slots_n06": dict(hooks=True, spring=True, slots=True, gasket=0, nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=1.2),
+    # Hinges on screws
+    "pins": dict(hooks=True, pins=True, teardrop=True, latch_count=2),
+    "pins_bridged": dict(hooks=True, pins=True, gasket=0),
+    "pins_flat": dict(hooks=True, pins=True, teardrop=True, flat_latch=True, gasket=3, side=1.4),
+    "pins_m3": dict(hooks=True, pins=True, teardrop=True, screw_diameter=3, screw_length=16),
+    "pins_n06": dict(hooks=True, pins=True, teardrop=True, nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=2.4),
+    "pins_spring": dict(hooks=True, pins=True, spring=True, teardrop=True),
+    "pins_spring_low": dict(hooks=True, pins=True, spring=True, teardrop=True, split_height=10, total_height=11, gasket=0, tab_width=8),
     "clips_nogasket": dict(clips=True, gasket=0),
 }
 
@@ -121,9 +131,9 @@ def motions(r, p):
     clip.Placement = r.clip_placements[0].multiply(clip.Placement)
     axis = r.clip_placements[0].multiply(r.clip_motion)
     if p.hooks:
-        if not 90 <= r.lid_angle <= 110:
+        if not 90 <= r.lid_angle <= (180 if p.pins else 110):
             faults.append(f"lid angle {r.lid_angle:.0f}")
-        for a in (1, 3, 8, 20, 50, 90, r.lid_angle) + ((0.4, 2, 5, 12) if p.spring else ()):
+        for a in (1, 3, 8, 20, 50, 90, r.lid_angle) + ((110, 135, 160) if r.lid_angle > 160 else ()) + ((0.4, 2, 5, 12) if p.spring else ()):
             hit = r.base.common(moved_by(r.lid, r.lid_motion, turn(a)))
             v = hit.Volume
             if p.spring and v > 0.02:
@@ -162,6 +172,23 @@ def motions(r, p):
         if common(q, r.lid) + common(q, r.base) < 0.05:
             faults.append("clip does not wedge")
     return "; ".join(faults)
+
+
+def pinned(r, p, expect):
+    """The result with the screws of its hinge in the base."""
+    z, screws, head = pivots.Pivot(p), [], socket_head(p.screw_diameter)[0] / 2
+    level = r.lid_motion.Base.z
+    expect(level + z.ear <= p.roof + 1e-6, "ears are higher than the lid")
+    for t in r.hooks:
+        way = -1 if t.flip else 1
+        bar = lambda radius, a, b: placed(Part.makeCylinder(radius, b - a, V(way * a, -z.out, 0), V(way, 0, 0)), t, level)
+        screws.append(bar(z.radius, -z.half, z.half))
+        nut = bar(nut_size(p.screw_diameter)[0] / 2 + p.nut_clearance - 0.02, z.half - z.nut_depth, z.half + 3)
+        for what, tool in (("screw", bar(head, -z.half - p.screw_length - 1, -z.half)), ("nut", nut)):
+            expect(common(tool, r.base) + common(tool, r.lid) < 0.01, f"no way in for a hinge's {what}")
+        axis = r.lid_motion.inverse().multVec(t.placement.multVec(V(0, -z.out, level)))
+        expect(math.hypot(axis.x, axis.y) < 1e-3, "hinges are not in line")
+    return replace(r, base=r.base.fuse(screws))
 
 
 def slices(shape, along, positions):
@@ -318,9 +345,10 @@ def faults(p, name, wire):
     for n, (s, u) in parts.items():
         expect(s.isValid() and len(s.Solids) == 1 and s.isClosed(), f"{n} not a valid solid")
         o = overhang(s, u)
-        if p.hooks and not p.spring and n in ("base", "lid"):
+        latched, hinged = len(r.tabs) * (p.hooks and not p.spring), len(r.hooks) * p.pins
+        if latched + hinged and n in ("base", "lid"):
             spans = bridges(s, u, s.BoundBox.ZMin if u.z > 0 else s.BoundBox.ZMax)
-            expect(len(spans) == (0 if p.teardrop else 3 * len(r.tabs)), f"{n} has {len(spans)} bridges")
+            expect(len(spans) == (0 if p.teardrop else 3 * latched + (3 if n == "base" else 1) * hinged), f"{n} has {len(spans)} bridges")
             o -= sum(spans)
             if p.teardrop:  # the two upper sides of each nut pocket slope 30 degrees
                 roofs = [
@@ -329,7 +357,7 @@ def faults(p, name, wire):
                     if f.Surface.TypeId == "Part::GeomPlane"
                     and abs(f.normalAt(0, 0).dot(u) + math.cos(math.radians(30))) < 1e-3
                 ]
-                expect(len(roofs) == 2 * len(r.tabs), f"{n} has {len(roofs)} nut pocket roofs")
+                expect(len(roofs) == 2 * (latched + hinged * (n == "base")), f"{n} has {len(roofs)} nut pocket roofs")
                 o -= sum(roofs)
         expect(o < 0.05, f"{n} overhang {o:.2f} mm2")
     inner = Outline(wire).prism(0, 0, p.total_height)
@@ -357,6 +385,10 @@ def faults(p, name, wire):
     lifted = moved(r.lid, up * (0.3 if p.clips else 0.5))
     if (p.side < 1.3 and not p.hooks) or p.split_height < 10:
         expect(any("side wall" in w or "tabs are only" in w for w in r.warnings), "no warning given")
+    if p.pins:
+        count = 2 * len(r.tabs) * (not p.spring) + len(r.hooks)
+        expect(r.hardware.startswith(f"{count} screw") and r.hardware.endswith((f"{count} nut", f"{count} nuts")), r.hardware)
+        r = pinned(r, p, expect)
     fault = motions(r, p)
     expect(not fault, fault)
     if p.hooks:
@@ -406,7 +438,7 @@ def faults(p, name, wire):
             nut = placed(wall_prism(ring, p.screw_length / 2 - depth, p.screw_length / 2), t, 0)
             v = common(r.base, nut)
             expect((v < 0.001) == fits, f"nut with {extra:+} mm: overlap {v:.4f}")
-        jam = "" if p.slots else swings(r, p)
+        jam = "" if p.slots or p.pins else swings(r, p)
         expect(not jam, jam)
     elif not p.clips:
         v = common(r.base, lifted)

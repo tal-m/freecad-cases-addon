@@ -78,7 +78,8 @@ def build(outline, holes, p, named, result):
     cells = replace(
         p.cells, side=shell.side, bottom=shell.bottom, floor=shell.bottom, top=shell.top, gasket=0.0, tab_length=0.0, wire_hole=0.0,
         nozzle=n, layer=shell.layer, clearance=shell.clearance, engagement=shell.engagement, tab_width=shell.tab_width,
-        tab_spacing=shell.tab_spacing, slots=shell.slots, nuts=p.nuts, nut_clearance=shell.nut_clearance,
+        tab_spacing=shell.tab_spacing, slots=shell.slots, pins=shell.pins, latch_screw_length=shell.screw_length,
+        nuts=p.nuts, nut_clearance=shell.nut_clearance,
     )
     p = replace(p, route=POSTS, holder=0.0, cells=replace(cells, closure=OPEN, side=max(1.2, 3 * n)) if p.layout == ONE_LID else cells)
     result.fixings = [Fixing(hole, p) for hole in holes]

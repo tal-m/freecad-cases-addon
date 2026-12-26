@@ -1,20 +1,23 @@
 # SPDX-License-Identifier: MIT
-"""Hinges along one side of a case, that come apart when the lid is open.
+"""Hinges along one side of a case.
 
-Hooks on the lid turn under ledges on the base, or tongues on the lid turn in slots behind it.
+Hooks on the lid turn under ledges on the base, or tongues on the lid turn in slots behind it; both
+come apart when the lid is open.  Or the lid turns on screws between ears on the base.
 Profiles are lists of (out, z) from the wall and the parting plane.
 """
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
 import FreeCAD as App
+import Part
 
-from .outline import Sampled, outward
+from . import pivots
+from .outline import Sampled, Tab, outward
 from .shell import gasket_room
-from .solids import V, need, placed, upside_down, wall_prism
+from .solids import UP, V, need, placed, round_up, upside_down, wall_prism
 
 BEVEL = 1.5  # of the wall at a slot hinge
 ALONG_X = App.Rotation(V(0, 1, 0), 90)  # turns the axis of a motion, Z, along the wall
@@ -110,10 +113,14 @@ def place(outline, p):
     normal = np.array((math.cos(angle), math.sin(angle)))
     far = sampled.farthest(normal)
 
+    most = 4.0 if p.pins else 1.0  # sag; ears can reach back to a curved wall
+
     def fits(frame):
         origin, tangent, sag = frame
-        return outward(tangent) @ normal > 0.9998 and origin @ normal > far - 0.05 and sag <= 1.0
+        return outward(tangent) @ normal > 0.9998 and origin @ normal > far - 0.05 and sag <= most
 
+    if p.pins:
+        return Side(_places_for_pins(p, sampled, fits), normal, sampled)
     width = p.tab_width
     while True:
         frames = [sampled.frame(i, width) for i in range(sampled.count)]
@@ -126,9 +133,29 @@ def place(outline, p):
         need(width >= 4, "There is no room for a hook there; choose another hinge side.")
 
 
+def _places_for_pins(p, sampled, fits):
+    """Tabs for hinges on screws, all exactly in line."""
+    length, room = p.screw_length, p.screw_diameter + 2.0  # to put the screw in, with its head
+    frames = [sampled.frame(i, length) for i in range(sampled.count)]
+    aligned = [i for i, frame in enumerate(frames) if frame and fits(frame)]
+    count = max(2, round((len(aligned) * sampled.step + length) / p.tab_spacing))
+    picks = sampled.spread(aligned, count, length, 2 * length + room) if count > 2 else []
+    if len(picks) < 3:  # the heads of two are on the outer sides
+        picks = sampled.spread(aligned, 2, length, length + room)
+    need(picks, "There is no room for a hinge there; choose another hinge side or shorter screws.")
+    tabs = [sampled.tab(i, length, length) for i in picks]
+    if len(tabs) > 1:  # each may be a degree off, near a rounded corner
+        chord = tabs[-1].placement.Base - tabs[0].placement.Base
+        along = App.Rotation(UP, math.degrees(math.atan2(chord.y, chord.x)))
+        tabs = [Tab(App.Placement(t.placement.Base, along), length, t.sag) for t in tabs]
+    return [replace(t, flip=i >= len(tabs) / 2) for i, t in enumerate(tabs)]
+
+
 def build(p, result, hooks):
     """The Hinge at these places; its motion goes into the result."""
     result.hooks = hooks
+    if p.pins:
+        return pin(p, result, hooks)
     return _slots(p, result, hooks) if p.slots else hang(p, result, hooks)
 
 
@@ -185,14 +212,67 @@ def _hook_motion(p, result, hook):
     out, depth = 5 * p.nozzle, axis_depth(p)
     at = hook.placement
     result.lid_motion = App.Placement(at.multVec(V(0, -out, p.parting - depth)), at.Rotation * ALONG_X)
-    # Stop before the lid's top edge would reach the table.
-    above, table = p.roof - p.parting + depth, p.parting - depth - p.bed
-    result.lid_angle = min(110.0, math.degrees(math.acos(max(-1.0, -max(table, 0.0) / above))))
+    result.lid_angle = _widest(p, p.parting - depth, 110.0)
+
+
+def _widest(p, axis, most):
+    """The angle to open to: before the lid's top edge would reach the table.  axis: its height"""
+    above, table = p.roof - axis, axis - p.bed
+    return min(most, math.degrees(math.acos(max(-1.0, -max(table, 0.0) / above))))
 
 
 def axis_depth(p):
     """How far the axis of the hooks is below the parting plane."""
     return 11 * p.nozzle + p.clearance / 2
+
+
+# --------------------------------------------------------------------------
+# Screws
+# --------------------------------------------------------------------------
+
+
+def pin(p, result, hinges):
+    """A Hinge of screws, in ears on the base with a knuckle on the lid between them."""
+    result.hooks = hinges
+    z = pivots.Pivot(p)
+    pivots.check(p, z, result, "hinges")
+    axis = min(p.parting, p.roof - z.ear)  # below a thin lid's edge, so that nothing is above the lid
+    edge = p.parting - axis
+    missing = z.ear + 0.2 - (axis - p.bed)
+    need(missing <= 1e-6, f"The case must be at least {round_up(missing):.1f} mm higher at the split for a hinge with these screws.")
+    embed = max(t.sag for t in hinges) + 0.4
+    ears = _ears(p, z, edge, embed)
+    knuckle = _knuckle(p, z, edge, embed)
+    flat = lambda q: q.mirror(V(0, 0, 0), V(1, 0, 0))
+    everywhere = lambda shapes: [placed(flat(q) if t.flip else q, t, axis) for t in hinges for q in shapes]
+
+    at = hinges[0].placement
+    result.lid_motion = App.Placement(at.multVec(V(0, -z.out, axis)), at.Rotation * ALONG_X)
+    result.lid_angle = _widest(p, axis, 180.0)
+    result.hardware = pivots.hardware(p, len(hinges))
+    return Hinge(everywhere(ears), everywhere([knuckle]))
+
+
+def _around(z, radius, start, end):
+    return Part.makeCylinder(radius, end - start, V(start, -z.out, 0), V(1, 0, 0))
+
+
+def _ears(p, z, edge, embed):
+    """Of the base.  Heights are from the screw; edge: that of the lid."""
+    rim, low = edge - p.gasket, z.ear / math.sqrt(2)  # low: where the slope to the wall starts
+    front = z.out + low
+    profile = [(-embed, rim), (p.clearance, rim), (z.out - low, max(low, 0)), (front, -low), (-embed, -low - front - embed)]
+    holes = z.cuts(0.0)
+    return [wall_prism(profile, a, b).fuse(_around(z, z.ear, a, b)).cut(holes) for a, b in z.ears]
+
+
+def _knuckle(p, z, edge, embed):
+    """Of the lid, which prints upside down."""
+    start, end, high = z.start, z.start + z.width, z.eye / math.sqrt(2)
+    front = z.out + high
+    profile = [(-embed, edge), (p.clearance + 0.3, edge), (z.out - high, -high), (front, high), (-embed, high + front + embed)]
+    solid = wall_prism(profile, start, end).fuse(_around(z, z.eye, start, end))
+    return solid.cut(upside_down(z.cuts(0.0)[0]))
 
 
 # --------------------------------------------------------------------------

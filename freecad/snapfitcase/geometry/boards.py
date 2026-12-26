@@ -9,7 +9,7 @@ import FreeCAD as App
 import Part
 
 from .batteries import BatteryParams
-from .screws import LENGTHS, around_insert, chosen_insert, clearance_radius, corner_radius, hexagon, largest_fitting, nut_size, socket_head
+from .screws import LENGTHS, around_insert, chosen_insert, clearance_radius, corner_radius, hexagon, holds, nut_size, smallest_holding, socket_head
 from .shell import Params, Result
 from .solids import UP, V, need, placeholder, prism, round_down, round_up
 
@@ -47,6 +47,7 @@ class BoardParams:
     holder: float = 0.0  # diameter of screws that hold the unit in the case; zero for snaps
     insert_hole: float = 0.0  # zero for the usual ones for the screw
     insert_length: float = 0.0
+    screw: float = 0.0  # diameter, zero for the smallest that holds
     screw_length: float = 0.0  # zero to choose one
     spacer: float = 0.0  # outside diameter, zero to choose one
     split: float = 0.0  # height of the base's rim above the floor, zero to choose one
@@ -203,8 +204,10 @@ class Fixing(_Screw):
     """The screw at a mounting hole of the board."""
 
     def __init__(self, hole, p):
-        d = largest_fitting(hole.diameter)
+        d = p.screw or smallest_holding(hole.diameter)
         need(d, f"The mounting hole at {hole} is {hole.diameter:.2f} mm wide; the smallest screw is M2.")
+        need(d <= hole.diameter + 1e-6, f"M{d:g} screws do not go through the mounting hole at {hole}, which is {hole.diameter:.2f} mm wide.")
+        self.loose = not holds(d, hole.diameter)
         super().__init__(hole, d, p)
         self.down = p.route in (POSTS, NUT_BELOW)
         if p.nuts or p.route == NUT_BELOW:
