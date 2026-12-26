@@ -8,7 +8,7 @@ from dataclasses import replace
 
 import FreeCAD as App
 
-from . import battery_screws, hinges, latches
+from . import lid_screws, hinges, latches
 from .batteries import HINGE_IN, HINGE_LATCH, HINGE_SCREW, HINGE_SPRING, SCREWS
 from .battery_plan import (
     BESIDE, LIP, catch_width, groove_depth, latch_length, pocket_depth, raised_wall, ridge_and_groove, spread, spring_gap, tail_beyond,
@@ -69,7 +69,7 @@ def _fastening(box, whole):
         radius = box.head.radius
         rows = (whole.y0 + radius, whole.y1 - radius) if p.closure == SCREWS else (whole.y0 + radius,)
         centres = [(x, y) for x in (whole.x0 + radius, whole.x1 - radius) for y in rows]
-        return *battery_screws.cuts(p, box.head, centres, lev.parting, lev.top, box.result), []
+        return *lid_screws.cuts(p, box.head, centres, lev.parting, lev.top, box.result), []
     if p.closure != HINGE_SPRING:
         base_cuts, tabs = _front_snaps(box, axis)
         return base_cuts, [], tabs

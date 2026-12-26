@@ -17,7 +17,7 @@ import Part
 from test_geometry import common, moved, overhang, pinned
 
 from freecad.snapfitcase.geometry import batteries as b
-from freecad.snapfitcase.geometry import battery_case, battery_inside, battery_plan, battery_screws, screws
+from freecad.snapfitcase.geometry import battery_case, battery_inside, battery_plan, lid_screws, screws
 from freecad.snapfitcase.geometry.battery_layout import PLAY, ROOM
 from freecad.snapfitcase.geometry.solids import CaseError
 
@@ -98,7 +98,7 @@ def turn(a):
 
 
 def lay_split(p, lay):
-    return battery_plan.levels(p if p.sealable else replace(p, gasket=0.0), lay, battery_screws.head(p)).split
+    return battery_plan.levels(p if p.sealable else replace(p, gasket=0.0), lay, lid_screws.head(p)).split
 
 
 def lay_side(p, lay):
@@ -386,7 +386,7 @@ def check(name, p):
         expect(clip.BoundBox.ZMin > r.base.BoundBox.ZMin - 0.01, "latch below the case")
     if p.closure in b.SCREWED:
         # The hole is free for the screw, and the grip is where the tip goes.
-        head = battery_screws.head(p)
+        head = lid_screws.head(p)
         top = r.lid.BoundBox.ZMax
         tip = top - head.recess - p.screw_length
         R = head.radius

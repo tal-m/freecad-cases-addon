@@ -30,6 +30,15 @@ class Params:
     slots: bool = False  # hinge: tongues on the lid in slots behind it, instead of hooks
     pins: bool = False  # hinge: on screws, which need not come apart
     spring: bool = False  # spring catches opposite the hinge instead of latches
+    screws: bool = False  # the lid is screwed on
+    screw_count: int = 0  # zero to choose one
+    screw: float = 2.0  # diameter of the lid's screws
+    lid_screw_length: float = 8.0
+    socket_head: bool = False  # instead of countersunk
+    nuts: bool = False  # instead of inserts
+    insert_hole: float = 3.2
+    insert_length: float = 4.0
+    clear_side: float = None  # direction in which no posts may stand out
     hinge_side: int = 0
     latch_count: int = 1
     flat_latch: bool = False  # a tail to pull from behind instead of a lip
@@ -39,6 +48,10 @@ class Params:
     teardrop: bool = False  # pointed screw holes, and nut pockets with a corner at the top
     hinge_angle: float = None  # direction of the hinge side, if already known
     latch_drop: float = 0.0  # the latches' own parting plane lies this far below the lid's
+
+    @property
+    def snaps(self):
+        return not (self.hooks or self.clips or self.screws)
 
     @property
     def parting(self):

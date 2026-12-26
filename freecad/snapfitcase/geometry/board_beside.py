@@ -79,7 +79,7 @@ def build(outline, holes, p, named, result):
         p.cells, side=shell.side, bottom=shell.bottom, floor=shell.bottom, top=shell.top, gasket=0.0, tab_length=0.0, wire_hole=0.0,
         nozzle=n, layer=shell.layer, clearance=shell.clearance, engagement=shell.engagement, tab_width=shell.tab_width,
         tab_spacing=shell.tab_spacing, slots=shell.slots, pins=shell.pins, latch_screw_length=shell.screw_length,
-        nuts=p.nuts, nut_clearance=shell.nut_clearance,
+        nut_clearance=shell.nut_clearance,
     )
     p = replace(p, route=POSTS, holder=0.0, cells=replace(cells, closure=OPEN, side=max(1.2, 3 * n)) if p.layout == ONE_LID else cells)
     result.fixings = [Fixing(hole, p) for hole in holes]
@@ -269,7 +269,7 @@ class _TwoLids(_Beside):
             boxes[spot.toward] = battery_case.build(self.cells)
         self.box = boxes[spot.toward]
         # A snap lid has a skirt outside the wall, which bends outward.
-        self.gap = 2 * shell.clearance + 0.2 if shell.hooks else shell.clearance + 3 * shell.nozzle + shell.engagement + 0.3
+        self.gap = 2 * shell.clearance + 0.2 if not shell.snaps else shell.clearance + 3 * shell.nozzle + shell.engagement + 0.3
         self._arrange()
 
     def _arrange(self):
@@ -323,14 +323,14 @@ class _TwoLids(_Beside):
         result.inside, result.ring = self.hollow, self.hollow.wire()
         # The main lid has its hinge on a wall beside the batteries' side; there are two of those.
         angles = (90.0, 270.0) if out.x else (180.0, 0.0)
-        shell = replace(p.shell, hinge_angle=angles[p.shell.hinge_side % 2])
+        shell = replace(p.shell, hinge_angle=angles[p.shell.hinge_side % 2], clear_side=math.degrees(math.atan2(out.y, out.x)))
         top = self.box.rim
         split = p.split or max(top, p.below + p.thickness)
         for _ in range(3):
             shell = with_lid(shell, split, p.under)
             made = outline_case.build(result.ring, shell)
             web = min(top, shell.split_height)
-            if not shell.hooks:
+            if shell.snaps:
                 web = min(web, made.lid.BoundBox.ZMin - 0.5)
             missing = max(self.passage_top, 2.0) - web
             if missing <= 1e-6 or p.split:

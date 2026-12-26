@@ -50,6 +50,7 @@ VARIANTS = {
     "hooks": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, **HOOKS), {}),
     "pins": (board(70, 50, 3.0), "AA", 2, dict(gasket=1.6, pins=True, **HOOKS), {}),
     "pins_springs": (board(70, 50, 3.0), "AA", 2, dict(pins=True, **SPRING), {}),
+    "screwed": (board(70, 50, 3.0), "AA", 2, dict(gasket=1.6, screws=True), {}),
     "hooks_slots": (board(80, 60, 4), "AA", 3, dict(slots=True, **HOOKS), {}),
     "springs": (board(70, 50, 3.5), "AA", 2, SPRING, {}),
     "springs_slots": (board(90, 60, 4), "18650", 2, dict(gasket=1.6, slots=True, **SPRING), {}),

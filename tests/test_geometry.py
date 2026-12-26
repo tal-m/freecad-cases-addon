@@ -108,6 +108,14 @@ VARIANTS = {
     "pins_n06": dict(hooks=True, pins=True, teardrop=True, nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=2.4),
     "pins_spring": dict(hooks=True, pins=True, spring=True, teardrop=True),
     "pins_spring_low": dict(hooks=True, pins=True, spring=True, teardrop=True, split_height=10, total_height=11, gasket=0, tab_width=8),
+    # Screwed on
+    "screws": dict(screws=True),
+    "screws_nuts": dict(screws=True, nuts=True, gasket=0),
+    "screws_socket": dict(screws=True, nuts=True, socket_head=True, side=3),
+    "screws_m3": dict(screws=True, screw=3, insert_hole=4, insert_length=5, lid_screw_length=16, socket_head=True, gasket=0, side=1),
+    "screws_long": dict(screws=True, lid_screw_length=16, screw_count=6),
+    "screws_n06": dict(screws=True, nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=2.4, screw_count=3),
+    "screws_thick": dict(screws=True, side=5, gasket=0),
     "clips_nogasket": dict(clips=True, gasket=0),
 }
 
@@ -189,6 +197,39 @@ def pinned(r, p, expect):
         axis = r.lid_motion.inverse().multVec(t.placement.multVec(V(0, -z.out, level)))
         expect(math.hypot(axis.x, axis.y) < 1e-3, "hinges are not in line")
     return replace(r, base=r.base.fuse(screws))
+
+
+def screwed(name, r, p, expect):
+    """The lid lies on stops, lifts off freely, and its screws fit and hold."""
+    roof = p.total_height + p.top
+    expect(len(r.tabs) == (p.screw_count or 4), f"{len(r.tabs)} screws")
+    box, spots = r.gasket.BoundBox, [t.placement.Base for t in r.tabs]
+    if name.split("/")[0] in ("rect", "rounded") and len(spots) == 4:
+        expect(all(min(math.hypot(q.x - x, q.y - y) for q in spots) < 6 for x in (box.XMin, box.XMax) for y in (box.YMin, box.YMax)), "not at the corners")
+    expect(common(r.base, moved(r.lid, V(0, 0, -0.2))) > 0.2 * len(r.tabs), "nothing stops the lid")
+    for d in (0.3, 2, 10):
+        expect(common(r.base, moved(r.lid, V(0, 0, d))) < 0.01, f"the lid hits the base when raised {d}")
+    for t in r.tabs:
+        at = t.placement.Base
+        rod = lambda a, b, radius: Part.makeCylinder(radius, b - a, V(at.x, at.y, a))
+        tube = lambda a, b, outer, inner: rod(a, b, outer).cut(rod(a, b, inner))
+        # From above: how far down there is room for the head, and what is under it
+        wide = (socket_head(p.screw)[0] if p.socket_head else screws.flat_head(p.screw)) / 2
+        edge = V(at.x + wide - 0.05, at.y, 0)
+        seat = next(z for z in (roof - 0.05 * k for k in range(800)) if r.lid.isInside(edge + V(0, 0, z), 1e-4, False)) + 0.05
+        tip = seat - p.lid_screw_length
+        expect(common(rod(tip, seat, p.screw / 2), r.base) + common(rod(tip, roof, p.screw / 2), r.lid) < 0.01, "a screw does not fit")
+        expect(common(tube(p.split_height + p.gasket, seat, wide, p.screw / 2 + 0.3), r.lid) > 3, "nothing under a screw's head")
+        if p.nuts:
+            flats = nut_size(p.screw)[0] / 2
+            expect(common(rod(-p.bottom, tip + nut_size(p.screw)[1], flats), r.base) < 0.01, "a nut does not go in")
+            expect(common(tube(tip + nut_size(p.screw)[1] + 0.9, tip + nut_size(p.screw)[1] + 2.4, flats, flats - 0.5), r.base) > 1, "a nut holds on nothing")
+        else:
+            top = p.split_height + p.gasket
+            expect(tip < top - 1 - 0.75 * p.insert_length, "a screw is too short for its insert")
+            ring = tube(top - 1 - p.insert_length, p.split_height, p.insert_hole / 2 + 1.1, p.insert_hole / 2 + 0.05)
+            expect(common(ring, r.base) > 0.9 * ring.Volume, "little plastic around an insert")
+    expect(r.hardware.startswith(f"{len(r.tabs)} screws M{p.screw:g} x {p.lid_screw_length:g} mm"), r.hardware)
 
 
 def slices(shape, along, positions):
@@ -359,6 +400,10 @@ def faults(p, name, wire):
                 ]
                 expect(len(roofs) == 2 * (latched + hinged * (n == "base")), f"{n} has {len(roofs)} nut pocket roofs")
                 o -= sum(roofs)
+        if p.screws and (n == "base" and p.nuts or n == "lid" and p.socket_head):
+            bed = s.BoundBox.ZMin if u.z > 0 else s.BoundBox.ZMax
+            level = [f for f in s.Faces if f.Surface.TypeId == "Part::GeomPlane" and f.normalAt(0, 0).dot(u) < -0.99]
+            o -= sum(f.Area for f in level if abs(f.BoundBox.ZMin - bed) > 0.01 and f.Area < 25)  # printed as bridges
         expect(o < 0.05, f"{n} overhang {o:.2f} mm2")
     inner = Outline(wire).prism(0, 0, p.total_height)
     for n in ("base", "lid", "gasket"):
@@ -383,7 +428,7 @@ def faults(p, name, wire):
         expect(width >= p.nozzle, f"lip is {width:.2f} mm wide, narrower than the nozzle")
     # Lifting the lid must meet resistance.
     lifted = moved(r.lid, up * (0.3 if p.clips else 0.5))
-    if (p.side < 1.3 and not p.hooks) or p.split_height < 10:
+    if (p.side < 1.3 and not p.hooks and not p.screws) or p.split_height < 10:
         expect(any("side wall" in w or "tabs are only" in w for w in r.warnings), "no warning given")
     if p.pins:
         count = 2 * len(r.tabs) * (not p.spring) + len(r.hooks)
@@ -440,6 +485,8 @@ def faults(p, name, wire):
             expect((v < 0.001) == fits, f"nut with {extra:+} mm: overlap {v:.4f}")
         jam = "" if p.slots or p.pins else swings(r, p)
         expect(not jam, jam)
+    elif p.screws:
+        screwed(name, r, p, expect)
     elif not p.clips:
         v = common(r.base, lifted)
         expect(v > 0.02 * len(r.tabs), f"snap does not engage {v:.3f}")

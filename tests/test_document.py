@@ -87,7 +87,6 @@ def basics():
     case.LayerHeight = 0.2
 
 
-
 def closures():
     doc = App.newDocument("CaseTest")
     sk = rectangle(doc, 60, 50)
@@ -137,7 +136,21 @@ def closures():
     case.Closure = "Snap tabs"
     joints.update(doc)
     expect(not copies(doc) and len(doc.Joints.Group) == 4, "clips and their joints are removed")
-
+    case.Closure = "Screws"
+    joints.update(doc)
+    shown = case.Proxy.shown(case)
+    expect(case.isValid() and case.TabCount == 4 and case.Hardware.startswith("4 screws M2 x 8 mm") and "4 heat-set inserts M2 x 4" in case.Hardware, case.Hardware)
+    expect(shown["Lid screws"] and shown["LidInsertHole"] and not shown["TabWidth"] and not shown["NutClearance"], "settings in use are shown")
+    expect(joints.structure(case).joints["Lid", 0].JointType == "Slider" and not doc.Clip.Tip.InUse, "the lid lifts off")
+    case.LidScrewInto, case.LidScrewDiameter, case.LidScrewLength, case.LidScrewCount = "Nuts", 3, 12, 6
+    joints.update(doc)
+    expect(case.isValid() and "6 screws M3 x 12" in case.Hardware and "6 nuts" in case.Hardware and case.Proxy.shown(case)["NutClearance"], case.Hardware)
+    own = next(o for o in doc.Base.Group if "Part" in o.PropertiesList)  # the hole that was cut later has other names
+    posts = {n.split("_")[0] for n in own.Shape.ElementMap if n.startswith("Screw")}
+    expect(posts == {f"Screw{k}" for k in range(1, 7)}, "faces of the posts have names")
+    case.LidScrewLength = 60
+    joints.update(doc)
+    expect(not case.isValid() and "at most" in case.getStatusString(), f"too long: {case.getStatusString()}")
 
 
 def latches():
@@ -341,7 +354,6 @@ def recovery():
     case.FitClearance = 0.2
     doc.recompute()
     expect(all(o.isValid() for o in doc.Objects) and near(doc.Lid.Shape.BoundBox.XLength, 60 + 2 * (2 + 0.2 + 1.2)), "reopens and recomputes")
-
 
 
 def sources():
@@ -734,7 +746,11 @@ def beside():
     expect(doc.BatteryLid.Tip.InUse and joint().JointType == "Slider" and joint().Label == "Battery lid slide", f"two lids: {joint().Label}")
     become(GasketThickness=0, BatterySide="Automatic", BatteriesRun="Automatic", BatteryCount=3)
     become(["for the battery lid"], BatteryLidType=batteries.SCREWS)
-    expect(case.Proxy.shown(case)["LidScrewLength"], "screws of the battery lid are shown")
+    expect(case.Proxy.shown(case)[outline_case.LID_SCREWS] and not case.Proxy.shown(case)["LidScrewCount"], "screws of the battery lid are shown")
+    become(["for the lid 4 screws M2 x 8", "for the battery lid 4 screws M2 x 8", "4 nuts"], Closure=outline_case.SCREWS, LidScrewInto="Nuts")
+    become(BatterySide="Left", BatteryLidType=batteries.SLIDE_SNAP)
+    become(["for the lid 4 screws"], Layout=one)
+    become(Layout=two, BatterySide="Automatic", Closure=outline_case.SNAP, LidScrewInto="Heat-set inserts")
     become(BatteryLidType=batteries.HINGE_SPRING, HingeStyle="Slots", BatteryCount=2)
     expect(joint().JointType == "Revolute" and case.BatteryLidAngle.Value > 80 and joint().Label == "Battery lid hinge", f"hinged battery lid {case.BatteryLidAngle}")
     expect(case.Proxy.shown(case)[outline_case.HINGE] and not case.Proxy.shown(case)["HingeSide"], "with its hinge style")

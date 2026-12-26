@@ -8,14 +8,15 @@ The shared parts, from the bottom up:
 - snaps: teeth that click into each other, and how far plastic may bend
 - shell: the parameters and results that all cases have in common
 - outline: offsets of an outline, and places along it that are flat enough
-- gasket, hinges, clips, latches, springs: one kind of feature each
+- pivots: screws that hinges and latches turn on; lid_screws: those that hold a lid
+- gasket, hinges, clips, latches, springs, screw_posts: one kind of feature each
 
 What is built from them:
 
 - outline_case: a base and lid around an outline
 - battery_case: from batteries (sizes and parameters), battery_layout (where everything is),
   battery_inside (rails, dividers and wires), battery_plan (heights and footprint for each kind of
-  closure), battery_closures and battery_rim (base and lid), and battery_screws
+  closure), and battery_closures and battery_rim (base and lid)
 - board_case: from boards (parameters and screws), tray_place (where the tray goes), tray,
   board_faces (planes and lines to measure from), an outline case, and a battery case without lid
 - cutouts: openings and posts in the walls of any of these

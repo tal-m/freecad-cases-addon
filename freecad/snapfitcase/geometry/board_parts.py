@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import Part
 
-from . import clips, latches
+from . import clips, latches, screw_posts
 from .boards import NUT_BELOW, POSTS, THROUGH
 from .screws import LENGTHS, bridged_hole, counted
 from .solids import UP, cylinder, round_up, shifted, solid_on
@@ -22,6 +22,8 @@ def with_lid(shell, split, room):
         shell = replace(shell, latch_drop=drop)
     elif shell.clips:
         total = max(total, parting + 2 * shell.nozzle - clips.Sizes(shell, shell.tab_width).bottom - shell.top + 0.01)
+    elif shell.screws:
+        total = max(total, parting + screw_posts.head(shell).lid - shell.top)
     return replace(shell, total_height=total)
 
 

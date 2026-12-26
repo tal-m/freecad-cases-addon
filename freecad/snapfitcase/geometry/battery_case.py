@@ -6,8 +6,8 @@ from dataclasses import replace
 
 import FreeCAD as App
 
-from . import battery_closures, battery_inside, battery_rim, battery_screws, gasket
-from .batteries import CLOSURES, COVER, EDGES, HINGE_LATCH, HINGE_SPRING, SLIDING, BatteryResult
+from . import battery_closures, battery_inside, battery_rim, lid_screws, gasket
+from .batteries import CLOSURES, COVER, EDGES, HINGE_LATCH, HINGE_SPRING, SCREWED, SLIDING, BatteryResult
 from .battery_layout import Layout
 from .battery_plan import DRAWER_GRIP, choose, levels, plans, shared, sleeve
 from .screws import counted
@@ -26,7 +26,7 @@ def build(p):
         if p.gasket > 0 and (p.closure in SLIDING or p.drawer):
             result.warnings.append("A sliding lid or drawer would drag the gasket along, so there is none.")
         p = replace(p, gasket=0.0)
-    head = battery_screws.head(p)
+    head = lid_screws.head(p) if p.closure in SCREWED else None
     p, lev, least_height = _raised(p, lay, head)
     result.rim = lev.split
 

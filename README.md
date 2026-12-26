@@ -61,7 +61,7 @@ face disappears, for example because a sketch line is deleted, FreeCAD marks the
 | Gasket thickness | Thickness when closed; 0 means no gasket |
 | Nozzle diameter, layer height | Used to size walls, tabs and the gasket lip |
 | Fit clearance | Gap per side between mating parts |
-| Closure type | *Snap tabs*; *Separate clips* that slide on and clamp harder; *Hooks and latches*; or *Hinge and spring catch* |
+| Closure type | *Snap tabs*; *Separate clips* that slide on and clamp harder; *Hooks and latches*; *Hinge and spring catch*; or *Screws* |
 | Tab, clip or hook width, spacing | Narrower tabs are used automatically on tight curves |
 | Snap engagement | How far a snap or latch flexes to close; more holds harder. Follows the nozzle by default |
 | Hinge side | *Latches or spring catch:* 0 puts the hinge on the longest suitable side, 1 on the next, and so on |
@@ -71,6 +71,23 @@ face disappears, for example because a sketch line is deleted, FreeCAD marks the
 | Screw diameter, length | *Latches, or a hinge on screws:* length is without the head, and sets the width of latches and hinges. M2 x 12 by default |
 | Nut clearance | *Latches, or a hinge on screws:* gap per side around the nuts. Follows the fit clearance by default |
 | Teardrop holes | *Latches, or a hinge on screws:* screw holes come to a 45 degree point in each part's printing direction, and nut pockets have a corner there. Turn off for short bridges instead |
+
+## Screws
+
+![A lid held by screws](docs/lid-screws.png)
+
+For a case that is rarely opened, such as one for a circuit board: the fewest and simplest parts. The lid is
+held by countersunk or socket cap screws, in posts that stand outside the wall. They go to the corners first,
+where they stick out by 3 to 5 mm.
+
+| Lid screws | Meaning |
+|---|---|
+| Number of screws | 0 for four, or more on a large case |
+| Screw diameter, length | M2 x 8 by default. In a deep lid the heads are sunk as far as needed; with longer screws less |
+| Screw into | Heat-set inserts in the base from above, or nuts from below |
+| Insert hole, length | 0 for the usual ones |
+
+With a gasket, the posts stop the lid at the right height, so tighten the screws until it rests on them.
 
 ## Hooks and latches
 
@@ -255,11 +272,11 @@ in from below.
 |---|---|
 | Batteries at the | Side of the board; *Automatic* is where the case is smallest |
 | Batteries point | Along the board or toward it; *Automatic* is what makes the case smallest |
-| Battery lid | Sliding, screwed or hinged. Its hinge or opening is never next to the board's lid |
+| Battery lid | Sliding, screwed or hinged. Screws are the same as those of the board's lid. Its hinge or opening is never next to the board's lid |
 | Wire diameter | Two wires go from the contacts through the wall to the board. Push them through before the contacts go in |
 
 With separate lids, only the board's lid can have a gasket, and it cannot be held by separate clips, as there is no room
-for them between the halves.
+for them between the halves. *Screws* suit the board's lid well, as it is rarely opened.
 
 ### Sketching on a board case
 

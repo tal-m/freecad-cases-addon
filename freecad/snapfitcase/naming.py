@@ -261,10 +261,17 @@ def _along_walls(kind, tabs, turn, wide, hollow=None):
     ]
 
 
+def _posts(tabs):
+    """Anchors at the posts for a lid's screws."""
+    reach = lambda t: t.width / 2 + 0.5
+    return [Anchor(f"Screw{i}", t.placement, (-reach(t), -reach(t), -999), (reach(t), reach(t), 999)) for i, t in enumerate(tabs, 1)]
+
+
 def for_outline(result, p, outline, sources, more=()):
     """{part: element map} for outline_case.build()'s result.  more: anchors of other features inside."""
     kind = "Latch" if p.hooks and not p.spring else "Catch" if p.hooks else "Clip" if p.clips else "Tab"
-    anchors = list(more) + _along_walls(kind, result.tabs, HERE, 12) + _along_walls("Hook", result.hooks, HERE, 4)
+    fasteners = _posts(result.tabs) if p.screws else _along_walls(kind, result.tabs, HERE, 12)
+    anchors = list(more) + fasteners + _along_walls("Hook", result.hooks, HERE, 4)
     box = outline.face.BoundBox
     pieces = _pieces(outline, sources)
     maps = {"clip": _alone(result.clip)}

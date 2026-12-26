@@ -10,7 +10,7 @@ from dataclasses import dataclass
 import FreeCAD as App
 import Part
 
-from . import battery_rim, battery_screws, hinges
+from . import battery_rim, lid_screws, hinges
 from .batteries import CURVED, HINGED, LIDLESS, SCREWED, SLIDING, BatteryParams
 from .battery_inside import exit_height
 from .battery_layout import Layout
@@ -31,7 +31,7 @@ class Box:
     levels: Levels
     plan: Plan
     inner: Rect  # the hollow
-    head: battery_screws.Head
+    head: lid_screws.Head
     cavity: Part.Shape
     dome: Part.Shape  # the hollow in the lid, or None
     result: Result
@@ -113,7 +113,7 @@ def _sliding(box):
     result.lid_motion = App.Placement(V(), hinges.ALONG_X)
     if head:
         at = end - head.radius, s.y1 - head.radius if box.plan.beside else middle
-        base_cuts, lid_cuts = battery_screws.cuts(p, head, [at], split, top, result)
+        base_cuts, lid_cuts = lid_screws.cuts(p, head, [at], split, top, result)
         base, lid = base.cut(base_cuts), lid.cut(lid_cuts)
         grip = s.x1 - 6 - 2 * head.radius
     else:

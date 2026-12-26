@@ -1,11 +1,10 @@
 # SPDX-License-Identifier: MIT
-"""The screws that hold the lid of a battery case."""
+"""Upright screws that hold a lid on its base."""
 
 from dataclasses import dataclass
 
 import Part
 
-from .batteries import SCREWED
 from .screws import around_insert, bridged_hole, clearance_radius, corner_radius, counted, flat_head, hexagon, nut_size, socket_head
 from .solids import V, cylinder, need, need_positive, round_down, round_up
 
@@ -21,9 +20,7 @@ class Head:
 
 
 def head(p):
-    """The Head for these parameters, or None without screws."""
-    if p.closure not in SCREWED:
-        return None
+    """The Head for these parameters."""
     need(1.5 <= p.screw <= 6, "Screw diameter must be between 1.5 and 6 mm.")
     wall = 2 * p.nozzle
     if p.socket_head:

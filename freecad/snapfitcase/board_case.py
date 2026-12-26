@@ -5,17 +5,17 @@ import FreeCAD as App
 import Part
 
 from . import assembly, naming, parameters, source
-from .battery_case import CASE_LENGTH, CASE_WIDTH, CELL_FORMULAS, CELLS, HEADS, SOCKET, UNWIRED, WIRES, CellCase, cells
+from .battery_case import CASE_LENGTH, CASE_WIDTH, CELL_FORMULAS, CELLS, UNWIRED, WIRES, CellCase, cells
 from .case import Proxy
 from .geometry import board_case
 from .geometry.batteries import CLOSURES, COVER, HINGE_LATCH, HINGED, LIDLESS, SCREWED, SLIDE_SNAP, BatteryParams
 from .geometry.boards import LAYOUTS, NUT_BELOW, ROUTES, STACKED, TWO_LIDS, UNIT, BoardParams, Hole
 from .geometry.cutouts import is_circle
-from .geometry.screws import usual_insert
 from .geometry.solids import V
-from .outline_case import CLOSING, HINGE, LATCHES, PIVOT_PARAMETERS, SPLIT_HEIGHT, ShellCase, shell
+from .outline_case import SCREWS as MAIN_SCREWS
+from .outline_case import CLOSING, HINGE, LATCHES, PIVOT_PARAMETERS, SPLIT_HEIGHT, ShellCase, lid_screws, shell
 from .parameters import (
-    DISTANCE, FASTENERS, HIDDEN, INSERT, INSERTS, NUT_CLEARANCE, NUTS, PINS, PRINTING, READ_ONLY, SCREW_DIAMETER, USUAL_INSERT, WALLS, Parameter,
+    DISTANCE, FASTENERS, HIDDEN, INSERT, INSERTS, NUT_CLEARANCE, NUTS, PINS, PRINTING, READ_ONLY, USUAL_INSERT, WALLS, Parameter,
 )
 
 SNAPS, SCREWS = HOLDING = ["Snaps", "Screws"]
@@ -40,13 +40,8 @@ LAYOUT = [
     Parameter("BatteriesRun", "Layout", [ANY, ALONG, TOWARD], "Batteries point", "Direction of the batteries. Automatic: where the case is smallest"),
     Parameter(
         "BatteryLidType", "Layout", BATTERY_LIDS, "Battery lid",
-        "How the battery lid closes. Engagement, tabs and hinge style are those of the main lid",
+        "How the battery lid closes. Engagement, tabs, hinge style and screws are those of the main lid",
     ),
-    SCREW_DIAMETER.but(name="LidScrewDiameter", group="Layout", label="Battery lid screw diameter"),
-    Parameter(
-        "LidScrewLength", "Layout", 8.0, "Battery lid screw length", "Without the head for a socket cap, with it for a countersunk screw"
-    ),
-    Parameter("LidScrewHead", "Layout", HEADS, "Battery lid screw head", "Countersunk heads need a thinner lid"),
 ]
 
 BOARD = [
@@ -66,7 +61,7 @@ BOARD = [
         "From below the case into the tray: the same posts, with holes in the bottom. "
         "From the tray, nut under the board: one unit that comes apart from above",
     ),
-    Parameter("FastenWith", "Board", FASTENERS, "Screw into", "What the board's screws hold on to, in the tray or the posts, and those of a battery lid"),
+    Parameter("FastenWith", "Board", FASTENERS, "Screw into", "What the board's screws hold on to, in the tray or the posts"),
     Parameter(
         "BoardScrewDiameter", "Board", 0.0, "Screw diameter (0 = smallest)",
         "Nominal diameter of the board's screws, e.g. 2 for M2; 0 for the smallest whose head and nut do not slip through the mounting holes",
@@ -103,7 +98,7 @@ TRAY = [
 class BoardCase(CellCase, ShellCase):
     TITLE = "Board case"
     REVERSED = "Board", "Bottom of the case on the other side of the sketch"  # group and label in the panel
-    SIZE = CellCase.SIZE + ", without latches and hinges"
+    SIZE = CellCase.SIZE + ", without what stands out for the closure"
     PARTS = (*CellCase.PARTS, "Tray", "BatteryLid")
     LIDS = ("Lid", "BatteryLid")
     MORE_SHAPES = ("Contents", "Spacers")
@@ -127,7 +122,7 @@ class BoardCase(CellCase, ShellCase):
         ),
         *WALLS,
         *parameters.changed(
-            [p for p in CLOSING if p.name != "NutClearance"],
+            CLOSING,
             ScrewDiameter=dict(label="Latch and hinge screw diameter"),
             ScrewLength=dict(label="Latch and hinge screw length"),
         ),
@@ -158,6 +153,9 @@ class BoardCase(CellCase, ShellCase):
     def hinged(self, obj, lid="Lid"):
         return obj.BatteryLidType in HINGED if lid == "BatteryLid" else super().hinged(obj)
 
+    def screwed(self, obj):
+        return super().screwed(obj) or obj.Layout == TWO_LIDS and obj.BatteryLidType in SCREWED
+
     def shown(self, obj):
         stacked, two_lids = obj.Layout == STACKED, obj.Layout == TWO_LIDS
         in_one, nut_below = stacked and obj.BoardScrews in (UNIT, NUT_BELOW), stacked and obj.BoardScrews == NUT_BELOW
@@ -174,7 +172,9 @@ class BoardCase(CellCase, ShellCase):
             **dict.fromkeys(PIVOT_PARAMETERS, pivots),
             "HingeSide": main_hinge,
             "LatchCount": main_hinge,
-            **dict.fromkeys(("LidScrewDiameter", "LidScrewLength", "LidScrewHead"), two_lids and obj.BatteryLidType in SCREWED),
+            "LidScrewCount": obj.Closure == MAIN_SCREWS,
+            "SnapEngagement": obj.Closure != MAIN_SCREWS or stacked or two_lids,
+            **dict.fromkeys(("TabWidth", "TabSpacing"), obj.Closure != MAIN_SCREWS or two_lids),
             **dict.fromkeys(("Tray", "BoardScrews", "SpacerDiameter"), stacked),
             "WireDiameter": not stacked and obj.Connections == WIRED,
             "ContactTabLength": stacked and obj.Connections == WIRED,
@@ -182,21 +182,20 @@ class BoardCase(CellCase, ShellCase):
             "TrayHeldBy": in_one,
             "HoldingScrewDiameter": held,
             **dict.fromkeys(("InsertHole", "InsertLength"), held or obj.FastenWith == INSERTS and not nut_below),
-            "NutClearance": pivots or obj.FastenWith == NUTS and not nut_below,
+            "NutClearance": pivots or self.screwed(obj) and obj.LidScrewInto == NUTS or obj.FastenWith == NUTS and not nut_below,
             **dict.fromkeys(("TrayRotation", "TrayX", "TrayY"), manual),
         }
 
     def params(self, obj):
         shown = self.shown(obj)
-        lid_screw = "LidScrewDiameter" if obj.BatteryLidType in SCREWED else "ScrewDiameter"  # that of a hinge
-        insert_hole, insert_length = usual_insert(obj.LidScrewDiameter.Value)
+        screws = lid_screws(obj)
+        if obj.BatteryLidType not in SCREWED:
+            screws["screw"] = obj.ScrewDiameter.Value  # that of a hinge
         batteries = BatteryParams(
             **cells(obj),
-            **parameters.values(obj, wire="WireDiameter", closure="BatteryLidType", screw=lid_screw, screw_length="LidScrewLength"),
+            **parameters.values(obj, wire="WireDiameter", closure="BatteryLidType", screw_length="LidScrewLength"),
+            **screws,
             channels=shown["WireDiameter"],
-            socket_head=obj.LidScrewHead == SOCKET,
-            insert_hole=insert_hole,
-            insert_length=insert_length,
         )
         return BoardParams(
             cells=batteries,

@@ -9,13 +9,12 @@ from .geometry.batteries import (
 )
 from .geometry.screws import usual_insert
 from .parameters import (
-    FASTENERS, FLAT, INSERT, INSERTS, LATCH_COUNT, LATCH_STYLE, NUT_CLEARANCE, NUTS, PRINTING, READ_ONLY, SCREW_DIAMETER, SNAP_ENGAGEMENT, TABS,
-    WALLS, Parameter,
+    FASTENERS, FLAT, INSERT, INSERTS, LATCH_COUNT, LATCH_STYLE, NUT_CLEARANCE, NUTS, PRINTING, READ_ONLY, SCREW_DIAMETER, SCREW_HEAD, SCREW_LENGTH,
+    SNAP_ENGAGEMENT, SOCKET, TABS, WALLS, Parameter,
 )
 
 CUSTOM = "Custom"
 SERIES, PARALLEL = WIRING = ["Series", "Parallel"]
-COUNTERSUNK, SOCKET = HEADS = ["Countersunk (Phillips)", "Socket cap (hex)"]
 THROUGH_FLOOR, CHANNELS, UNWIRED = CONNECTIONS = ["Tabs through the floor", "Wire channels", "No contact wiring"]
 HOOKS, SLOTS, PINS = HINGES = ["Hooks outside", "Slots inside", "Screws outside"]
 
@@ -108,12 +107,8 @@ CLOSING = [
         "in the wall, and nothing sticks out. Screws outside: the lid stays on, and turns on a screw and nut in each hinge",
     ),
     SCREW_DIAMETER.but(tip=SCREW_DIAMETER.tip + " It fills in the usual insert size"),
-    Parameter(
-        "ScrewLength", "Closure", 8.0, "Screw length", "Screw length: without the head for a socket cap, with it for a countersunk screw"
-    ),
-    Parameter(
-        "ScrewHead", "Closure", HEADS, "Screw head", "Countersunk heads need a thinner lid; socket caps are sunk into a round recess"
-    ),
+    SCREW_LENGTH,
+    SCREW_HEAD,
     Parameter("ScrewInto", "Closure", FASTENERS, "Screw into", "What the screws hold on to in the base"),
     *INSERT,
     LATCH_COUNT.but(tip="Number of latches opposite the hooks"),

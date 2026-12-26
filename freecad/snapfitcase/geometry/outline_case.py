@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: MIT
-"""A two-part case around an outline, closed by snap tabs, clips, latches or spring catches."""
+"""A two-part case around an outline, closed by snap tabs, clips, latches, spring catches or screws."""
 
 import math
 
 import FreeCAD as App
 
-from . import clips, gasket, hinges, latches, springs
+from . import clips, gasket, hinges, latches, screw_posts, springs
 from .outline import Outline, place_tabs
 from .shell import Blanks, Result, check_printing
 from .snaps import MAX_STRAIN, TARGET_STRAIN, length_for, percent, risk, strain
@@ -31,7 +31,7 @@ def build(wire, p):
     elif p.clips:
         clips.build(outline, p, result, blanks)
     else:
-        _snap(outline, p, result, blanks)
+        (screw_posts.build if p.screws else _snap)(outline, p, result, blanks)
         result.clip, result.clip_placements = placeholder(), [App.Placement()]
     gasket.build(outline, p, result)
     result.base = finished(result.base, "base")
@@ -47,7 +47,7 @@ def _check(p, result):
     check_printing(p)
     need(p.parting < p.total_height, "Split height plus gasket thickness must be below the total height.")
     # Only refuse what cannot exist; a merely weak wall gets a warning.
-    solid_wall = p.clips or p.hooks
+    solid_wall = not p.snaps
     groove = 0 if solid_wall else p.engagement + p.clearance
     need(
         p.side >= groove + 0.05 - 1e-6,

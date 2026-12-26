@@ -5,22 +5,24 @@ from . import assembly, naming, parameters, source
 from .case import Case
 from .geometry import outline_case
 from .geometry.outline import Outline
-from .geometry.screws import counted
+from .geometry.screws import counted, usual_insert
 from .geometry.shell import Params
 from .parameters import (
-    FLAT, HIDDEN, HOOKS, LATCH_COUNT, LATCH_STYLE, NUT_CLEARANCE, PINS, PRINTING, READ_ONLY, SCREW_DIAMETER, SLOTS, SNAP_ENGAGEMENT, TABS, WALLS, Parameter,
+    FASTENERS, FLAT, HIDDEN, HOOKS, INSERT, LATCH_COUNT, LATCH_STYLE, NUT_CLEARANCE, NUTS, PINS, PRINTING, READ_ONLY, SCREW_DIAMETER, SCREW_HEAD,
+    SCREW_LENGTH, SLOTS, SNAP_ENGAGEMENT, SOCKET, TABS, USUAL_INSERT, WALLS, Parameter,
 )
 
-SNAP, CLIPS, LATCHES, SPRINGS = CLOSURES = ["Snap tabs", "Separate clips", "Hooks and latches", "Hinge and spring catch"]
+SNAP, CLIPS, LATCHES, SPRINGS, SCREWS = CLOSURES = ["Snap tabs", "Separate clips", "Hooks and latches", "Hinge and spring catch", "Screws"]
 HINGED = (LATCHES, SPRINGS)
-FASTENED_BY = {SNAP: "tab", CLIPS: "clip", LATCHES: "latch", SPRINGS: "spring catch"}
+FASTENED_BY = {SNAP: "tab", CLIPS: "clip", LATCHES: "latch", SPRINGS: "spring catch", SCREWS: "screw"}
 
-HINGE = "Hinge and latches"  # group
+HINGE, LID_SCREWS = "Hinge and latches", "Lid screws"  # groups
 SPLIT_HEIGHT = Parameter("SplitHeight", "Case", 15.0, "Split height", "Distance from the source plane at which the case splits")
 CLOSING = [
     Parameter(
         "Closure", "Closure", CLOSURES, "Type",
-        "Snap tabs on the lid, separate slide-on clips, or a hinge on one side with latches or spring catches opposite",
+        "Snap tabs on the lid, separate slide-on clips, a hinge on one side with latches or spring catches opposite, "
+        "or screws into posts at the corners, for a case that is rarely opened",
     ),
     *TABS,
     SNAP_ENGAGEMENT,
@@ -37,12 +39,20 @@ CLOSING = [
     LATCH_STYLE.but(group=HINGE),
     SCREW_DIAMETER.but(group=HINGE, tip=SCREW_DIAMETER.tip + " Each latch takes two screws and nuts, and each hinge on screws one"),
     Parameter("ScrewLength", HINGE, 12.0, "Screw length", "Screw length without the head. It sets the width of the latches and hinges"),
-    NUT_CLEARANCE.but(group=HINGE),
     Parameter(
         "TeardropHoles", HINGE, True, "Teardrop holes",
         "Point the screw holes, and a corner of the nut pockets, in each part's printing direction, "
         "instead of ending them in a short bridge",
     ),
+    Parameter(
+        "LidScrewCount", LID_SCREWS, 0, "Number of screws (0 = automatic)",
+        "Screws around the lid. They go to the corners first; 0 for four, or more on a large case",
+    ),
+    SCREW_DIAMETER.but(name="LidScrewDiameter", group=LID_SCREWS),
+    SCREW_LENGTH.but(name="LidScrewLength", group=LID_SCREWS, tip=SCREW_LENGTH.tip + ". Heads are sunk into a deep lid; longer screws less"),
+    SCREW_HEAD.but(name="LidScrewHead", group=LID_SCREWS),
+    Parameter("LidScrewInto", LID_SCREWS, FASTENERS, "Screw into", "Inserts go into the base from above, nuts from below"),
+    *(p.but(name="Lid" + p.name, group=LID_SCREWS, **USUAL_INSERT[p.name]) for p in INSERT),
 ]
 # Only for latches, or a hinge on screws
 PIVOT_PARAMETERS = ("ScrewDiameter", "ScrewLength", "NutClearance", "TeardropHoles")
@@ -55,7 +65,7 @@ def shell(obj, **heights):
         **parameters.values(
             obj, nozzle="NozzleDiameter", layer="LayerHeight", clearance="FitClearance", side="SideWallThickness", bottom="BottomThickness",
             top="TopThickness", gasket="GasketThickness", engagement="SnapEngagement", tab_width="TabWidth", tab_spacing="TabSpacing",
-            hinge_side="HingeSide", latch_count="LatchCount", screw_diameter="ScrewDiameter", screw_length="ScrewLength",
+            hinge_side="HingeSide", screw_count="LidScrewCount", latch_count="LatchCount", screw_diameter="ScrewDiameter", screw_length="ScrewLength",
             nut_clearance="NutClearance", teardrop="TeardropHoles",
         ),
         clips=obj.Closure == CLIPS,
@@ -64,6 +74,19 @@ def shell(obj, **heights):
         slots=obj.HingeStyle == SLOTS,
         pins=obj.HingeStyle == PINS,
         flat_latch=obj.LatchStyle == FLAT,
+        screws=obj.Closure == SCREWS,
+        lid_screw_length=obj.LidScrewLength.Value,
+        **lid_screws(obj),
+    )
+
+
+def lid_screws(obj):
+    """The fields for screws in a lid that do not depend on the kind of case, except their length."""
+    d = obj.LidScrewDiameter.Value
+    hole, length = usual_insert(d)
+    return dict(
+        screw=d, socket_head=obj.LidScrewHead == SOCKET, nuts=obj.LidScrewInto == NUTS,
+        insert_hole=obj.LidInsertHole.Value or hole, insert_length=obj.LidInsertLength.Value or length,
     )
 
 
@@ -81,7 +104,16 @@ class ShellCase(Case):
     def shown(self, obj):
         hinged, latch = self.hinged(obj), obj.Closure == LATCHES
         pivots = latch or hinged and obj.HingeStyle == PINS
-        return {HINGE: hinged, "LatchStyle": latch, **dict.fromkeys(PIVOT_PARAMETERS, pivots)}
+        nuts = obj.LidScrewInto == NUTS
+        return {
+            HINGE: hinged, "LatchStyle": latch, **dict.fromkeys(PIVOT_PARAMETERS, pivots), "NutClearance": pivots or self.screwed(obj) and nuts,
+            LID_SCREWS: self.screwed(obj), **dict.fromkeys(("LidInsertHole", "LidInsertLength"), not nuts),
+            **dict.fromkeys(("TabWidth", "TabSpacing", "SnapEngagement"), obj.Closure != SCREWS),
+        }
+
+    def screwed(self, obj):
+        """Whether a lid is screwed on."""
+        return obj.Closure == SCREWS
 
     def enabled(self, obj):
         return {"SnapEngagement": obj.Closure != CLIPS}
@@ -96,6 +128,7 @@ class OutlineCase(ShellCase):
         *WALLS,
         *PRINTING,
         *CLOSING,
+        NUT_CLEARANCE.but(group="Printing"),
     ]
 
     def add_properties(self, obj):
@@ -103,7 +136,7 @@ class OutlineCase(ShellCase):
         add("App::PropertyLinkSubGlobal", "Source", "Case", "Sketch, face or closed edges giving the inner outline")
         add("App::PropertyBool", "Reversed", "Case", "Build on the other side of the source plane")
         super().add_properties(obj)
-        add("App::PropertyInteger", "TabCount", "Result", "Number of tabs, clips, latches or spring catches", READ_ONLY)
+        add("App::PropertyInteger", "TabCount", "Result", "Number of tabs, clips, latches, spring catches or screws", READ_ONLY)
         add("App::PropertyPlacement", "Frame", "Internal", "", HIDDEN)
 
     def execute(self, obj):

@@ -22,7 +22,7 @@ def build(outline, p, result):
     z = p.split_height
     stop, gap = 1.2 * p.nozzle, 0.1
     height = foot if sealing else thickness / 2
-    retained = p.side - stop - gap >= 1.5 * p.nozzle - 1e-6 and height >= 2 * p.layer
+    retained = p.side - stop - gap >= 1.5 * p.nozzle - 1e-6 and height >= 2 * p.layer - 1e-6
     inner = stop + gap if retained else 0
 
     ring = outline.prism(p.side, z, z + foot).cut(outline.prism(inner, z - 1, z + foot + 1))
