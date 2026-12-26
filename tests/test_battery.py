@@ -6,6 +6,7 @@ import os
 import sys
 import time
 import traceback
+from dataclasses import replace
 
 HERE = "/root/.local/share/FreeCAD/v26-3/Mod/SnapFitCase" if "__file__" not in globals() else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [HERE, os.path.join(HERE, "tests")]
@@ -15,8 +16,10 @@ import FreeCAD as App
 import Part
 from test_geometry import common, moved, overhang
 
-from freecad.snapfitcase import battery as b
-from freecad.snapfitcase import geometry as g
+from freecad.snapfitcase.geometry import batteries as b
+from freecad.snapfitcase.geometry import battery_case, battery_inside, battery_plan, battery_screws, screws
+from freecad.snapfitcase.geometry.battery_layout import PLAY, ROOM
+from freecad.snapfitcase.geometry.solids import CaseError
 
 V = App.Vector
 
@@ -35,7 +38,7 @@ def params(kind="AA", **kw):
     )
     p.update(kw)
     if "screw" in kw:
-        p["insert_hole"], p["insert_length"] = b.insert_defaults(kw["screw"])
+        p["insert_hole"], p["insert_length"] = screws.usual_insert(kw["screw"])
     return b.BatteryParams(**p)
 
 
@@ -90,11 +93,11 @@ def turn(a):
 
 
 def lay_split(p, lay):
-    return b._levels(p, lay, b._head(p) if p.closure in b.SCREWED else None, 0.0 if p.closure in b.SLIDING else p.gasket).split
+    return battery_plan.levels(p if p.sealable else replace(p, gasket=0.0), lay, battery_screws.head(p)).split
 
 
 def lay_side(p, lay):
-    y = lay.y1 if (p.bare if b.drawer(p) else p.edge) == "Back" else lay.y0
+    y = lay.y1 if (p.bare if p.drawer else p.edge) == "Back" else lay.y0
     return y - math.copysign(p.wire_hole / 2 + 0.4, y)
 
 
@@ -108,7 +111,7 @@ def screw_place(lid, x, top):
 
 def check(name, p):
     t0 = time.time()
-    r = b.build(p)
+    r = battery_case.build(p)
     took = time.time() - t0
     lay, bad = r.layout, []
     home = r.turn.inverse()  # to the frame with the hinge at the back
@@ -124,8 +127,8 @@ def check(name, p):
             bad.append(text)
 
     up = V(0, 0, 1)
-    pull = V(*{"Front": (0, -1, 0), "Back": (0, 1, 0), "Left end": (-1, 0, 0), "Right end": (1, 0, 0)}[p.bare]) if b.drawer(p) else None
-    gasket = p.gasket if b.sealed(p) else 0
+    pull = V(*{"Front": (0, -1, 0), "Back": (0, 1, 0), "Left end": (-1, 0, 0), "Right end": (1, 0, 0)}[p.bare]) if p.drawer else None
+    gasket = p.gasket if p.sealable else 0
     for n, s, u in (("base", r.base, up), ("lid", r.lid, pull or up * -1), ("gasket", r.gasket, up), ("clip", r.clip, up)):
         expect(s.isValid() and len(s.Solids) == 1 and s.isClosed(), f"{n} not a valid solid")
         o = overhang(s, u)
@@ -179,7 +182,7 @@ def check(name, p):
 
     # Contacts: held without batteries, but free to slide in past the bump.
     for q in lay.plates:
-        s = b.plate_shape(p, lay, q)
+        s = battery_inside.plate(p, lay, q)
         box = s.BoundBox
         box.enlarge(3)
         near = r.base.common(Part.makeBox(box.XLength, box.YLength, box.ZLength, V(box.XMin, box.YMin, box.ZMin)))
@@ -188,18 +191,18 @@ def check(name, p):
             (V(0, -p.clearance - 0.2, 0), "left"), (V(0, 0, -0.1), "down"), (V(0, 0, 0.6), "up"),
         ):
             if what == "up":  # even when leaning against the rails, away from the bump
-                d = d + V(-q.end * b.PLAY, 0, 0)
+                d = d + V(-q.end * PLAY, 0, 0)
                 if not lay.bumps[q.end]:
                     continue
             expect(common(near, moved(s, d)) > 0.003, f"contact can move {what}")
         for lift in (0.3, 0.7) + tuple(p.plate_height * f for f in (0.3, 0.6, 0.95)):
-            t = moved(s, V(-q.end * b.PLAY / 2, 0, lift))
+            t = moved(s, V(-q.end * PLAY / 2, 0, lift))
             left = near.common(t)
             deep = left.BoundBox.XLength if left.Volume > 1e-6 else 0
             if q.terminal and not p.channels and p.tab_length:
-                low = moved(b.plate_shape(p, lay, q), V(-q.end * b.PLAY / 2, 0, lift)).BoundBox.ZMin
+                low = moved(battery_inside.plate(p, lay, q), V(-q.end * PLAY / 2, 0, lift)).BoundBox.ZMin
                 expect(lift > 0.5 or low < -p.bottom - 1.4, "tab does not come out of the floor")
-            expect(deep <= lay.bump - b.PLAY / 2 + 0.01, f"contact blocked {deep:.2f} deep when raised {lift:.1f}")
+            expect(deep <= lay.bump - PLAY / 2 + 0.01, f"contact blocked {deep:.2f} deep when raised {lift:.1f}")
 
     # Batteries lift straight out, and are kept apart.
     rows = []
@@ -228,7 +231,7 @@ def check(name, p):
         R, h = p.diameter / 2, min(p.divider, p.diameter / 2)
         if p.closure == b.CURVED:
             h = R
-        loose = b.ROOM / 2 + R - math.sqrt(R * R - (R - h) ** 2) + 0.15  # the wall meets it below its middle
+        loose = ROOM / 2 + R - math.sqrt(R * R - (R - h) ** 2) + 0.15  # the wall meets it below its middle
         for d in (-loose, loose):
             if h > 1:
                 expect(common(r.base, moved(cell, V(0, d, 0))) > 0.05, f"battery {i} is loose")
@@ -238,7 +241,7 @@ def check(name, p):
     if lay.channels and p.wire_hole:
         r_w = p.wire / 2 - 0.02
         z = p.wire / 2 + 0.05
-        hole = b._exit_height(p, lay_split(p, lay), p.closure in b.HINGED and "end" in p.edge and not p.slots)
+        hole = battery_inside.exit_height(p, lay_split(p, lay), p.closure in b.HINGED and "end" in p.edge and not p.slots)
         s = lay.out
         yh = 0.0
         a = lay.x0 if s < 0 else lay.x1  # the end wall's inner side
@@ -297,7 +300,7 @@ def check(name, p):
         expect(any("wires come out" in w for w in r.warnings) == aside, "warning about the wires")
         parts = [r.contents]
         if lay.channels:  # a wire that sticks out of the hole
-            z = b._exit_height(p, lay_split(p, lay), False)
+            z = battery_inside.exit_height(p, lay_split(p, lay), False)
             y = 0.0 if not aside else math.copysign(lay.y1 - p.wire_hole / 2 - 0.4 if p.bare == "Back" else -lay.y0 - p.wire_hole / 2 - 0.4, pull.y)
             a = lay.x0 if lay.out < 0 else lay.x1
             parts.append(Part.makeCylinder(p.wire_hole / 2 - 0.05, 60, V(a, y, z), V(lay.out, 0, 0)))
@@ -371,7 +374,7 @@ def check(name, p):
         expect(clip.BoundBox.ZMin > r.base.BoundBox.ZMin - 0.01, "latch below the case")
     if p.closure in b.SCREWED:
         # The hole is free for the screw, and the grip is where the tip goes.
-        head = b._head(p)
+        head = battery_screws.head(p)
         top = r.lid.BoundBox.ZMax
         tip = top - head.recess - p.screw_length
         R = head.radius
@@ -391,7 +394,7 @@ def check(name, p):
             # Roofs over nuts and heads: bridges beside a slot, bridges across it, then a round hole
             roofs = []
             if p.nuts:
-                roofs.append(("nut", near_base, tip + b._nut(p.screw)[1] + 0.5, p.layer))
+                roofs.append(("nut", near_base, tip + screws.nut_size(p.screw)[1] + 0.5, p.layer))
             if p.socket_head:
                 roofs.append(("head", near_lid, top - head.recess, -p.layer))
             e = p.screw / 2 + p.clearance + 0.05
@@ -415,7 +418,7 @@ def main():
                 continue
             try:
                 ok &= check(vn, params(closure=closure, **VARIANTS[vn]))
-            except g.CaseError as e:
+            except CaseError as e:
                 ok = False
                 print(f"REFUSED {closure}/{vn}: {e}")
             except Exception:

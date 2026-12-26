@@ -1,0 +1,127 @@
+# SPDX-License-Identifier: MIT
+"""The assembly of a case: a Body for each part to print, and shapes that are only to look at."""
+
+import FreeCAD as App
+
+from . import joints
+from .case import Proxy
+from .parameters import READ_ONLY
+
+COLOURS = {
+    "Base": (0.30, 0.47, 0.66),
+    "Lid": (0.55, 0.70, 0.84),
+    "Gasket": (0.20, 0.20, 0.22),
+    "Clip": (0.93, 0.55, 0.23),
+    "Tray": (0.62, 0.74, 0.55),
+    "Spacers": (0.93, 0.55, 0.23),
+    "Contents": (0.80, 0.68, 0.38),
+}
+
+
+class _Part(Proxy):
+    """Takes its shape from a case."""
+
+    def __init__(self, obj, case, part):
+        super().__init__(obj)
+        obj.addProperty("App::PropertyLinkGlobal", "Case", "Case", "The case this belongs to")
+        obj.addProperty("App::PropertyString", "Part", "Case", "Which part of the case", READ_ONLY)
+        obj.Case, obj.Part = case, part
+
+    def execute(self, obj):
+        obj.Shape = getattr(obj.Case, obj.Part + "Shape").copy()
+
+
+class PartFeature(_Part):
+    """First feature of a Body; more PartDesign features can follow it."""
+
+    def __init__(self, obj, case, part):
+        super().__init__(obj, case, part)
+        obj.addProperty("App::PropertyBool", "InUse", "Case", "Needed with these parameters", READ_ONLY)
+        obj.InUse = True
+
+    def execute(self, obj):
+        super().execute(obj)
+        _follow_use(obj, obj.getParentGeoFeatureGroup())
+        joints.close(obj.Case, obj.Part)
+
+
+class Drawn(_Part):
+    """Shapes in place in the case that are not Bodies: spacers, and what to look at."""
+
+    def execute(self, obj):
+        super().execute(obj)
+        obj.Placement = obj.Case.Frame
+
+
+def _follow_use(obj, body):
+    """Show or hide a part when it starts or stops being used, and only then,
+    so that hiding a part by hand is respected."""
+    proxy = obj.Case.Proxy
+    used = proxy.uses(obj.Case, obj.Part)
+    if obj.Part == "Clip" and used and body is not None:
+        # The same body holds clips or latches; keep its name right unless the user renamed it.
+        name = proxy.clip_name(obj.Case)
+        if body.Label in joints.CLIP_NAMES and body.Label != name:
+            body.Label = name
+    if used != obj.InUse:
+        obj.InUse = used
+        if App.GuiUp and body is not None and body.ViewObject:
+            body.ViewObject.Visibility = used
+
+
+def dress(obj, provider, colour=None):
+    """Give an object one of the view providers in views.py, and the colour of a part."""
+    if App.GuiUp:
+        from . import views
+
+        if provider:
+            getattr(views, provider)(obj.ViewObject)
+        if colour:
+            obj.ViewObject.ShapeAppearance = App.Material(DiffuseColor=COLOURS[colour])
+
+
+def new_case(doc, proxy, name, provider):
+    """A case object without its assembly."""
+    case = doc.addObject("App::FeaturePython", name)
+    proxy(case)
+    case.Label = f"{proxy.TITLE} parameters"
+    dress(case, provider)
+    return case
+
+
+def assemble(case, name):
+    """Put a case in a new assembly with its bodies and joints; returns {part: Body}."""
+    doc = case.Document
+    assembly = doc.addObject("Assembly::AssemblyObject", name)
+    assembly.Type = "Assembly"
+    assembly.Label = case.Proxy.TITLE
+    group = assembly.newObject("Assembly::JointGroup", "Joints")
+    assembly.addObject(case)
+
+    bodies = {}
+    for part in case.Proxy.PARTS:
+        body = bodies[part] = doc.addObject("PartDesign::Body", part)
+        body.Label = part
+        assembly.addObject(body)
+        feature = body.newObject("PartDesign::FeaturePython", part + "Shell")
+        PartFeature(feature, case, part)
+        body.Tip = feature
+        dress(feature, "ViewProviderPart", part)
+        dress(body, None, part)
+
+    joints.add_ground(group, bodies["Base"])
+    for part in ("Gasket", "Tray"):
+        if part in bodies:
+            joints.add_fixed(group, part, bodies["Base"], bodies[part])
+    for part in ("Lid", "Clip"):
+        joints.add_moving(group, part + "Joint", part, 0, bodies["Base"], bodies[part])
+    return bodies
+
+
+def draw(case, name, part, label):
+    """Show one of a case's MORE_SHAPES in its assembly."""
+    obj = case.Document.addObject("Part::FeaturePython", name)
+    Drawn(obj, case, part)
+    obj.Label = label
+    case.getParentGeoFeatureGroup().addObject(obj)
+    dress(obj, "ViewProviderContents" if part == "Contents" else "ViewProviderPart", part)

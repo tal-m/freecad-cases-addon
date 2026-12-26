@@ -342,12 +342,22 @@ the lip at the bottom outward; for flat ones, put a fingertip behind the lower e
 - Ellipses and splines are replaced by arcs within 0.02 mm.
 - "Clip 2", "Latch 2" and so on in the tree are links to the first one, so there is one body to print.
 
+## Code
+
+- `freecad/snapfitcase/geometry/`: numbers and outlines in, solids out, without documents. Its `__init__.py` lists the modules.
+- `outline_case.py`, `battery_case.py`, `board_case.py`, `openings.py`, `presets.py`: the document objects. What they share is in
+  `parameters.py`, `case.py`, `assembly.py` (bodies), `joints.py` (moving parts), `source.py` (reading sketches) and `naming.py` (stable
+  names for faces and edges).
+- `commands.py`, `panels.py`, `views.py`: the buttons, the panels and the tree.
+
 ## Tests
 
     freecadcmd tests/test_geometry.py    # CASES=rect,ell VARIANTS=snap,clips to limit
     freecadcmd tests/test_document.py    # PART=basics to limit
     freecadcmd tests/test_battery.py     # CLOSURE=0,1 VARIANTS=aa1,c6 to limit
-    freecad tests/test_gui.py            # drives the real panel, then exits; PART=batteries or closures
+    freecadcmd tests/test_board.py       # VARIANTS=usual,hooks to limit
+    freecadcmd tests/test_openings.py    # PART=walls,posts to limit
+    freecad tests/test_gui.py            # drives the real panel, then exits; PART=batteries, closures, boards, openings or presets
     freecad tests/test_drag.py           # drags parts; WHICH=snap, clips, latch, spring, slide, hinge or slots
 
 ## License

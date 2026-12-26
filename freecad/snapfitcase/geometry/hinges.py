@@ -1,0 +1,280 @@
+# SPDX-License-Identifier: MIT
+"""Hinges along one side of a case, that come apart when the lid is open.
+
+Hooks on the lid turn under ledges on the base, or tongues on the lid turn in slots behind it.
+Profiles are lists of (out, z) from the wall and the parting plane.
+"""
+
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+
+import FreeCAD as App
+
+from .outline import Sampled, outward
+from .shell import gasket_room
+from .solids import V, need, placed, upside_down, wall_prism
+
+BEVEL = 1.5  # of the wall at a slot hinge
+ALONG_X = App.Rotation(V(0, 1, 0), 90)  # turns the axis of a motion, Z, along the wall
+
+
+@dataclass
+class Hinge:
+    """What a hinge adds to the base and lid and cuts from the base, in place."""
+
+    base: list
+    lid: list
+    cuts: list = field(default_factory=list)
+
+
+@dataclass
+class Side:
+    """The side of an outline with the hinge."""
+
+    hooks: list  # Tabs
+    normal: np.ndarray  # outward
+    sampled: Sampled
+
+    def facing_away(self, tangent):
+        """1 for a wall right opposite the hinge, 0 for one at a right angle to it."""
+        return -(outward(tangent) @ self.normal)
+
+    def opposite(self, p, result, length, width, free, kind, advice):
+        """Tabs for latches opposite the hinge, or as nearly opposite as the outline allows.
+
+        length: of the wall that each needs; free: what must be clear of other walls, from and to
+        along the wall, and outward; kind, advice: for messages.
+        """
+        window = length + 2
+        sags = self.sampled.sags(window)
+        picks = []
+        # Prefer flat places facing away from the hooks.  On a curved wall the mounts reach back.
+        for max_sag in (1.0, 6.0):
+            facing = {}
+            for i in np.flatnonzero(sags <= max_sag):
+                origin, tangent, _sag = self.sampled.frame(i, window)
+                toward = self.facing_away(tangent)
+                if toward > 0.3 and not self.sampled.blocked(origin, tangent, *free):
+                    facing[int(i)] = toward
+            for limit in (0.97, 0.3):
+                good = sorted(i for i, toward in facing.items() if toward >= limit)
+                found = self.sampled.spread(good, p.latch_count, length, 2 * length + 5)
+                if len(found) > len(picks):
+                    picks = found
+                if len(picks) == p.latch_count:
+                    break
+            if picks:
+                break
+        need(picks, f"There is no flat enough place for {kind} opposite the hinge; choose another hinge side or {advice}.")
+        if len(picks) < p.latch_count:
+            result.warnings.append(f"Only {len(picks)} of {p.latch_count} {kind} fit.")
+        return [self.sampled.tab(i, window, width) for i in picks]
+
+
+# --------------------------------------------------------------------------
+# Where
+# --------------------------------------------------------------------------
+
+
+def _suitable_sides(face, sampled, width):
+    """Outward directions, in degrees, of the sides that can carry hooks, longest first."""
+    sides = {}
+    for edge in face.OuterWire.Edges:
+        if edge.Curve.TypeId != "Part::GeomLine" or edge.Length < width:
+            continue
+        a, b = (np.array((v.X, v.Y)) for v in edge.Vertexes)
+        tangent = (b - a) / np.hypot(*(b - a))
+        for normal in (outward(tangent), -outward(tangent)):
+            # Nothing may lie beyond the hooks, or the lid could not swing.
+            if sampled.farthest(normal) <= a @ normal + 0.05:
+                angle = round(math.degrees(math.atan2(normal[1], normal[0])) % 360, 1)
+                sides[angle] = sides.get(angle, 0) + edge.Length
+    if not sides:
+        return [90.0, 270.0, 0.0, 180.0]
+    # The back (+Y) wins among equals, and the order does not depend on the edge order.
+    return sorted(sides, key=lambda angle: (-round(sides[angle], 2), abs((angle - 90 + 180) % 360 - 180), angle))
+
+
+def place(outline, p):
+    """The Side for the hinge."""
+    need(p.hinge_side >= 0, "Hinge side cannot be negative.")
+    face = outline.at(p.side)
+    sampled = Sampled(face)
+    angle = p.hinge_angle
+    if angle is None:
+        sides = _suitable_sides(face, sampled, min(p.tab_width, 8.0))
+        angle = sides[p.hinge_side % len(sides)]
+    angle = math.radians(angle)
+    normal = np.array((math.cos(angle), math.sin(angle)))
+    far = sampled.farthest(normal)
+
+    def fits(frame):
+        origin, tangent, sag = frame
+        return outward(tangent) @ normal > 0.9998 and origin @ normal > far - 0.05 and sag <= 1.0
+
+    width = p.tab_width
+    while True:
+        frames = [sampled.frame(i, width) for i in range(sampled.count)]
+        aligned = [i for i, frame in enumerate(frames) if frame and fits(frame)]
+        count = max(2, round((len(aligned) * sampled.step + width) / p.tab_spacing))
+        picks = sampled.spread(aligned, count, width, 1.5 * width)
+        if picks:
+            return Side([sampled.tab(i, width, width) for i in picks], normal, sampled)
+        width *= 0.8
+        need(width >= 4, "There is no room for a hook there; choose another hinge side.")
+
+
+def build(p, result, hooks):
+    """The Hinge at these places; its motion goes into the result."""
+    result.hooks = hooks
+    return _slots(p, result, hooks) if p.slots else hang(p, result, hooks)
+
+
+# --------------------------------------------------------------------------
+# Hooks
+# --------------------------------------------------------------------------
+
+
+def _hook_profiles(p, sag):
+    """(ledge, hook, block): the lid's hook tucks under a ledge on the base."""
+    n, c = p.nozzle, p.clearance
+    ledge, reach, thick, edge = 5 * n, 4 * n, 4 * n, 3 * n
+    embed = sag + 0.4
+    outer = ledge + c + thick
+    toe = ledge - reach
+
+    def face(out):
+        """The 45 degree face that holds the lid down, with some vertical play."""
+        return -(edge + ledge - out) - c / 2
+
+    hook = [
+        (ledge + c, 0),
+        (outer, 0),
+        (outer, face(toe) - 0.5),
+        (outer - 0.6, face(toe) - 1.1),
+        (toe + 0.5, face(toe) - 1.1),
+        (toe, face(toe) - 0.6),
+        (toe, face(toe)),
+        (ledge + c, face(ledge + c)),
+    ]
+    return (
+        [(-embed, 0), (ledge, 0), (ledge, -edge), (-embed, -edge - ledge - embed)],
+        hook,
+        # Above the parting plane the hook hangs from a block that flares out from the lid's wall.
+        [(-embed, 0), (outer, 0), (outer, -thick), (-embed, -thick - outer - embed)],
+    )
+
+
+def hang(p, result, hooks):
+    """A Hinge of hooks."""
+    result.hooks = hooks
+    half = hooks[0].width / 2
+    ledge, hook, block = (wall_prism(q, -half, half) for q in _hook_profiles(p, max(t.sag for t in hooks)))
+    block = upside_down(block)
+    if p.gasket > 0:
+        ledge = ledge.cut(gasket_room(p, half + 1))
+    _hook_motion(p, result, hooks[0])
+    return Hinge([placed(ledge, t, p.parting) for t in hooks], [placed(q, t, p.parting) for t in hooks for q in (block, hook)])
+
+
+def _hook_motion(p, result, hook):
+    # The lid turns about a line outside and below the hooks' toes: from there the toes leave
+    # along the ledge's 45 degree face and nothing on the lid moves down onto the base.
+    out, depth = 5 * p.nozzle, axis_depth(p)
+    at = hook.placement
+    result.lid_motion = App.Placement(at.multVec(V(0, -out, p.parting - depth)), at.Rotation * ALONG_X)
+    # Stop before the lid's top edge would reach the table.
+    above, table = p.roof - p.parting + depth, p.parting - depth - p.bed
+    result.lid_angle = min(110.0, math.degrees(math.acos(max(-1.0, -max(table, 0.0) / above))))
+
+
+def axis_depth(p):
+    """How far the axis of the hooks is below the parting plane."""
+    return 11 * p.nozzle + p.clearance / 2
+
+
+# --------------------------------------------------------------------------
+# Slots
+# --------------------------------------------------------------------------
+
+
+@dataclass
+class Tongue:
+    """Its sloping top is what it leaves the slot along when the front of the lid is raised."""
+
+    long: float
+    thin: float  # at its end
+    play: float  # room above it
+
+    def __init__(self, p):
+        self.long, self.thin, self.play = 3 * p.nozzle, 2 * p.layer, math.sqrt(2) * p.clearance
+
+    @property
+    def crest(self):
+        """Where the bevel above the slot starts, from the parting plane."""
+        return self.lip + 0.6
+
+    @property
+    def lip(self):
+        """The slot's upper edge."""
+        return self.long + self.thin + self.play
+
+    def axis(self, start):
+        """(out, z) of the line it turns about; start: where the tongue leaves the slot's wall."""
+        return start + 0.8 * self.long, self.thin + self.long + 1.3
+
+    def profile(self, start, embed):
+        long, thin = self.long, self.thin
+        return [(-embed, 0), (start, 0), (start + long, 0.2), (start + long, thin), (-embed, thin + long + start + embed)]
+
+    def slot(self, start):
+        end = start + self.long + 0.3
+        return [(start - 0.01, -0.3), (end, -0.3), (end, self.thin + self.play - 0.3), (start - 0.01, self.lip + 0.01)]
+
+    def wall(self, nozzle):
+        """Thickness of a wall with the slots in it."""
+        return max(self.long + 0.3 + 2 * nozzle, BEVEL + 2 * nozzle)
+
+
+def _slots(p, result, hooks):
+    """A Hinge of tongues on the lid, in slots in blocks on the base that stand behind the lid."""
+    n, c, g = p.nozzle, p.clearance, p.gasket
+    tongue = Tongue(p)
+    half = hooks[0].width / 2
+    space = half + c + 0.1
+    wide = space + 2 * n
+    embed = max(t.sag for t in hooks) * (wide / half) ** 2 + 0.4
+    outer = c + tongue.wall(n)
+    crest = tongue.crest
+    high = max(crest, min(crest + BEVEL, p.roof - p.parting))
+    low = -max(0.3, g) - 2 * n
+    block = [(-embed, -g), (c, -g), (c, crest), (c + high - crest, high), (outer, high), (outer, low), (-embed, low - outer - embed)]
+
+    out, z = tongue.axis(c)
+    at = hooks[0].placement
+    result.lid_motion = App.Placement(at.multVec(V(0, -out, p.parting + z)), at.Rotation * ALONG_X)
+    result.lid_angle = 90.0  # the lid then lies just above the blocks
+
+    everywhere = lambda profile, reach: [placed(wall_prism(profile, -reach, reach), t, p.parting) for t in hooks]
+    return Hinge(everywhere(block, wide), everywhere(tongue.profile(c, embed), half), everywhere(tongue.slot(c), space))
+
+
+def swing(axis, points, face, rim, facing_out):
+    """How far the lid's points near the front wall dig into it while the lid turns open.
+
+    axis, points: (y, z); face: y of the wall's surface, or a function of z; rim: the wall's upper
+    edge; facing_out: whether the wall is on the points' -Y side.
+    """
+    axis_y, axis_z = axis
+    worst = 0.0
+    for angle in np.arange(120) * 0.01:
+        cos, sin = math.cos(angle), math.sin(angle)
+        for y, z in points:
+            y, z = y - axis_y, z - axis_z
+            y, z = axis_y + y * cos + z * sin, axis_z - y * sin + z * cos
+            if z < rim:
+                surface = face(z) if callable(face) else face
+                worst = max(worst, surface - y if facing_out else y - surface)
+    return worst

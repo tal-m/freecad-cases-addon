@@ -11,15 +11,20 @@ numbers, which shift with every slot or hole.  So each part gets names by what i
 - edges and corners after the faces that meet there.
 """
 
-import hashlib
 import math
-import re
 from collections import defaultdict
 
 import FreeCAD as App
+import Part
 
-V = App.Vector
+from .geometry.battery_layout import ENDS
+from .geometry.boards import SIDES, Wall
+from .geometry.outline import Outline, Rect
+from .geometry.solids import UP, V
+
+HERE = App.Placement()
 NEAR = 1e-3
+PARALLEL = 1 - 1e-9  # the least dot product of two directions that are the same
 
 
 class Face:
@@ -43,25 +48,28 @@ class Face:
             away = face.valueAt((u0 + u1) / 2, (v0 + v1) / 2) - self.centre
             self.convex = away.dot(self.normal) > 0
 
+    def faces(self, direction):
+        """A flat face that looks this way."""
+        return self.kind == "Plane" and self.normal.dot(direction) > PARALLEL
+
     def upright(self):
         """A wall: plane or cylinder along Z."""
         if self.kind == "Plane":
             return abs(self.normal.z) < 1e-6
-        return self.kind == "Cylinder" and abs(self.axis.z) > 1 - 1e-9
+        return self.kind == "Cylinder" and abs(self.axis.z) > PARALLEL
 
 
 class Anchor:
-    """A feature whose faces are named after it: a box in its own frame, without the hollow if given."""
+    """A feature whose faces are named after it: a box in its own frame, without the hollow (a Rect) if given."""
 
     def __init__(self, name, placement, low, high, hollow=None):
         self.name, self.placement, self.low, self.high = name, placement, V(*low), V(*high)
         self.inverse, self.hollow = placement.inverse(), hollow
 
     def holds(self, point):
-        if self.hollow:
-            x0, x1, y0, y1 = self.hollow
-            if x0 <= point.x <= x1 and y0 <= point.y <= y1:
-                return False
+        r = self.hollow
+        if r and r.x0 <= point.x <= r.x1 and r.y0 <= point.y <= r.y1:
+            return False
         q = self.inverse.multVec(point)
         return all(a - NEAR <= x <= b + NEAR for a, x, b in zip(self.low, q, self.high))
 
@@ -84,12 +92,17 @@ def _planes(faces):
     groups = []
     for f in faces:
         for g in groups:
-            if abs(g[0].offset - f.offset) < NEAR and g[0].normal.dot(f.normal) > 1 - 1e-9:
+            if abs(g[0].offset - f.offset) < NEAR and f.faces(g[0].normal):
                 g.append(f)
                 break
         else:
             groups.append([f])
     return sorted(groups, key=lambda g: (-round(sum(f.area for f in g), 1), round(g[0].offset, 2)))
+
+
+def _at(level):
+    """A test for heights."""
+    return lambda z: abs(z - level) < NEAR
 
 
 class Names:
@@ -102,17 +115,23 @@ class Names:
         return [f for f in self.faces if f.index not in self.names and test(f)]
 
     def give(self, name, faces):
-        for i, f in enumerate(_largest_first(faces) if faces else []):
+        self._number(name, _largest_first(faces) if faces else [])
+
+    def _number(self, name, faces):
+        for i, f in enumerate(faces):
             self.names[f.index] = name if i == 0 else f"{name}_{i + 1}"
 
-    def level(self, name, up, test):
-        """The level plane with the largest area that passes the test."""
-        found = _planes(self.free(lambda f: f.kind == "Plane" and f.normal.z * up > 1 - 1e-9 and test(f.at.z)))
+    def plane(self, name, direction, test):
+        """Of the planes that look this way and pass the test, the one with the largest area."""
+        found = _planes(self.free(lambda f: f.faces(direction) and test(f)))
         self.give(name, found[0] if found else [])
 
+    def level(self, name, up, test):
+        """The same for level ones that look up (1) or down (-1), with a test of their height."""
+        self.plane(name, UP * up, lambda f: test(f.at.z))
+
     def details(self, anchors, inside):
-        """Everything else.  inside: outline of the hollow as (x0, x1, y0, y1)."""
-        x0, x1, y0, y1 = inside
+        """Everything else, by the anchor it is at, or else by its side of the hollow, a Rect."""
         groups = defaultdict(list)
         for f in self.free(lambda f: True):
             anchor = next((a for a in anchors if a.holds(f.at)), None)
@@ -121,8 +140,8 @@ class Names:
                 point = anchor.placement.Rotation.inverted().multVec
                 words = ("right", "left"), ("in", "out"), ("up", "down")
             else:
-                sides = [n for n, on in (("Left", f.at.x < x0), ("Right", f.at.x > x1), ("Front", f.at.y < y0), ("Back", f.at.y > y1)) if on]
-                name = "".join(sides) or "Middle"
+                beyond = f.at.x < inside.x0, f.at.x > inside.x1, f.at.y < inside.y0, f.at.y > inside.y1
+                name = "".join(side for side, on in zip(SIDES, beyond) if on) or "Middle"
                 point, words = lambda v: v, (("right", "left"), ("back", "front"), ("up", "down"))
             if f.kind == "Plane":
                 code = [w[v < 0] for v, w in zip(point(f.normal), words) if abs(v) > 0.2]
@@ -132,8 +151,7 @@ class Names:
                     code.append("xyz"[max(range(3), key=lambda i: abs(tuple(point(f.axis))[i]))])
             groups["_".join([name] + code)].append(f)
         for name, faces in groups.items():
-            for i, f in enumerate(_order(faces)):
-                self.names[f.index] = name if i == 0 else f"{name}_{i + 1}"
+            self._number(name, _order(faces))
 
     def map(self):
         """{name: "Face1"} for all faces, edges and vertices."""
@@ -169,110 +187,102 @@ class Names:
 # --------------------------------------------------------------------------
 
 
-def edge_names(shape, to_local):
-    """[(name, edge in the case's frame)] for the source's edges; sketch lines keep their own name."""
-    result = []
-    for i, e in enumerate(shape.Edges, 1):
-        name = shape.getElementMappedName(f"Edge{i}") or f"Edge{i}"
-        short = re.match(r"^(\w+)(;SKT)?$", name)
-        name = short.group(1) if short else "e" + hashlib.md5(name.encode()).hexdigest()[:8]
-        local = e.copy()
-        local.Placement = to_local.multiply(local.Placement)
-        result.append((name, local))
-    return result
+class _Piece:
+    """An edge of the outline, for the walls along it."""
+
+    def __init__(self, edge, face):
+        self.edge, self.name = edge, ""
+        half = (edge.FirstParameter + edge.LastParameter) / 2
+        self.middle, along = edge.valueAt(half), edge.tangentAt(half)
+        self.out = V(along.y, -along.x, 0)
+        if face.isInside(self.middle + self.out * 1e-3, 1e-6, True):
+            self.out = self.out * -1
+        self.centre, self.radius = None, 0.0  # of an arc; the radius of a hollow one is negative
+        if edge.Curve.TypeId == "Part::GeomCircle":
+            self.centre = edge.Curve.Center
+            self.radius = edge.Curve.Radius * (1 if (self.middle - self.centre).dot(self.out) > 0 else -1)
+
+    def carries(self, f, d):
+        """Whether an upright face is on the wall that is d outside the outline here."""
+        sign = 1 if d > 0 else -1
+        if f.kind == "Plane":
+            return self.centre is None and f.normal.dot(self.out) * sign > 1 - 1e-7 and abs((self.middle + self.out * d - f.at).dot(self.out)) < NEAR
+        return self.centre is not None and _around(f, self.centre, abs(self.radius + d)) and f.convex == (self.radius * sign > 0)
+
+    def corner(self, following):
+        """The point that it shares with the next one."""
+        return min((v.Point for v in self.edge.Vertexes), key=lambda p: min((p - w.Point).Length for w in following.edge.Vertexes))
 
 
-def _walls(names, outline, sources, offsets):
-    """Name the walls along the outline: offsets is {name: distance outside the outline}."""
-    import Part
+def _around(f, centre, radius):
+    """Whether an upright cylinder has this axis and radius."""
+    return math.hypot(f.centre.x - centre.x, f.centre.y - centre.y) < NEAR and abs(f.radius - radius) < NEAR
 
-    pieces = []  # (source's name, point, outward direction, arc's centre or None, signed radius, edge)
-    face = outline.face
-    ring = Part.sortEdges(face.OuterWire.Edges)[0]
-    count = defaultdict(int)
-    for e in ring:
-        middle = e.valueAt((e.FirstParameter + e.LastParameter) / 2)
-        along = e.tangentAt((e.FirstParameter + e.LastParameter) / 2)
-        out = V(along.y, -along.x, 0)
-        if face.isInside(middle + out * 1e-3, 1e-6, True):
-            out = out * -1
-        spot = Part.Vertex(middle)
+
+def _pieces(outline, sources):
+    pieces, count = [], defaultdict(int)
+    for edge in Part.sortEdges(outline.face.OuterWire.Edges)[0]:
+        piece = _Piece(edge, outline.face)
+        spot = Part.Vertex(piece.middle)
         name = min(sources, key=lambda s: spot.distToShape(s[1])[0])[0] if sources else "side"
         count[name] += 1
-        if count[name] > 1:  # a curve that was split into arcs
-            name += f"p{count[name]}"
-        centre, radius = None, 0.0
-        if e.Curve.TypeId == "Part::GeomCircle":
-            centre = e.Curve.Center
-            radius = e.Curve.Radius * (1 if (middle - centre).dot(out) > 0 else -1)
-        pieces.append((name, middle, out, centre, radius, e))
-    walls = names.free(lambda f: f.upright())
-    for prefix, d in offsets.items():
-        sign = 1 if d > 0 else -1
-        found = defaultdict(list)
-        for f in walls:
-            best = None
-            for name, middle, out, centre, radius, e in pieces:
-                if f.kind == "Plane":
-                    on = centre is None and f.normal.dot(out) * sign > 1 - 1e-7 and abs((middle + out * d - f.at).dot(out)) < NEAR
-                else:
-                    on = (
-                        centre is not None
-                        and math.hypot(f.centre.x - centre.x, f.centre.y - centre.y) < NEAR
-                        and abs(f.radius - abs(radius + d)) < NEAR
-                        and f.convex == (radius * sign > 0)
-                    )
-                if on:
-                    far = Part.Vertex(V(f.at.x, f.at.y, 0)).distToShape(e)[0]
-                    if best is None or far < best[0] - NEAR:
-                        best = far, name
-            if best:
-                found[f"{prefix}_{best[1]}"].append(f)
-        if d > 0:  # round corners between two of them
-            for (a, *_x, e), (b, *_y, g) in zip(pieces, pieces[1:] + pieces[:1]):
-                corner = min((v.Point for v in e.Vertexes), key=lambda p: min((p - w.Point).Length for w in g.Vertexes))
-                for f in walls:
-                    if f.kind == "Cylinder" and f.convex and abs(f.radius - d) < NEAR and math.hypot(f.centre.x - corner.x, f.centre.y - corner.y) < NEAR:
-                        found[f"{prefix}_{a}_{b}"].append(f)
-        for name, faces in found.items():
-            names.give(name, [f for f in faces if f.index not in names.names])
+        # A curve may have been split into arcs.
+        piece.name = name if count[name] == 1 else f"{name}p{count[name]}"
+        pieces.append(piece)
+    return pieces
 
 
-def _spots(kind, tabs, turn, wide, hollow=None):
+def _walls(names, pieces, prefix, d):
+    """Name the walls that are d outside the outline."""
+    walls = names.free(Face.upright)
+    found = defaultdict(list)
+    for f in walls:
+        best = None
+        for piece in pieces:
+            if piece.carries(f, d):
+                far = Part.Vertex(V(f.at.x, f.at.y, 0)).distToShape(piece.edge)[0]
+                if best is None or far < best[0] - NEAR:
+                    best = far, piece.name
+        if best:
+            found[f"{prefix}_{best[1]}"].append(f)
+    if d > 0:  # round corners between two of them
+        for piece, following in zip(pieces, pieces[1:] + pieces[:1]):
+            corner = piece.corner(following)
+            found[f"{prefix}_{piece.name}_{following.name}"] += [f for f in walls if f.kind == "Cylinder" and f.convex and _around(f, corner, d)]
+    for name, faces in found.items():
+        names.give(name, [f for f in faces if f.index not in names.names])
+
+
+def _along_walls(kind, tabs, turn, wide, hollow=None):
     """Anchors at tabs or hooks: X along the wall, Y into it."""
     return [
-        Anchor(f"{kind}{i}", turn.multiply(t.placement), (-t.width / 2 - wide, -30, -999), (t.width / 2 + wide, 6, 999), hollow)
+        Anchor(f"{kind}{i}", turn * t.placement, (-t.width / 2 - wide, -30, -999), (t.width / 2 + wide, 6, 999), hollow)
         for i, t in enumerate(tabs, 1)
     ]
 
 
 def for_outline(result, p, outline, sources, more=()):
-    """{part: element map} for geometry.build()'s result.  more: anchors of other features inside."""
-    none = App.Placement()
-    parting = p.split_height + p.gasket
-    box = outline.face.BoundBox
-    inside = box.XMin, box.XMax, box.YMin, box.YMax
+    """{part: element map} for outline_case.build()'s result.  more: anchors of other features inside."""
     kind = "Latch" if p.hooks and not p.spring else "Catch" if p.hooks else "Clip" if p.clips else "Tab"
-    anchors = list(more) + _spots(kind, result.tabs, none, 12) + _spots("Hook", result.hooks, none, 4)
-    maps = {}
+    anchors = list(more) + _along_walls(kind, result.tabs, HERE, 12) + _along_walls("Hook", result.hooks, HERE, 4)
+    box = outline.face.BoundBox
+    pieces = _pieces(outline, sources)
+    maps = {"clip": _alone(result.clip)}
     for part in ("base", "lid", "gasket"):
         q = Names(getattr(result, part))
-        low, high = q.shape.BoundBox.ZMin, q.shape.BoundBox.ZMax
-        at = lambda level: lambda z: abs(z - level) < NEAR
-        if part == "base":
-            q.level("Bottom", -1, at(low))
-            q.level("Floor", 1, at(0))
-            q.level("Rim", 1, at(p.split_height))
-        elif part == "lid":
-            q.level("Top", 1, at(high))
-            q.level("Ceiling", -1, at(p.total_height))
-            q.level("Underside", -1, at(parting))
+        if part == "lid":
+            q.level("Top", 1, _at(q.shape.BoundBox.ZMax))
+            q.level("Ceiling", -1, _at(p.total_height))
+            q.level("Underside", -1, _at(p.parting))
         else:
-            q.level("Bottom", -1, at(low))
-        _walls(q, outline, sources, {"Outer": p.side, "Inner": 0.0})
-        q.details(anchors, inside)
+            q.level("Bottom", -1, _at(q.shape.BoundBox.ZMin))
+        if part == "base":
+            q.level("Floor", 1, _at(0))
+            q.level("Rim", 1, _at(p.split_height))
+        _walls(q, pieces, "Outer", p.side)
+        _walls(q, pieces, "Inner", 0.0)
+        q.details(anchors, Rect(box.XMin, box.XMax, box.YMin, box.YMax))
         maps[part] = q.map()
-    maps["clip"] = _alone(result.clip)
     return maps
 
 
@@ -281,61 +291,58 @@ def for_outline(result, p, outline, sources, more=()):
 # --------------------------------------------------------------------------
 
 
-def for_batteries(result, p):
-    """{part: element map} for battery.build()'s result.  Sides are those of the batteries."""
-    lay = result.layout
-    inside = lay.x0, lay.x1, lay.y0, lay.y1
-    here = App.Placement()
+def _in_cells(p, lay, placement, contact_top):
+    """Anchors of the contacts and batteries."""
     anchors = []
-    for end, name in ((-1, "LeftContact"), (1, "RightContact")):
-        for i, q in enumerate([q for q in lay.plates if q.end == end], 1):
-            a, b = sorted((end * (lay.rail - 0.1), end * (lay.back + 0.4)))
-            anchors.append(Anchor(f"{name}{i}", here, (a, q.y0 - 1.5, -99), (b, q.y1 + 1.5, lay.rim + 0.1)))
+    for end, name in zip(ENDS, ("LeftContact", "RightContact")):
+        a, b = sorted((end * (lay.rail - 0.1), end * (lay.back + 0.4)))
+        for i, plate in enumerate(lay.plates_at(end), 1):
+            anchors.append(Anchor(f"{name}{i}", placement, (a, plate.y0 - 1.5, -99), (b, plate.y1 + 1.5, contact_top)))
+    half = p.pitch / 2 if p.count > 1 else 99
     for i, y in enumerate(lay.ys, 1):
-        half = p.pitch / 2 if p.count > 1 else 99
-        anchors.append(Anchor(f"Battery{i}", here, (-lay.rail, y - half, -99), (lay.rail, y + half, 99)))
-    closing = _spots("Latch", result.tabs, result.turn, 12, inside) + _spots("Hook", result.hooks, result.turn, 4, inside)
-    walls = (
-        ("Front", V(0, -1, 0), -lay.y0),
-        ("Back", V(0, 1, 0), lay.y1),
-        ("Left", V(-1, 0, 0), -lay.x0),
-        ("Right", V(1, 0, 0), lay.x1),
-    )
-    maps = {}
+        anchors.append(Anchor(f"Battery{i}", placement, (-lay.rail, y - half, -99), (lay.rail, y + half, 99)))
+    return anchors
+
+
+def for_batteries(result, p):
+    """{part: element map} for battery_case.build()'s result.  Sides are those of the batteries."""
+    lay, inside = result.layout, result.layout.inside
+    anchors = _along_walls("Latch", result.tabs, result.turn, 12, inside) + _along_walls("Hook", result.hooks, result.turn, 4, inside)
+    anchors += _in_cells(p, lay, HERE, lay.rim + 0.1)
+    walls = [(name, SIDES[name], edge) for name, edge in (("Front", -lay.y0), ("Back", lay.y1), ("Left", -lay.x0), ("Right", lay.x1))]
+    maps = {"clip": _alone(result.clip)}
     for part in ("base", "lid", "gasket"):
         q = Names(getattr(result, part))
         low, high = q.shape.BoundBox.ZMin, q.shape.BoundBox.ZMax
-        middle = (low + high) / 2
         if part == "lid":
             q.level("Top", 1, lambda z: z > high - NEAR)
-            if p.closure == "Cover over the box" and p.bare != "Bottom":
+            if p.drawer:
                 q.level("Bottom", -1, lambda z: z < low + NEAR)
             q.level("Underside", -1, lambda z: z < high - 0.1)
             under = min((f.at.z for f in q.faces if q.names.get(f.index) == "Underside"), default=low)
             q.level("Ceiling", -1, lambda z: z > under + NEAR)
         else:
             q.level("Bottom", -1, lambda z: z < low + NEAR)
-            if part == "base":
-                q.level("Floor", 1, lambda z: abs(z - max(0.0, lay.lift)) < NEAR)
-                q.level("Rim", 1, lambda z: z > middle)
+        if part == "base":
+            q.level("Floor", 1, _at(max(0.0, lay.lift)))
+            q.level("Rim", 1, lambda z: z > (low + high) / 2)
         unused = q.shape.Volume < 1.01  # a small cube then stands in; name its sides all the same
         for name, out, edge in walls:
-            # Outside the hollow, and of those the plane with the largest area
-            found = _planes(q.free(lambda f: f.kind == "Plane" and f.normal.dot(out) > 1 - 1e-9 and (unused or f.offset > edge - 0.3)))
-            q.give(name, found[0] if found else [])
+            q.plane(name, out, lambda f: unused or f.offset > edge - 0.3)
         if part == "base":
             for name, out, edge in walls:
-                found = _planes(q.free(lambda f: f.kind == "Plane" and f.normal.dot(out) < -1 + 1e-9 and abs(-f.offset - edge) < NEAR))
-                q.give("Inner" + name, found[0] if found else [])
-        # Rounded corners
-        for sx, side in ((-1, "Left"), (1, "Right")):
-            for sy, face in ((-1, "Front"), (1, "Back")):
-                found = q.free(lambda f: f.kind == "Cylinder" and f.convex and f.upright() and f.centre.x * sx >= max(lay.x1 * sx, lay.x0 * sx) - 2 and f.centre.y * sy >= max(lay.y1 * sy, lay.y0 * sy) - 2)
-                q.give(face + side, found)
-        q.details(closing + anchors, inside)
+                q.plane("Inner" + name, out * -1, lambda f: abs(-f.offset - edge) < NEAR)
+        _round_corners(q, inside)
+        q.details(anchors, inside)
         maps[part] = q.map()
-    maps["clip"] = _alone(result.clip)
     return maps
+
+
+def _round_corners(names, inside):
+    for sx, side, x in ((-1, "Left", inside.x0), (1, "Right", inside.x1)):
+        for sy, face, y in ((-1, "Front", inside.y0), (1, "Back", inside.y1)):
+            here = lambda f: (f.centre.x - x) * sx >= -2 and (f.centre.y - y) * sy >= -2
+            names.give(face + side, names.free(lambda f: f.kind == "Cylinder" and f.convex and f.upright() and here(f)))
 
 
 # --------------------------------------------------------------------------
@@ -343,55 +350,49 @@ def for_batteries(result, p):
 # --------------------------------------------------------------------------
 
 
-def for_board(result, p, holes):
-    """{part: element map} for board.build()'s result."""
-    from .board import _Wall
-    from .geometry import Outline
+def _at_wall(kind, spots, inside):
+    """Anchors for what stands at an inside wall."""
+    anchors = []
+    for i, spot in enumerate(spots, 1):
+        wall, reach = Wall(spot.side, inside), spot.width / 2 + 0.6
+        ends = wall.point(spot.middle - reach, -0.1, -99), wall.point(spot.middle + reach, 3.5, 199)
+        anchors.append(Anchor(f"{kind}{i}", HERE, tuple(map(min, *ends)), tuple(map(max, *ends))))
+    return anchors
 
-    none, lay = App.Placement(), result.layout
-    inside = result.inside
-    along_wall = []
-    for kind, places in (("Rib", result.ribs), ("Finger", result.fingers)):
-        for i, (side, s, width) in enumerate(places, 1):
-            wall = _Wall(side, inside)
-            a, b = wall.point(s - width / 2 - 0.6, -0.1, -99), wall.point(s + width / 2 + 0.6, 3.5, 199)
-            along_wall.append((kind, Anchor(f"{kind}{i}", none, tuple(map(min, a, b)), tuple(map(max, a, b)))))
-    column = lambda name, f, r, z0, z1: Anchor(name, none, (f.hole.x - r, f.hole.y - r, z0), (f.hole.x + r, f.hole.y + r, z1))
-    in_base = [column(f"Post_{f.hole.name}", f, f.post + 0.1, -99, p.below + 0.1) for f in result.fixings if f.post]
-    in_base += [column(f"Post_{f.hole.name}", f, max(f.off, f.half) + 0.1, -99, result.levels["tray"] + 0.1) for f in result.holders]
+
+def _post(screw, radius, top):
+    x, y, r = screw.hole.x, screw.hole.y, radius + 0.1
+    return Anchor(f"Post_{screw.hole.name}", HERE, (x - r, y - r, -99), (x + r, y + r, top))
+
+
+def for_board(result, p):
+    """{part: element map} for board_case.build()'s result."""
+    ribs, fingers = _at_wall("Rib", result.ribs, result.inside), _at_wall("Finger", result.fingers, result.inside)
+    posts = [_post(f, f.post, p.below + 0.1) for f in result.fixings if f.post]
+    posts += [_post(h, max(h.off, h.half), result.levels.tray + 0.1) for h in result.holders]
     sides = list(zip(("Front", "Right", "Back", "Left"), result.ring.Edges))
-    maps = for_outline(result, result.shell, Outline(result.ring), sides, in_base + [a for _k, a in along_wall])
-
-    # The tray, as seen from the case; its batteries and contacts have their own frame.
-    q = Names(result.tray)
-    z = result.levels
-    level = lambda want: lambda at: abs(at - want) < NEAR
-    q.level("Bottom", -1, level(z["tray"]))
-    q.level("Plate", 1, level(z["plate"]))
-    q.level("Floor", 1, level(z["floor"] + max(0.0, lay.lift)))
-    q.level("Rim", 1, lambda at: at > z["floor"] + lay.seat)
-    c = p.shell.clearance
-    x0, x1, y0, y1 = inside
-    side = result.cells.side
-    long, short = lay.back + side, lay.y1 + side
-    for name, out in (("Front", V(0, -1, 0)), ("Back", V(0, 1, 0)), ("Left", V(-1, 0, 0)), ("Right", V(1, 0, 0))):
-        far = V(x1, y1, 0).dot(out) if out.x + out.y > 0 else V(x0, y0, 0).dot(out)
-        turned = result.turn.Rotation.inverted().multVec(out)
-        box = result.turn.Base.dot(out) + (long if abs(turned.x) > 0.5 else short)
-        for prefix, at in (("Edge", far - c), ("Outer", box)):
-            q.give(prefix + name, q.free(lambda f: f.kind == "Plane" and f.normal.dot(out) > 1 - 1e-9 and abs(f.offset - at) < NEAR))
-    anchors = [a for k, a in along_wall if k == "Finger"]
-    anchors += [column(f"Post_{f.hole.name}", f, f.boss + 0.1, -99, 199) for f in result.fixings + result.holders]
-    for end, name in ((-1, "LeftContact"), (1, "RightContact")):
-        for i, k in enumerate([k for k in lay.plates if k.end == end], 1):
-            a, b = sorted((end * (lay.rail - 0.1), end * (lay.back + 0.4)))
-            anchors.append(Anchor(f"{name}{i}", result.turn, (a, k.y0 - 1.5, -99), (b, k.y1 + 1.5, 99)))
-    for i, y in enumerate(lay.ys, 1):
-        half = p.cells.pitch / 2 if p.cells.count > 1 else 99
-        anchors.append(Anchor(f"Battery{i}", result.turn, (-lay.rail, y - half, -99), (lay.rail, y + half, 99)))
-    q.details(anchors, inside)
-    maps["tray"] = q.map()
+    maps = for_outline(result, result.shell, Outline(result.ring), sides, posts + ribs + fingers)
+    maps["tray"] = _for_tray(result, p, fingers)
     return maps
+
+
+def _for_tray(result, p, fingers):
+    """As seen from the case; its batteries and contacts have their own frame."""
+    q, lay, lev, inside = Names(result.tray), result.layout, result.levels, result.inside
+    q.level("Bottom", -1, _at(lev.tray))
+    q.level("Plate", 1, _at(lev.tray + p.floor))
+    q.level("Floor", 1, _at(lev.floor + max(0.0, lay.lift)))
+    q.level("Rim", 1, lambda z: z > lev.floor + lay.seat)
+    side = result.cells.side
+    box = Rect(-lay.back - side, lay.back + side, -lay.y1 - side, lay.y1 + side).turned(result.turn)
+    c = p.shell.clearance
+    for name in ("Front", "Back", "Left", "Right"):
+        for prefix, r in (("Edge", inside.grown(-c, -c, -c, -c)), ("Outer", box)):
+            far = {"Front": -r.y0, "Back": r.y1, "Left": -r.x0, "Right": r.x1}[name]
+            q.give(prefix + name, q.free(lambda f: f.faces(SIDES[name]) and abs(f.offset - far) < NEAR))
+    posts = [_post(screw, screw.boss, 199) for screw in result.fixings + result.holders]
+    q.details(fingers + posts + _in_cells(p.cells, lay, result.turn, 99), inside)
+    return q.map()
 
 
 # --------------------------------------------------------------------------
@@ -404,49 +405,53 @@ def _inner_point(face):
     if face.isInside(face.CenterOfMass, 1e-5, True):
         return face.CenterOfMass
     points, facets = face.tessellate(0.2)
-    a, b, c = (points[i] for i in max(facets, key=lambda t: (points[t[1]] - points[t[0]]).cross(points[t[2]] - points[t[0]]).Length))
+    area = lambda t: (points[t[1]] - points[t[0]]).cross(points[t[2]] - points[t[0]]).Length
+    a, b, c = (points[i] for i in max(facets, key=area))
     return (a + b + c) / 3
+
+
+class _Old:
+    """A named face of a part before it was cut."""
+
+    def __init__(self, name, face):
+        self.name, self.face, self.was = name, face, Face(0, face)
+        self.box = face.BoundBox
+        self.box.enlarge(0.01)
+
+    def holds(self, f, point):
+        """Whether a face with this point is what is left of it."""
+        was = self.was
+        if f.kind != was.kind:
+            return False
+        if f.kind == "Plane" and (not f.faces(was.normal) or abs(was.offset - f.offset) > NEAR):
+            return False
+        if f.kind == "Cylinder" and (abs(was.radius - f.radius) > NEAR or was.convex != f.convex):
+            return False
+        return self.box.isInside(point) and Part.Vertex(point).distToShape(self.face)[0] < NEAR
 
 
 def for_openings(shape, before, spots, top=None):
     """Element map of a part with openings.  before: the part without them, with its names, which
     its faces keep; spots: anchors of the openings and posts; top: height of the posts there."""
-    import Part
-
     q = Names(shape)
-    old = defaultdict(list)
-    for name, element in before.ElementMap.items():
-        if element.startswith("Face"):
-            face = before.getElement(element)
-            old[face.Surface.TypeId.split("::Geom")[-1]].append((name.split(";")[0], Face(0, face), face))
+    old = [_Old(name.split(";")[0], before.getElement(element)) for name, element in before.ElementMap.items() if element.startswith("Face")]
     kept = defaultdict(list)
     for f in q.faces:
         point = _inner_point(shape.Faces[f.index - 1])
-        spot = Part.Vertex(point)
-        for name, was, face in old[f.kind]:
-            if f.kind == "Plane":
-                if was.normal.dot(f.normal) < 1 - 1e-9 or abs(was.offset - f.offset) > NEAR:
-                    continue
-            elif f.kind == "Cylinder" and (abs(was.radius - f.radius) > NEAR or was.convex != f.convex):
-                continue
-            box = face.BoundBox
-            box.enlarge(0.01)
-            if box.isInside(point) and spot.distToShape(face)[0] < NEAR:
-                kept[name].append(f)
-                break
+        was = next((o for o in old if o.holds(f, point)), None)
+        if was:
+            kept[was.name].append(f)
     for name, faces in kept.items():
         q.give(name, faces)
     for a in spots if top else ():
-        into = a.placement.Rotation.multVec(V(0, 0, 1))
-        level = lambda f: f.kind == "Plane" and f.normal.dot(into) > 1 - 1e-9 and abs(a.inverse.multVec(f.at).z - top) < NEAR
-        q.give(a.name + "_Top", q.free(lambda f: level(f) and a.holds(f.at)))
-    q.details(spots, (-1e9, 1e9, -1e9, 1e9))
+        into = a.placement.Rotation.multVec(UP)
+        q.give(a.name + "_Top", q.free(lambda f: f.faces(into) and abs(a.inverse.multVec(f.at).z - top) < NEAR and a.holds(f.at)))
+    q.details(spots, Rect(-1e9, 1e9, -1e9, 1e9))
     return q.map()
 
 
 def _alone(shape):
     """A clip or latch, in its own frame."""
-    q = Names(shape)
-    box = shape.BoundBox
-    q.details([Anchor("Side", App.Placement(), (box.XMin, box.YMin, box.ZMin), (box.XMax, box.YMax, box.ZMax))], (0, 0, 0, 0))
+    q, box = Names(shape), shape.BoundBox
+    q.details([Anchor("Side", HERE, (box.XMin, box.YMin, box.ZMin), (box.XMax, box.YMax, box.ZMax))], Rect(0, 0, 0, 0))
     return q.map()

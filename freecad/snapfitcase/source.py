@@ -1,0 +1,108 @@
+# SPDX-License-Identifier: MIT
+"""Reading the outline that a case is built around from a sketch, a face or edges."""
+
+import hashlib
+import re
+from dataclasses import dataclass, field
+
+import FreeCAD as App
+import Part
+
+from .geometry.solids import UP, V, CaseError
+
+
+@dataclass
+class Source:
+    frame: App.Placement  # of the plane; everything else is seen from there
+    outer: Part.Wire
+    inner: list  # wires inside it
+    edges: list  # [(name, edge)]
+    warnings: list = field(default_factory=list)
+
+
+def read(link, reverse):
+    """The Source for a property with an object and its picked sub-elements."""
+    if not link or not link[0]:
+        raise CaseError("No source shape is set.")
+    obj = link[0]
+    is_sketch = obj.isDerivedFrom("Sketcher::SketchObject")
+    subs = [] if is_sketch else [s for s in link[1] if s]  # a sketch is always used whole
+    shape = _in_place(obj)
+    if shape.isNull():
+        raise CaseError(f"{obj.Label} has no shape.")
+    picked = [shape.getElement(s.split(".")[-1]) for s in subs] or [shape]
+    faces = [f for s in picked for f in s.Faces]
+    frame, wires = _from_face(faces) if faces else _from_edges([e for s in picked for e in s.Edges])
+    if is_sketch:
+        frame = obj.getGlobalPlacement()
+    if reverse:
+        frame = frame * App.Placement(V(), App.Rotation(V(1, 0, 0), 180))
+    wires = _nested(wires)
+    to_local = frame.inverse()
+    for wire in wires:
+        wire.Placement = to_local * wire.Placement
+    return Source(frame, wires[0], wires[1:], named_edges(shape, to_local))
+
+
+def _in_place(obj):
+    """The object's shape, where it is in the document."""
+    shape = Part.getShape(obj).copy()
+    placement = getattr(obj, "Placement", App.Placement())
+    shape.Placement = obj.getGlobalPlacement() * placement.inverse() * shape.Placement
+    return shape
+
+
+def _plane_frame(position, normal):
+    """A frame on the plane that does not wander when the outline changes."""
+    n = V(normal).normalize()
+    return App.Placement(n * position.dot(n), App.Rotation(UP, n))
+
+
+def _from_face(faces):
+    """(frame, wires)"""
+    if len(faces) > 1:
+        raise CaseError("Select a single flat face, or a sketch.")
+    face = faces[0]
+    if face.findPlane() is None:
+        raise CaseError("The selected face is not flat.")
+    u0, u1, v0, v1 = face.ParameterRange
+    return _plane_frame(face.CenterOfMass, face.normalAt((u0 + u1) / 2, (v0 + v1) / 2)), face.Wires
+
+
+def _from_edges(edges):
+    """(frame, wires)"""
+    if not edges:
+        raise CaseError("The source has no edges.")
+    plane = Part.makeCompound(edges).findPlane()
+    if plane is None:
+        raise CaseError("The source outline is not flat.")
+    normal = V(plane.Axis)
+    if max(tuple(normal), key=abs) < 0:
+        normal = normal * -1
+    return _plane_frame(plane.Position, normal), [Part.Wire(group) for group in Part.sortEdges(edges)]
+
+
+def _nested(wires):
+    """Copies, the outer one first."""
+    if any(not wire.isClosed() for wire in wires):
+        raise CaseError("The source outline is not closed.")
+    wires = sorted((wire.copy() for wire in wires), key=lambda wire: Part.Face(wire).Area, reverse=True)
+    outer = Part.Face(wires[0])
+    for wire in wires[1:]:
+        hole = Part.Face(wire)
+        if outer.common(hole).Area < 0.999 * hole.Area:
+            raise CaseError("The source has several separate outlines; use one.")
+    return wires
+
+
+def named_edges(shape, to_local):
+    """[(name, edge in another frame)] for a shape's edges; sketch lines keep their own name."""
+    result = []
+    for i, edge in enumerate(shape.Edges, 1):
+        name = shape.getElementMappedName(f"Edge{i}") or f"Edge{i}"
+        short = re.match(r"^(\w+)(;SKT)?$", name)
+        name = short.group(1) if short else "e" + hashlib.md5(name.encode()).hexdigest()[:8]
+        edge = edge.copy()
+        edge.Placement = to_local * edge.Placement
+        result.append((name, edge))
+    return result

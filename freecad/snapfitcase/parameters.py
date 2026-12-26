@@ -1,0 +1,122 @@
+# SPDX-License-Identifier: MIT
+"""Parameters: normal FreeCAD properties, with what the panel needs to know of each.
+
+Those that several kinds of case have are defined here, once.
+"""
+
+from dataclasses import dataclass, replace
+
+import FreeCAD as App
+
+DISTANCE = "App::PropertyDistance"  # a length that may be negative
+READ_ONLY, HIDDEN = 1, 4
+
+
+@dataclass(frozen=True)
+class Parameter:
+    name: str
+    group: str
+    default: object  # a list for a choice
+    label: str
+    tip: str
+    kind: str = ""  # of property; empty to go by the default value
+    most: int = 99  # for a whole number, whose default is also its least value
+    step: float = 0.0  # of the arrows in the panel; zero to go by the default value
+
+    @property
+    def type(self):
+        if self.kind:
+            return self.kind
+        kinds = {list: "App::PropertyEnumeration", bool: "App::PropertyBool", int: "App::PropertyInteger", float: "App::PropertyLength"}
+        return kinds[type(self.default)]
+
+    def but(self, **changes):
+        return replace(self, **changes)
+
+
+def changed(parameters, **changes):
+    """The same parameters, with some of them changed: name=dict(tip="...")"""
+    return [p.but(**changes.get(p.name, {})) for p in parameters]
+
+
+def add(obj, parameters):
+    for p in parameters:
+        obj.addProperty(p.type, p.name, p.group, p.tip)
+        setattr(obj, p.name, p.default)
+
+
+def number(value):
+    """Without its unit, if it has one."""
+    return getattr(value, "Value", value)
+
+
+def values(obj, **names):
+    """{field: value} for the properties of these names."""
+    return {field: number(getattr(obj, name)) for field, name in names.items()}
+
+
+def has_formula(obj, name):
+    return any(path.lstrip(".") == name for path, _formula in obj.ExpressionEngine)
+
+
+def put(obj, name, value):
+    """Set a property only if it changes, so that nothing is recomputed needlessly."""
+    old = getattr(obj, name)
+    if isinstance(value, App.Placement):
+        same = old.isSame(value, 1e-9)
+    elif isinstance(value, float):
+        same = abs(number(old) - value) < 1e-9
+    else:
+        same = old == value
+    if not same:
+        setattr(obj, name, value)
+
+
+# --------------------------------------------------------------------------
+# Shared by several kinds of case
+# --------------------------------------------------------------------------
+
+HOOKS, SLOTS = "Hooks", "Slots"
+PULL_LIP, FLAT = LATCH_STYLES = ["Pull lip", "Flat"]
+
+WALLS = [
+    Parameter("SideWallThickness", "Case", 2.0, "Side wall thickness", "Side wall thickness"),
+    Parameter("BottomThickness", "Case", 1.2, "Bottom thickness", "Bottom thickness"),
+    Parameter("TopThickness", "Case", 1.2, "Top thickness", "Top thickness"),
+    Parameter("GasketThickness", "Case", 0.0, "Gasket thickness", "Thickness of the closed gasket; zero for no gasket"),
+]
+PRINTING = [
+    Parameter("NozzleDiameter", "Printing", 0.4, "Nozzle diameter", "Nozzle diameter"),
+    Parameter("LayerHeight", "Printing", 0.2, "Layer height", "Layer height"),
+    Parameter(
+        "FitClearance", "Printing", 0.15, "Fit clearance",
+        "Gap per side between mating parts. Raise it if parts bind, lower it if they are loose",
+    ),
+]
+NUT_CLEARANCE = Parameter(
+    "NutClearance", "Closure", 0.15, "Nut clearance",
+    "Gap per side around the nuts. Raise it if they are hard to push in, lower it if they fall out",
+)
+SNAP_ENGAGEMENT = Parameter(
+    "SnapEngagement", "Closure", 0.4, "Snap engagement", "How far the snap or latch must flex to close. More holds harder"
+)
+SCREW_DIAMETER = Parameter("ScrewDiameter", "Closure", 3.0, "Screw diameter", "Nominal screw diameter, e.g. 2 for M2 or 3 for M3.")
+LATCH_STYLE = Parameter(
+    "LatchStyle", "Closure", LATCH_STYLES, "Latch style",
+    "Pull lip: a lip that sticks out. Flat: level with its mounts, opened with a finger behind its lower end",
+)
+LATCH_COUNT = Parameter("LatchCount", "Closure", 1, "Number of latches or catches", "Number of latches or spring catches opposite the hinge")
+TABS = [
+    Parameter("TabWidth", "Closure", 12.0, "Tab, clip or hook width", "Width of each tab, clip or hook"),
+    Parameter("TabSpacing", "Closure", 40.0, "Approximate spacing", "Approximate distance between tabs, clips or hooks"),
+]
+INSERT = [
+    Parameter("InsertHole", "Closure", 4.0, "Insert hole diameter", "Hole for a heat-set insert; see its data sheet"),
+    Parameter("InsertLength", "Closure", 5.0, "Insert length", "Length of the heat-set inserts"),
+]
+USUAL_INSERT = dict(
+    InsertHole=dict(default=0.0, label="Insert hole (0 = usual)", tip="Hole for a heat-set insert; 0 for the usual one"),
+    InsertLength=dict(default=0.0, label="Insert length (0 = usual)", tip="Length of the heat-set inserts; 0 for the usual one"),
+)
+INSERTS, NUTS = FASTENERS = ["Heat-set inserts", "Nuts"]
+FORMULAS = {"SnapEngagement": "NozzleDiameter", "NutClearance": "FitClearance"}

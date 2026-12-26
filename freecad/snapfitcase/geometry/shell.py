@@ -1,0 +1,107 @@
+# SPDX-License-Identifier: MIT
+"""The parameters and results that all cases have in common."""
+
+from dataclasses import dataclass, field
+
+import FreeCAD as App
+import Part
+
+from .solids import need, need_not_negative, wall_prism
+
+
+@dataclass
+class Params:
+    """A base and a lid around an outline.  The heights are from the inside of the bottom."""
+
+    total_height: float
+    split_height: float  # of the base's rim
+    nozzle: float
+    layer: float
+    side: float
+    bottom: float
+    top: float
+    gasket: float
+    clearance: float
+    engagement: float
+    tab_width: float
+    tab_spacing: float
+    clips: bool = False
+    hooks: bool = False  # a hinge along one side, latches opposite
+    slots: bool = False  # hinge: tongues on the lid in slots behind it, instead of hooks
+    spring: bool = False  # spring catches opposite the hinge instead of latches
+    hinge_side: int = 0
+    latch_count: int = 1
+    flat_latch: bool = False  # a tail to pull from behind instead of a lip
+    screw_diameter: float = 3.0
+    screw_length: float = 16.0
+    nut_clearance: float = 0.15  # per side
+    teardrop: bool = False  # pointed screw holes, and nut pockets with a corner at the top
+    hinge_angle: float = None  # direction of the hinge side, if already known
+    latch_drop: float = 0.0  # the latches' own parting plane lies this far below the lid's
+
+    @property
+    def parting(self):
+        """The lid's lower edge."""
+        return self.split_height + self.gasket
+
+    @property
+    def roof(self):
+        """The outside of the top."""
+        return self.total_height + self.top
+
+    @property
+    def bed(self):
+        """The outside of the bottom."""
+        return -self.bottom
+
+
+@dataclass
+class Result:
+    base: Part.Shape = None
+    lid: Part.Shape = None
+    gasket: Part.Shape = None
+    clip: Part.Shape = None  # in printing orientation
+    clip_placements: list = field(default_factory=list)
+    tabs: list = field(default_factory=list)
+    hooks: list = field(default_factory=list)
+    # How the parts move.  Z is the direction of opening, or the axis it turns about.
+    lid_motion: object = field(default_factory=App.Placement)
+    lid_angle: float = 0.0  # largest opening angle of a hinged lid
+    clip_motion: object = field(default_factory=App.Placement)  # in the clip's own frame
+    hardware: str = ""
+    strain: float = 0.0
+    bend: float = 0.0  # how far snap tabs or springs flex
+    warnings: list = field(default_factory=list)
+
+
+@dataclass
+class Blanks:
+    """The base and lid before anything is added: solid outsides, and what will be hollow."""
+
+    base: Part.Shape
+    hollow: Part.Shape
+    lid: Part.Shape
+    dome: Part.Shape  # the hollow in the lid
+
+
+def join(outline, p, result, blanks, reach, base=(), lid=(), base_cuts=(), lid_cuts=()):
+    """Add mounts that stand out up to `reach` to the blanks and make the cuts; into the result.
+
+    What would be below the printer's bed is cut off, for both parts."""
+    bed = outline.prism(p.side + reach, p.bed - 60, p.bed)
+    roof = outline.prism(p.side + reach, p.roof, p.roof + 60)
+    result.base = blanks.base.fuse(list(base)).cut([blanks.hollow, bed, *base_cuts])
+    result.lid = blanks.lid.fuse(list(lid)).cut([blanks.dome, roof, *lid_cuts])
+
+
+def check_printing(p):
+    """What every kind of case needs to be printable."""
+    need_not_negative(Gasket_thickness=p.gasket, Fit_clearance=p.clearance)
+    need(p.layer <= 0.8 * p.nozzle + 1e-6, "Layer height should be at most 80% of the nozzle diameter.")
+    for name, value in (("Bottom", p.bottom), ("Top", p.top)):
+        need(value >= 2 * p.layer - 1e-6, f"{name} thickness must be at least two layers.")
+
+
+def gasket_room(p, half):
+    """What parts outside the base's wall must leave free over its rim, from the parting plane."""
+    return wall_prism([(-9, -p.gasket), (p.clearance, -p.gasket), (p.clearance, 3), (-9, 3)], -half, half)

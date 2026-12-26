@@ -1,0 +1,114 @@
+# SPDX-License-Identifier: MIT
+"""The screws that hold the lid of a battery case."""
+
+from dataclasses import dataclass
+
+import Part
+
+from .batteries import SCREWED
+from .screws import around_insert, bridged_hole, clearance_radius, corner_radius, counted, flat_head, hexagon, nut_size, socket_head
+from .solids import V, cylinder, need, need_positive, round_down, round_up
+
+
+@dataclass
+class Head:
+    """How a screw sits in the lid."""
+
+    diameter: float
+    radius: float  # of the plastic around it and what it holds on to
+    recess: float  # from the top of the lid to the screw head's lower side
+    lid: float  # thickness of lid it needs
+
+
+def head(p):
+    """The Head for these parameters, or None without screws."""
+    if p.closure not in SCREWED:
+        return None
+    need(1.5 <= p.screw <= 6, "Screw diameter must be between 1.5 and 6 mm.")
+    wall = 2 * p.nozzle
+    if p.socket_head:
+        diameter, height = socket_head(p.screw)
+        recess = height + 0.3
+        lid = recess + max(1.6, 4 * p.layer)
+    else:
+        diameter = flat_head(p.screw)
+        recess = 0.2
+        lid = recess + (diameter - p.screw) / 2 + 1.0
+    if p.nuts:
+        grip = _nut_corner(p) + wall
+    else:
+        need(p.insert_hole > p.screw, "The insert hole must be wider than the screw.")
+        need_positive(Insert_length=p.insert_length)
+        grip = around_insert(p.insert_hole, p.nozzle)
+    return Head(diameter, max(grip, diameter / 2 + 0.2 + wall), recess, lid)
+
+
+def _nut_corner(p):
+    return corner_radius(nut_size(p.screw)[0] + 2 * p.nut_clearance)
+
+
+def cuts(p, head, centres, parting, top, result):
+    """(cuts in the base, cuts in the lid) for screws at these places."""
+    tip = top - head.recess - p.screw_length
+    in_base = _nut_cuts(p, tip, parting) if p.nuts else _insert_cuts(p, tip, parting, result)
+    base = [cut for x, y in centres for cut in in_base(x, y)]
+    lid = [cut for x, y in centres for cut in _head_cuts(p, head, x, y, parting, top)]
+    count, size = len(centres), f"M{p.screw:g} x "
+    kind = "socket head" if p.socket_head else "countersunk (Phillips)"
+    fastener = counted(count, "nut") if p.nuts else counted(count, "heat-set insert", size + f"{p.insert_length:g} mm")
+    result.hardware = f"{counted(count, 'screw', size + f'{p.screw_length:g} mm')}, {kind}, and {fastener}"
+    return base, lid
+
+
+def _need_tip(p, tip, lowest):
+    longest = p.screw_length + tip - lowest
+    need(tip >= lowest - 1e-6, f"The screws can be at most {round_down(longest):.1f} mm long for this case.")
+
+
+def _nut_cuts(p, tip, parting):
+    """The nuts go into pockets that are open below."""
+    bed, radius = -p.bottom, clearance_radius(p.screw, p.clearance)
+    seat = tip + nut_size(p.screw)[1] + 0.5  # the screw ends half a millimetre beyond the nut
+    _need_tip(p, tip + 0.5, bed)
+    shortest = p.screw_length + seat + 2.0 - parting
+    need(seat + 2.0 <= parting + 1e-6, f"The screws must be at least {round_up(shortest, 10):.1f} mm long to reach the nuts.")
+
+    def at(x, y):
+        return bridged_hole(hexagon(x, y, _nut_corner(p), bed - 1, seat), x, y, seat, parting + 1, radius, p.layer)
+
+    return at
+
+
+def _insert_cuts(p, tip, parting, result):
+    """The inserts go in from the base's rim, a millimetre deep."""
+    lowest = -p.bottom + max(0.8, 2 * p.layer)
+    _need_tip(p, tip - 0.5, lowest)
+    under_insert = parting - p.insert_length - 1.0
+    need(under_insert >= lowest - 1e-6, "The inserts are too long for this case.")
+    grip = parting - tip
+    need(grip > 0.5, f"The screws must be at least {round_up(p.screw_length - grip + 1.0, 10):.1f} mm long to reach the inserts.")
+    if grip < 0.75 * p.insert_length:
+        result.warnings.append(f"The screws reach only {grip:.1f} mm into the {p.insert_length:g} mm inserts; use longer ones.")
+
+    def at(x, y):
+        return [
+            cylinder(x, y, under_insert, parting + 1, p.insert_hole / 2),
+            cylinder(x, y, min(tip - 0.5, under_insert), parting, clearance_radius(p.screw, p.clearance)),
+        ]
+
+    return at
+
+
+def _head_cuts(p, head, x, y, parting, top):
+    radius = clearance_radius(p.screw, p.clearance)
+    if p.socket_head:
+        seat = top - head.recess
+        pocket = cylinder(x, y, seat, top + 1, head.diameter / 2 + 0.2)
+        return bridged_hole(pocket, x, y, seat, parting - 1, radius, -p.layer)
+    wide = head.diameter / 2 + 0.1
+    cone = top - head.recess - (wide - radius)
+    return [
+        cylinder(x, y, top - head.recess, top + 1, wide),
+        Part.makeCone(radius, wide, wide - radius, V(x, y, cone)),
+        cylinder(x, y, parting - 1, top + 1, radius),
+    ]

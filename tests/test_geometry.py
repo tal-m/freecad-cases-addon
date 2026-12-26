@@ -7,12 +7,13 @@ import sys
 import time
 import traceback
 
-HERE = "/root/.local/share/FreeCAD/v26-3/Mod/SnapFitCase" if "__file__" not in globals() else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(HERE, "freecad", "snapfitcase"))
-
 import FreeCAD as App
 import Part
-import geometry as g
+
+from freecad.snapfitcase.geometry import latches, outline_case, screws
+from freecad.snapfitcase.geometry.outline import Outline
+from freecad.snapfitcase.geometry.shell import Params
+from freecad.snapfitcase.geometry.solids import CaseError, placed, wall_prism
 
 V = App.Vector
 
@@ -295,7 +296,7 @@ def springs(r, p, expect):
 
 
 def check(name, wire, variant):
-    p = g.Params(**{**BASE, **variant})
+    p = Params(**{**BASE, **variant})
     r, bad, took = faults(p, name, wire)
     print(f"{'FAIL' if bad else 'ok  '} {name:13s} tabs={len(r.tabs)} w={sorted({round(t.width,1) for t in r.tabs})} "
           f"strain={r.strain:.4f} {took:.1f}s {'; '.join(bad)} {r.warnings or ''}")
@@ -304,7 +305,7 @@ def check(name, wire, variant):
 
 def faults(p, name, wire):
     t0 = time.time()
-    r = g.build(wire, p)
+    r = outline_case.build(wire, p)
     took = time.time() - t0
     bad = []
 
@@ -331,7 +332,7 @@ def faults(p, name, wire):
                 expect(len(roofs) == 2 * len(r.tabs), f"{n} has {len(roofs)} nut pocket roofs")
                 o -= sum(roofs)
         expect(o < 0.05, f"{n} overhang {o:.2f} mm2")
-    inner = g.Outline(wire).prism(0, 0, p.total_height)
+    inner = Outline(wire).prism(0, 0, p.total_height)
     for n in ("base", "lid", "gasket"):
         v = common(inner, parts[n][0])
         expect(v < 0.01, f"{n} intrudes {v:.3f}")
@@ -369,40 +370,40 @@ def faults(p, name, wire):
         for pl, t in list(zip(r.clip_placements, r.tabs))[:1]:
             c = r.clip.copy()
             c.Placement = pl.multiply(c.Placement)
-            z = g._latch_sizes(p)
-            axis = t.placement.multVec(V(0, -z["out"], 0))
+            z = latches.Sizes(p)
+            axis = t.placement.multVec(V(0, -z.out, 0))
             local = c.copy()
             local.Placement = t.placement.inverse().multiply(local.Placement)
-            stick = -local.BoundBox.YMin - z["front"]
+            stick = -local.BoundBox.YMin - z.front
             if p.flat_latch:
                 expect(stick < 0.01, f"flat latch sticks out {stick:.2f}")
             # Only the preload may overlap the screw it closes under.
-            low = 2 * (p.split_height + p.gasket) - (c.BoundBox.ZMax - z["eye"])
-            screw = Part.makeCylinder(z["r"], 60, V(-30, -z["out"], low), V(1, 0, 0))
-            overlap = local.common(screw).Volume / z["width"]
-            expect(0 < overlap < 2 * z["r"] * z["preload"], f"catch overlap {overlap:.3f} mm2")
+            low = 2 * (p.split_height + p.gasket) - (c.BoundBox.ZMax - z.eye)
+            screw = Part.makeCylinder(z.radius, 60, V(-30, -z.out, low), V(1, 0, 0))
+            overlap = local.common(screw).Volume / z.width
+            expect(0 < overlap < 2 * z.radius * z.preload, f"catch overlap {overlap:.3f} mm2")
             expect(c.BoundBox.ZMin > -p.bottom - 0.01, "latch reaches below the case")
             for angle in (0, 5, 20, 45, 70, 95):
                 for n in ("base", "lid"):
                     q = c.copy()
-                    top = c.BoundBox.ZMax - z["eye"]
+                    top = c.BoundBox.ZMax - z.eye
                     q.rotate(V(axis.x, axis.y, top), t.placement.Rotation.multVec(V(1, 0, 0)), -angle)
                     v = common(q, parts[n][0])
                     expect(v < 0.02, f"latch at {angle} degrees hits the {n}: {v:.3f}")
         # A nut with a little less than the clearance around it fits; with a little more it does not.
-        t, z = r.tabs[0], g._latch_sizes(p)
+        t, z = r.tabs[0], latches.Sizes(p)
         low = 2 * (p.split_height + p.gasket) - (
             r.clip_placements[0].multiply(r.clip_motion).Base.z
         )
-        flats, depth = g._nut(p.screw_diameter)
+        flats, depth = screws.nut_size(p.screw_diameter)
         for extra, fits in ((-0.01, True), (0.02, False)):
             size = (flats / 2 + p.nut_clearance + extra) * 2 / math.sqrt(3)
             first = math.pi / 6 if p.teardrop else 0
             ring = [
-                (z["out"] + size * math.cos(first + i * math.pi / 3), low + size * math.sin(first + i * math.pi / 3))
+                (z.out + size * math.cos(first + i * math.pi / 3), low + size * math.sin(first + i * math.pi / 3))
                 for i in range(6)
             ]
-            nut = g._placed(g._extrude(ring, p.screw_length / 2 - depth, p.screw_length / 2), t, 0)
+            nut = placed(wall_prism(ring, p.screw_length / 2 - depth, p.screw_length / 2), t, 0)
             v = common(r.base, nut)
             expect((v < 0.001) == fits, f"nut with {extra:+} mm: overlap {v:.4f}")
         jam = "" if p.slots else swings(r, p)
@@ -411,7 +412,7 @@ def faults(p, name, wire):
         v = common(r.base, lifted)
         expect(v > 0.02 * len(r.tabs), f"snap does not engage {v:.3f}")
         # A tab only has to flex by the engagement.
-        v = common(r.lid, g.Outline(wire).prism(p.side - p.engagement - 0.01, -5, p.split_height))
+        v = common(r.lid, Outline(wire).prism(p.side - p.engagement - 0.01, -5, p.split_height))
         expect(v < 0.05, f"ridge deeper than engagement {v:.3f}")
     else:
         for t, pl in zip(r.tabs, r.clip_placements):
@@ -437,7 +438,7 @@ def main():
         for vn, v in ((k, VARIANTS[k]) for k in chosen):
             try:
                 ok &= check(f"{n}/{vn}", OUTLINES[n](), v)
-            except g.CaseError as e:
+            except CaseError as e:
                 print(f"REFUSED {n}/{vn}: {e}")
                 ok = False
             except Exception:

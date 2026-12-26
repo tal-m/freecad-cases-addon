@@ -17,8 +17,10 @@ import Part
 from test_battery import params
 from test_geometry import common, moved, overhang
 
-from freecad.snapfitcase import board as bo
-from freecad.snapfitcase import geometry as g
+from freecad.snapfitcase.geometry import board_case, outline_case
+from freecad.snapfitcase.geometry import boards as bo
+from freecad.snapfitcase.geometry.shell import Params
+from freecad.snapfitcase.geometry.solids import CaseError
 
 V = App.Vector
 UP = V(0, 0, 1)
@@ -38,7 +40,7 @@ def board(w, h, inset, d=3.2, more=(), corners=4):
 def shell(**kw):
     p = dict(total_height=0, split_height=0, nozzle=0.4, layer=0.2, side=2.0, bottom=1.2, top=1.2, gasket=0.0, clearance=0.15,
              engagement=0.4, tab_width=12.0, tab_spacing=40.0, teardrop=True)
-    return g.Params(**{**p, **kw})
+    return Params(**{**p, **kw})
 
 
 # name: (board, battery type, number of batteries, shell, other parameters)
@@ -97,7 +99,7 @@ def check(name, spec):
     if name == "no_tabs":
         cells = replace(cells, tab_length=0.0)
     p = bo.BoardParams(cells=cells, shell=shell(**sh), **other)
-    r = bo.build(outline, holes, p, [(f"g{i}", e) for i, e in enumerate(outline.Edges, 1)])
+    r = board_case.build(outline, holes, p, [(f"g{i}", e) for i, e in enumerate(outline.Edges, 1)])
     took = time.time() - t0
     bad = []
 
@@ -109,7 +111,7 @@ def check(name, spec):
         expect(s.isValid() and len(s.Solids) == 1 and s.isClosed(), f"{n} is not a valid solid")
     e, c = p.shell.engagement, p.shell.clearance
     # Overhangs of the outline case's own parts are its tests' business; here what was added.
-    plain = g.build(r.ring, r.shell)
+    plain = outline_case.build(r.ring, r.shell)
     # Sunk nuts and screw heads have a roof, printed as bridges.
     sunk = {bo.THROUGH: lambda f: f.head / 2 + 0.2, bo.POSTS: lambda f: f.nut_pocket if p.nuts else 0.0}.get(p.route, lambda f: 0.0)
     roofs = sum(math.pi * sunk(f) ** 2 for f in r.fixings)
@@ -122,7 +124,7 @@ def check(name, spec):
             v = common(s, q)
             expect(v < 0.02, f"{a} and {b} overlap by {v:.2f}")
     # Pressed down it rests on the ribs, pulled up the fingers hold it, and it cannot shift.
-    if p.route in bo.IN_ONE:
+    if p.in_one:
         expect(len(r.ribs) == 4 and common(moved(r.tray, UP * -0.05), r.base) > 0.3 * len(r.ribs), "ribs do not carry the tray")
         expect(len(r.holders) == 2 if p.holder else len(r.fingers) >= 2, "nothing holds the tray")
     else:
@@ -134,8 +136,8 @@ def check(name, spec):
         for sign in (-1, 1):
             expect(common(moved(r.tray, d * sign * (c + 0.1)), r.base) > 0.5, "tray is loose")
     # Lifted out, only the teeth of the fingers touch, no deeper than they bend.
-    height = r.levels["total"] + 5
-    x0, x1, y0, y1 = r.inside
+    height = r.shell.total_height + 5
+    x0, y1 = r.inside.x0, r.inside.y1
     for d in [0.7, 1.5, 3, 6] + [height * k / 8 for k in range(2, 9)]:
         hit = moved(r.tray, UP * d).common(r.base)
         for q in hit.Solids:
@@ -145,7 +147,7 @@ def check(name, spec):
             expect(common(moved(s, UP * d), r.base) < 0.02, f"{n} jams when lifted {d:.1f}")
     # Screws and batteries
     for f in r.fixings + r.holders:
-        spot = V(f.hole.x, f.hole.y, r.levels["tray"])
+        spot = V(f.hole.x, f.hole.y, r.levels.tray)
         above = Part.makeCylinder(f.pocket, 60, spot + UP * (f.top + 0.05))
         expect(common(above, r.tray) < 0.02, f"no way in for the nut or insert at {f.hole.name}")
         seat = Part.makeCylinder(f.across - 0.1, f.seat, spot).cut(Part.makeCylinder(f.bore + 0.05, f.seat, spot))
@@ -156,7 +158,7 @@ def check(name, spec):
         # What it holds on to in the base
         column = lambda radius, z0, z1: Part.makeCylinder(radius, z1 - z0, V(f.hole.x, f.hole.y, z0))
         if p.route == bo.POSTS or f in r.holders:
-            top = p.below if f in r.fixings else r.levels["tray"]
+            top = p.below if f in r.fixings else r.levels.tray
             end = f.head_at - f.length
             if p.nuts and f in r.fixings:
                 expect(-p.shell.bottom - 1e-6 <= end <= f.nut_at - f.nut and p.below - f.nut_at >= bo.ROOF - 1e-6, "nut out of reach")
@@ -228,7 +230,7 @@ def main():
     for name in os.environ.get("VARIANTS", ",".join(VARIANTS)).split(","):
         try:
             good &= check(name, VARIANTS[name])
-        except g.CaseError as exc:
+        except CaseError as exc:
             good = False
             print(f"REFUSED {name}: {exc}")
         except Exception:

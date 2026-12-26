@@ -13,14 +13,14 @@ import traceback
 import FreeCAD as App
 import FreeCADGui as Gui
 import Part
-from freecad.snapfitcase import battery, battery_case
-from freecad.snapfitcase import case as model
+from freecad.snapfitcase import battery_case, outline_case
+from freecad.snapfitcase.geometry import batteries
 from PySide import QtCore, QtGui, QtWidgets
 
 V = App.Vector
 OUT = os.environ.get("SHOTS", "/tmp")
 WHICH = os.environ.get("WHICH", "latch")
-KIND = {"snap": model.SNAP, "clips": model.CLIPS, "latch": model.LATCHES, "spring": model.SPRINGS}.get(WHICH)
+KIND = {"snap": outline_case.SNAP, "clips": outline_case.CLIPS, "latch": outline_case.LATCHES, "spring": outline_case.SPRINGS}.get(WHICH)
 TILT = os.environ.get("TILT", "") == "1"
 START = time.time()
 log = open(os.path.join(OUT, "gui.log"), "w")
@@ -90,14 +90,14 @@ def run():
     if TILT:
         sk.Placement = App.Placement(V(5, 6, 7), App.Rotation(V(1, 0, 0), 90))
     doc.recompute()
-    case = model.create(doc, sk)
+    case = outline_case.create(doc, sk)
     case.GasketThickness, case.Closure, case.LatchCount = 1.6, KIND, 2
-    if KIND == model.SPRINGS:
+    if KIND == outline_case.SPRINGS:
         case.HingeStyle = "Slots"
     doc.recompute()
     wait(500)  # the further clips are added by themselves
     links = [o for o in doc.Objects if o.TypeId == "App::Link"]
-    expect(len(links) == (case.TabCount - 1 if KIND in (model.CLIPS, model.LATCHES) else 0), f"{len(links)} copies")
+    expect(len(links) == (case.TabCount - 1 if KIND in (outline_case.CLIPS, outline_case.LATCHES) else 0), f"{len(links)} copies")
     expect(all(o.isValid() for o in doc.Objects), "everything is valid")
 
     def at(x, y, z):
@@ -127,7 +127,7 @@ def run():
     side = ((0, 0, 1), -60), ((1, 0, 0), 80)
     Gui.ActiveDocument.setEdit(doc.SnapFitAssembly.Name)
     closed = App.Placement()
-    if KIND not in model.HINGED:
+    if KIND not in outline_case.HINGED:
         look(*front)
         y = doc.SnapFitCase.LidShape.BoundBox.YMin
 
@@ -147,13 +147,13 @@ def run():
     doc.recompute()
     wait(200)
 
-    if KIND in (model.CLIPS, model.LATCHES):
-        carrier = doc.Lid if KIND == model.LATCHES else doc.Base
+    if KIND in (outline_case.CLIPS, outline_case.LATCHES):
+        carrier = doc.Lid if KIND == outline_case.LATCHES else doc.Base
         home = case.ClipPlacement
         s = doc.Clip.Shape.copy()
         s.Placement = case.Frame.inverse().multiply(doc.Clip.Placement)
         box = s.BoundBox
-        if KIND == model.CLIPS:
+        if KIND == outline_case.CLIPS:
             look(*front)
             x, y, z = box.Center.x, box.YMin, box.ZMin + 5
             off, on = drag(at(x, y, z), [at(x + 20, y, z), at(x - 20, y, z)], lambda: move(doc.Clip, home, carrier).Base.x, "clip")
@@ -167,12 +167,12 @@ def run():
     Gui.ActiveDocument.resetEdit()
 
 
-def batteries():
+def battery_cases():
     """WHICH=slide, hinge or slots: the lid of a battery case."""
     Gui.getMainWindow().resize(1300, 900)
     doc = App.newDocument("DragTest")
     case = battery_case.create(doc)
-    case.Closure = {"slide": battery.SLIDE_SNAP, "slots": battery.HINGE_SPRING}.get(WHICH, battery.HINGE_OUT)
+    case.Closure = {"slide": batteries.SLIDE_SNAP, "slots": batteries.HINGE_SPRING}.get(WHICH, batteries.HINGE_OUT)
     if WHICH == "slots":
         case.HingeStyle = "Slots inside"
     doc.recompute()
@@ -203,7 +203,7 @@ def batteries():
 def main():
     faulthandler.dump_traceback_later(50, file=log)
     try:
-        run() if KIND else batteries()
+        run() if KIND else battery_cases()
     except Exception:
         say("FAIL crashed\n" + traceback.format_exc())
     faulthandler.cancel_dump_traceback_later()

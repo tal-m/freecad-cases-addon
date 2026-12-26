@@ -8,8 +8,8 @@ import traceback
 import FreeCAD as App
 import Part
 
-from freecad.snapfitcase import battery, board
-from freecad.snapfitcase import openings as op
+from freecad.snapfitcase.geometry import cutouts as op
+from freecad.snapfitcase.geometry import screws
 
 V = App.Vector
 failures = 0
@@ -139,8 +139,8 @@ def posts():
                     r = op.build(body, wires, at, V(0, 0, 1), op.Params(posts=True, inserts=inserts, height=8))
                     over = steep(r.shape, V(0, 0, 1), 0)
                     solid = all(through(r.shape, at, *q) >= 0.59 for q in spots)
-                    m = max(q for q in board.SCREWS if q <= d)
-                    pocket = battery.insert_defaults(m)[0] if inserts else 0.85 * m + 0.1
+                    m = screws.largest_fitting(d)
+                    pocket = screws.usual_insert(m)[0] if inserts else 0.85 * m + 0.1
                     reach = r.shape.isInside(at.multVec(V(-14 + pocket / 2 + 0.5, -9, -thick - 7.9)), 1e-6, True)
                     limit = 0.05 if level else thick * 20 + 4 * (8 + thick) * 0.75 * pocket  # the opening's and the screw holes' own ceilings
                     expect(r.shape.isValid() and len(r.shape.Solids) == 1 and solid and reach and over <= limit and not r.warnings,

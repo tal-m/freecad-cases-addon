@@ -9,8 +9,8 @@ import traceback
 import FreeCAD as App
 import Part
 import Sketcher
-from freecad.snapfitcase import battery, battery_case, board, board_case, openings, presets
-from freecad.snapfitcase import case as model
+from freecad.snapfitcase import battery_case, board_case, joints, openings, outline_case, presets
+from freecad.snapfitcase.geometry import batteries, boards, cutouts
 
 V = App.Vector
 failures = 0
@@ -58,7 +58,7 @@ def basics():
     doc = App.newDocument("CaseTest")
     sk = rectangle(doc, 60, 40)
     doc.recompute()
-    case = model.create(doc, sk)
+    case = outline_case.create(doc, sk)
     doc.recompute()
     asm = doc.SnapFitAssembly
     base, lid, gasket, clip = (doc.getObject(n) for n in ("Base", "Lid", "Gasket", "Clip"))
@@ -91,12 +91,12 @@ def basics():
 def closures():
     doc = App.newDocument("CaseTest")
     sk = rectangle(doc, 60, 50)
-    case = model.create(doc, sk)
+    case = outline_case.create(doc, sk)
     asm = doc.SnapFitAssembly
     base, lid, gasket, clip = (doc.getObject(n) for n in ("Base", "Lid", "Gasket", "Clip"))
     case.GasketThickness = 1.6
     case.Closure = "Separate clips"
-    model.update(doc)
+    joints.update(doc)
     expect(gasket.Tip.InUse and clip.Tip.InUse, "gasket and clips become active")
     expect(case.TabCount == 1 + len(copies(doc)) > 2, "one clip per position")
     shapes = clip_shapes(doc)
@@ -130,12 +130,12 @@ def closures():
     local = case.Frame.inverse().multiply(lid.Placement)
     expect(near(local.Base.z, 12), "an open lid stays open")
     case.TotalHeight = 33
-    model.update(doc)
+    joints.update(doc)
     expect(lid.Placement.isSame(case.Frame, 1e-6), "a change closes the case")
-    joints = [j for j in doc.Joints.Group if getattr(j, "CasePart", "") == "Clip"]
-    expect(len(joints) == case.TabCount and all(j.JointType == "Slider" and j.Reference1[0] == base for j in joints), "every clip slides on the base")
+    moving = [j for j in doc.Joints.Group if getattr(j, "CasePart", "") == "Clip"]
+    expect(len(moving) == case.TabCount and all(j.JointType == "Slider" and j.Reference1[0] == base for j in moving), "every clip slides on the base")
     case.Closure = "Snap tabs"
-    model.update(doc)
+    joints.update(doc)
     expect(not copies(doc) and len(doc.Joints.Group) == 4, "clips and their joints are removed")
 
 
@@ -143,10 +143,10 @@ def closures():
 def latches():
     doc = App.newDocument("CaseTest")
     sk = rectangle(doc, 90, 50)
-    case = model.create(doc, sk)
+    case = outline_case.create(doc, sk)
     case.Closure = "Hooks and latches"
     case.LatchCount = 2
-    model.update(doc)
+    joints.update(doc)
     expect(all(o.isValid() for o in doc.Objects) and case.TabCount == 2, "hooks and latches build")
     expect("4 screws M3 x 16" in case.Hardware, "hardware: " + case.Hardware)
     expect(doc.Clip.Label == "Latch" and [o.Label for o in copies(doc)] == ["Latch 2"], "bodies are renamed")
@@ -154,8 +154,8 @@ def latches():
     expect(len(parts) == 2 and all(s.common(doc.Base.Shape).Volume + s.common(doc.Lid.Shape).Volume < 0.02 for s in parts), "latches sit in place")
     front = min(s.BoundBox.YMin for s in parts)
     expect(front < -8 and doc.Base.Shape.BoundBox.YMax < 60, "latches in front, hooks at the back")
-    joints = {(j.CasePart, j.CaseIndex): j for j in doc.Joints.Group if "CasePart" in j.PropertiesList}
-    expect(all(j.JointType == "Revolute" for j in joints.values()) and joints["Clip", 1].Reference1[0] == doc.Lid, "the lid is hinged and carries the latches")
+    moving = {(j.CasePart, j.CaseIndex): j for j in doc.Joints.Group if "CasePart" in j.PropertiesList}
+    expect(all(j.JointType == "Revolute" for j in moving.values()) and moving["Clip", 1].Reference1[0] == doc.Lid, "the lid is hinged and carries the latches")
     opened = turned(case.LidMotion, 60)
     for o in [doc.Lid, doc.Clip] + copies(doc):
         o.Placement = opened.multiply(o.Placement)
@@ -163,33 +163,33 @@ def latches():
     expect(code == 0 and doc.Lid.Placement.isSame(opened, 1e-5), "the solver accepts the open lid")
     expect(sum(s.common(doc.Base.Shape).Volume for s in [doc.Lid.Shape] + clip_shapes(doc)) < 0.02, "the open lid and latches are clear of the base")
     case.HingeSide = 1
-    model.update(doc)
+    joints.update(doc)
     expect(doc.Clip.Shape.BoundBox.YMax > 55, "hinge side 1 swaps them")
     case.setExpression("LatchCount", "TotalHeight > 20 mm ? 1 : 2")
     case.ScrewDiameter, case.ScrewLength = 2, 12
-    model.update(doc)
+    joints.update(doc)
     expect(case.TabCount == 1 and "2 screws M2 x 12" in case.Hardware, "formula and M2 screws: " + case.Hardware)
     solid = doc.Base.Shape.Volume
     expect(case.TeardropHoles, "a new case has teardrop holes")
     case.FitClearance = 0.2
-    model.update(doc)
+    joints.update(doc)
     expect(near(case.NutClearance.Value, 0.2), "nut clearance follows the fit clearance")
     solid = doc.Base.Shape.Volume
     case.setExpression("NutClearance", None)
     case.NutClearance = 0.4
-    model.update(doc)
+    joints.update(doc)
     expect(case.isValid() and near(case.FitClearance.Value, 0.2) and abs(doc.Base.Shape.Volume - solid) > 0.1, "and can be set on its own")
     solid = doc.Base.Shape.Volume
     case.TeardropHoles = False
-    model.update(doc)
+    joints.update(doc)
     expect(case.isValid() and doc.Base.Shape.Volume > solid, "round holes remove less")
     lip = doc.Base.Shape.BoundBox.united(doc.Clip.Shape.BoundBox).YLength
     case.LatchStyle = "Flat"
-    model.update(doc)
+    joints.update(doc)
     flat = doc.Base.Shape.BoundBox.united(doc.Clip.Shape.BoundBox).YLength
     expect(case.isValid() and flat < lip - 4, f"flat latch is slimmer: {lip:.1f} -> {flat:.1f}")
     case.Closure = "Separate clips"
-    model.update(doc)
+    joints.update(doc)
     expect(doc.Clip.Label == "Clip" and case.Hardware == "", "back to clips")
 
 
@@ -198,16 +198,16 @@ def springs():
     doc = App.newDocument("SpringTest")
     sk = rectangle(doc, 80, 50)
     doc.recompute()
-    case = model.create(doc, sk)
-    for closure, style, angle in ((model.SPRINGS, "Hooks", 110), (model.SPRINGS, "Slots", 90), (model.LATCHES, "Slots", 90)):
+    case = outline_case.create(doc, sk)
+    for closure, style, angle in ((outline_case.SPRINGS, "Hooks", 110), (outline_case.SPRINGS, "Slots", 90), (outline_case.LATCHES, "Slots", 90)):
         case.Closure, case.HingeStyle = closure, style
-        model.update(doc)
-        joint = model._structure(case)[4]["Lid", 0]
+        joints.update(doc)
+        joint = joints.structure(case).joints["Lid", 0]
         expect(all(o.isValid() for o in doc.Objects) and joint.JointType == "Revolute" and case.LidAngle.Value == angle, f"{closure}, {style}")
-        expect(doc.Clip.Tip.InUse == (closure == model.LATCHES) and doc.Lid.Tip.InUse, "latch only where needed")
+        expect(doc.Clip.Tip.InUse == (closure == outline_case.LATCHES) and doc.Lid.Tip.InUse, "latch only where needed")
         expect(doc.SnapFitAssembly.solve() == 0 and doc.Lid.Placement.isIdentity(1e-6), "joints agree with the closed lid")
-    case.Closure, case.LatchCount = model.SPRINGS, 2
-    model.update(doc)
+    case.Closure, case.LatchCount = outline_case.SPRINGS, 2
+    joints.update(doc)
     expect(case.TabCount == 2 and not copies(doc), "two spring catches, no copies")
     case.SplitHeight = 5
     doc.recompute()
@@ -250,7 +250,7 @@ def names():
     def follow(doc, case, built, changes):
         for key, value in changes:
             setattr(case, key, value)
-            model.update(doc)
+            joints.update(doc)
             lost = []
             for first, sk, pad in built:
                 name = sk.Label.split("#")[0].removeprefix("On ")
@@ -264,8 +264,8 @@ def names():
     doc = App.newDocument("Names")
     sk = rectangle(doc, 80, 50)
     doc.recompute()
-    case = model.create(doc, sk)
-    model.update(doc)
+    case = outline_case.create(doc, sk)
+    joints.update(doc)
     lines = [n for n in doc.Base.Shape.ElementMap if n.startswith("Outer_g")]
     expect(len(lines) >= 4, "walls are named after the sketch's lines")
     built = [build_on(doc.Base, n) for n in ("Outer_g1", "Outer_g2", "Bottom", "Inner_g3", "Floor")]
@@ -277,9 +277,9 @@ def names():
     chamfer.Base, chamfer.Size = (tip, [edge]), 0.4
     doc.Base.Tip = chamfer
     changes = [
-        ("GasketThickness", 1.6), ("Closure", model.CLIPS), ("Closure", model.LATCHES), ("LatchCount", 2), ("LatchStyle", "Flat"),
-        ("Closure", model.SPRINGS), ("HingeStyle", "Slots"), ("TotalHeight", 45), ("SplitHeight", 25), ("TabSpacing", 25),
-        ("SideWallThickness", 3), ("Closure", model.SNAP), ("GasketThickness", 0), ("HingeSide", 1),
+        ("GasketThickness", 1.6), ("Closure", outline_case.CLIPS), ("Closure", outline_case.LATCHES), ("LatchCount", 2), ("LatchStyle", "Flat"),
+        ("Closure", outline_case.SPRINGS), ("HingeStyle", "Slots"), ("TotalHeight", 45), ("SplitHeight", 25), ("TabSpacing", 25),
+        ("SideWallThickness", 3), ("Closure", outline_case.SNAP), ("GasketThickness", 0), ("HingeSide", 1),
     ]
     follow(doc, case, built, changes)
     sk.setDatum("Length", 95)
@@ -288,15 +288,15 @@ def names():
 
     doc = App.newDocument("BatteryNames")
     case = battery_case.create(doc)
-    model.update(doc)
+    joints.update(doc)
     built = [build_on(doc.Base, n) for n in ("Front", "Right", "Bottom", "Back")]
     built += [build_on(doc.Lid, n) for n in ("Top", "Left", "Front")]
     changes = [("BatteryCount", 3), ("GasketThickness", 1.6), ("Connections", "Wire channels")]
-    changes += [("Closure", c) for c in battery.CLOSURES if c not in battery.LIDLESS]
-    changes += [("Closure", battery.HINGE_SPRING), ("HingeStyle", "Slots inside"), ("HingeEdge", "Left end"), ("CaseLength", 120), ("CaseWidth", 90), ("CaseHeight", 45),
-                ("BatteryType", "18650"), ("BatteryCount", 1), ("Closure", battery.HINGE_LATCH), ("NozzleDiameter", 0.6), ("Closure", battery.SCREWS)]
+    changes += [("Closure", c) for c in batteries.CLOSURES if c not in batteries.LIDLESS]
+    changes += [("Closure", batteries.HINGE_SPRING), ("HingeStyle", "Slots inside"), ("HingeEdge", "Left end"), ("CaseLength", 120), ("CaseWidth", 90), ("CaseHeight", 45),
+                ("BatteryType", "18650"), ("BatteryCount", 1), ("Closure", batteries.HINGE_LATCH), ("NozzleDiameter", 0.6), ("Closure", batteries.SCREWS)]
     follow(doc, case, built, changes)
-    follow(doc, case, built, [("Closure", battery.COVER), ("CoverOpening", "Right end"), ("CoverOpening", "Front"), ("Closure", battery.OPEN), ("Closure", battery.CURVED), ("Closure", battery.HINGE_OUT)])
+    follow(doc, case, built, [("Closure", batteries.COVER), ("CoverOpening", "Right end"), ("CoverOpening", "Front"), ("Closure", batteries.OPEN), ("Closure", batteries.CURVED), ("Closure", batteries.HINGE_OUT)])
     path = os.path.join(tempfile.mkdtemp(), "names.FCStd")
     doc.saveAs(path)
     App.closeDocument(doc.Name)
@@ -307,7 +307,7 @@ def names():
 
 def recovery():
     doc = App.newDocument("CaseTest")
-    case = model.create(doc, rectangle(doc, 60, 40))
+    case = outline_case.create(doc, rectangle(doc, 60, 40))
     case.setExpression("SplitHeight", "TotalHeight * 0.5")
     doc.recompute()
     # Bad values are reported and recoverable.
@@ -337,23 +337,23 @@ def sources():
     box.Length, box.Width, box.Height = 60, 40, 10
     box.Placement = App.Placement(V(10, 0, 0), App.Rotation(V(0, 0, 1), 30))
     d2.recompute()
-    c2 = model.create(d2, box, ["Face6"])
+    c2 = outline_case.create(d2, box, ["Face6"])
     d2.recompute()
     expect(c2.isValid() and near(d2.Base.getGlobalPlacement().Base.z, 10), "face of a solid")
     plate = d2.addObject("Part::Feature", "Plate")
     plate.Shape = Part.Face([Part.Wire(Part.makeCircle(30)), Part.Wire(Part.makeCircle(5))])
-    c3 = model.create(d2, plate)
+    c3 = outline_case.create(d2, plate)
     d2.recompute()
     expect(c3.isValid() and "Holes" in c3.Notes, "holes ignored with a note")
-    solid = model.create(d2, box)
+    solid = outline_case.create(d2, box)
     d2.recompute()
     expect(not solid.isValid() and "single flat face" in solid.getStatusString(), "whole solid refused")
 
 
-def batteries():
+def battery_cases():
     doc = App.newDocument("BatteryTest")
     case = battery_case.create(doc)
-    model.update(doc)
+    joints.update(doc)
     asm = doc.BatteryAssembly
     expect(all(o.isValid() for o in doc.Objects), "everything recomputes cleanly")
     expect(len(doc.TopologicalSortedObjects) == len(doc.Objects), "no dependency cycles")
@@ -370,7 +370,7 @@ def batteries():
     case.ContactWidth = 11
     case.BatteryType = "18650"
     doc.recompute()
-    usual = battery.contact_defaults(18.6)
+    usual = batteries.contact_defaults(18.6)
     expect(near(case.BatteryLength.Value, 65.5) and near(case.ContactWidth.Value, usual["width"]), "a new type fills in its sizes")
     expect(near(case.BatterySpacing.Value, 19.9) and near(case.DividerHeight.Value, 6.51), "formulas follow the type")
     case.ContactWidth = 13
@@ -393,62 +393,62 @@ def batteries():
     expect(near(case.BatteryLength.Value, 44.5), "the type applies again once the formula is gone")
     expect(near(case.ContactWidth.Value, 8) and near(case.DoubleContactWidth.Value, 21) and near(case.DimpleHeight.Value, 1.6), "measured AAA contacts")
 
-    kinds = {battery.HINGE_LATCH: "Revolute", battery.HINGE_SCREW: "Revolute", battery.HINGE_IN: "Revolute",
-             battery.HINGE_OUT: "Revolute",
-             battery.HINGE_SPRING: "Revolute"}
-    for closure in battery.CLOSURES:
+    kinds = {batteries.HINGE_LATCH: "Revolute", batteries.HINGE_SCREW: "Revolute", batteries.HINGE_IN: "Revolute",
+             batteries.HINGE_OUT: "Revolute",
+             batteries.HINGE_SPRING: "Revolute"}
+    for closure in batteries.CLOSURES:
         case.Closure = closure
-        model.update(doc)
-        found = model._structure(case)
-        joint = found[4]["Lid", 0]
+        joints.update(doc)
+        found = joints.structure(case)
+        joint = found.joints["Lid", 0]
         expect(all(o.isValid() for o in doc.Objects) and joint.JointType == kinds.get(closure, "Slider"), f"{closure}: {joint.Label}")
-        expect(doc.Clip.Tip.InUse == (closure == battery.HINGE_LATCH), "latch only where needed")
-        expect(doc.Lid.Tip.InUse == (closure not in battery.LIDLESS), "lid only where needed")
+        expect(doc.Clip.Tip.InUse == (closure == batteries.HINGE_LATCH), "latch only where needed")
+        expect(doc.Lid.Tip.InUse == (closure not in batteries.LIDLESS), "lid only where needed")
         expect(asm.solve() == 0 and doc.Lid.Placement.isIdentity(1e-6), "joints agree with the closed lid")
-    case.Closure = battery.COVER
+    case.Closure = batteries.COVER
     for side, way in (("Right end", V(-1, 0, 0)), ("Front", V(0, 1, 0)), ("Bottom", V(0, 0, 1))):
         case.CoverOpening = side
-        model.update(doc)
-        joint = model._structure(case)[4]["Lid", 0]
+        joints.update(doc)
+        joint = joints.structure(case).joints["Lid", 0]
         off = joint.Placement2.Rotation.multVec(V(0, 0, 1))
         expect(case.isValid() and joint.JointType == "Slider" and (off - way).Length < 1e-6 and ("solder tabs" in case.Notes) == (side != "Bottom"), f"cover open at the {side.lower()}")
         expect(asm.solve() == 0 and doc.Lid.Placement.isIdentity(1e-6), "joints agree with the closed cover")
     case.GasketThickness = 1.6
-    for closure, used in ((battery.CURVED, False), (battery.SLIDE_SNAP, False), (battery.SCREWS, True)):
+    for closure, used in ((batteries.CURVED, False), (batteries.SLIDE_SNAP, False), (batteries.SCREWS, True)):
         case.Closure = closure
-        model.update(doc)
+        joints.update(doc)
         expect(case.isValid() and doc.Gasket.Tip.InUse == used, f"{closure}: gasket {'used' if used else 'not used'}")
     case.GasketThickness = 0
     # Outside size, hinge edges and styles
-    for edge, style, closure in (("Left end", "Slots inside", battery.HINGE_SPRING), ("Front", "Hooks outside", battery.HINGE_IN), ("Right end", "Slots inside", battery.HINGE_OUT)):
+    for edge, style, closure in (("Left end", "Slots inside", batteries.HINGE_SPRING), ("Front", "Hooks outside", batteries.HINGE_IN), ("Right end", "Slots inside", batteries.HINGE_OUT)):
         case.Closure, case.HingeEdge, case.HingeStyle = closure, edge, style
         case.CaseLength, case.CaseWidth = 110, 70
         case.setExpression("CaseHeight", "BatteryDiameter * 3")
-        model.update(doc)
+        joints.update(doc)
         box = doc.Base.Shape.BoundBox.united(doc.Lid.Shape.BoundBox)
         expect(near(box.XLength, 110) and near(box.YLength, 70) and near(box.ZLength, 31.5) and case.Size == "110.0 x 70.0 x 31.5 mm", f"{edge}: total size {case.Size}")
         expect(asm.solve() == 0 and doc.Lid.Placement.isIdentity(1e-6), "joints agree with the closed lid")
-        opened = model._structure(case)[4]["Lid", 0].Placement2.Rotation.multVec(V(0, 0, 1))
+        opened = joints.structure(case).joints["Lid", 0].Placement2.Rotation.multVec(V(0, 0, 1))
         expect(abs(opened.x if edge == "Front" else opened.y) > 0.999, "hinge along its edge")
     case.HingeEdge, case.HingeStyle = "Back", "Hooks outside"
     case.setExpression("CaseHeight", None)
     case.CaseLength = case.CaseWidth = case.CaseHeight = 0
     case.Connections = "Wire channels"
-    model.update(doc)
+    joints.update(doc)
     expect(case.isValid() and doc.Batteries.Shape.BoundBox.ZMin > -0.01, "wire channels instead of tabs")
     case.Connections = "No contact wiring"
-    model.update(doc)
+    joints.update(doc)
     floor = [w for q in doc.Base.Shape.Solids for w in q.slice(V(0, 0, 1), -0.6)]
     expect(case.isValid() and doc.Batteries.Shape.BoundBox.ZMin > -0.01 and len(floor) == 1, "no contact wiring: no holes")
 
-    case.Closure = battery.HINGE_LATCH
+    case.Closure = batteries.HINGE_LATCH
     case.BatteryType = "D"
     case.LatchCount = 2
     case.LatchScrewLength = 12
-    model.update(doc)
+    joints.update(doc)
     expect(len(copies(doc)) == 1 and copies(doc)[0].Label == "Latch 2", "second latch added")
     case.Frame = App.Placement(V(10, 20, 30), App.Rotation(V(0, 0, 1), 90))
-    model.update(doc)
+    joints.update(doc)
     moved = [doc.Base, doc.Lid, doc.Batteries]
     expect(all(q.getGlobalPlacement().Base.isEqual(V(10, 20, 30), 1e-6) for q in moved), "the case can be placed")
     expect(sum(s.common(doc.Lid.Shape.copy()).Volume + s.common(doc.Base.Shape.copy()).Volume for s in clip_shapes(doc)) < 0.05, "latches sit in place")
@@ -457,7 +457,7 @@ def batteries():
     doc.recompute()
     expect(not case.isValid() and "1 to 6" in case.getStatusString(), "refuses nine batteries")
     case.BatteryCount = 3
-    model.update(doc)
+    joints.update(doc)
     expect(case.isValid(), "and recovers")
 
     # Undo brings back every size
@@ -476,7 +476,7 @@ def batteries():
     expect(case.BatteryType == "AA" and near(case.ContactWidth.Value, 10), "redo applies them again")
 
     case.ContactWidth = 12.5
-    model.update(doc)
+    joints.update(doc)
     path = os.path.join(tempfile.mkdtemp(), "battery.FCStd")
     doc.saveAs(path)
     App.closeDocument(doc.Name)
@@ -484,7 +484,7 @@ def batteries():
     case = doc.BatteryCase
     expect(near(case.ContactWidth.Value, 12.5) and case.BatteryType == "AA", "own sizes survive saving")
     case.BatteryCount = 1
-    model.update(doc)
+    joints.update(doc)
     expect(all(o.isValid() for o in doc.Objects) and "double" not in case.Contacts, "reopens and recomputes")
 
 
@@ -528,12 +528,12 @@ def port(body, face, side, low):
     return face, side, low
 
 
-def boards():
+def board_cases():
     doc = App.newDocument("Board")
     sk = board_sketch(doc, 70, 50)
     doc.recompute()
     case = board_case.create(doc, sk)
-    model.update(doc)
+    joints.update(doc)
     parts = [doc.getObject(n) for n in ("Base", "Lid", "Tray", "Spacers", "Contents")]
     expect(all(o.isValid() for o in doc.Objects), "everything recomputes cleanly")
     expect(len(doc.TopologicalSortedObjects) == len(doc.Objects), "no dependency cycles")
@@ -564,7 +564,7 @@ def boards():
                 setattr(case, key, value)
             else:
                 doc.Outline.setDatum(key, value)
-            model.update(doc)
+            joints.update(doc)
             lost = [o.Name for o in doc.Objects if not o.isValid()]
             for face, side, low in built:
                 port_sk, outline = doc.getObject(face + "Port"), doc.getObject(face + "Outline")
@@ -580,8 +580,8 @@ def boards():
                     lost.append("face " + name)
             expect(not lost, f"sketches after {key} = {value} {lost or ''}")
 
-    follow(case, [("BoardToBottom", 12), ("SideWallThickness", 3), ("GasketThickness", 1.6), ("Closure", model.SPRINGS), ("Closure", model.LATCHES), ("Closure", model.CLIPS), ("HingeStyle", "Slots"),
-                  ("Closure", model.SPRINGS), ("BatteryCount", 3), ("FastenWith", "Nuts"), ("Length", 90), ("CaseWidth", 80), ("BatteryType", "AAA"), ("Reversed", True), ("Reversed", False)])
+    follow(case, [("BoardToBottom", 12), ("SideWallThickness", 3), ("GasketThickness", 1.6), ("Closure", outline_case.SPRINGS), ("Closure", outline_case.LATCHES), ("Closure", outline_case.CLIPS), ("HingeStyle", "Slots"),
+                  ("Closure", outline_case.SPRINGS), ("BatteryCount", 3), ("FastenWith", "Nuts"), ("Length", 90), ("CaseWidth", 80), ("BatteryType", "AAA"), ("Reversed", True), ("Reversed", False)])
 
     # Holes that come and go leave the other lines alone.
     sk.addGeometry(Part.Circle(V(45, 25, 0), V(0, 0, 1), 1.6))
@@ -608,7 +608,7 @@ def boards():
     App.closeDocument(doc.Name)
     doc = App.openDocument(path)
     case, marks = doc.BoardCase, []
-    follow(case, [("BoardToBottom", 9), ("GasketThickness", 0), ("Closure", model.SNAP), ("Length", 75)])
+    follow(case, [("BoardToBottom", 9), ("GasketThickness", 0), ("Closure", outline_case.SNAP), ("Length", 75)])
     doc.RightOutline.touch()
     doc.recompute()
     expect(doc.RightOutline.isValid(), "an outline alone recomputes")
@@ -621,7 +621,7 @@ def boards():
     doc.recompute()
     expect(not case.isValid() and "mounting hole" in case.getStatusString(), f"no holes: {case.getStatusString()}")
     case.Source = good
-    model.update(doc)
+    joints.update(doc)
     expect(all(o.isValid() for o in doc.Objects), "and recovers")
 
 
@@ -631,7 +631,7 @@ def fastened():
     board_sketch(doc, 70, 50)
     doc.recompute()
     case = board_case.create(doc, doc.Outline)
-    model.update(doc)
+    joints.update(doc)
     base, tray = doc.Base, doc.Tray
     marks = [build_on(base, "Floor"), build_on(tray, "OuterLeft")]
     shell = marks[0][0]
@@ -639,7 +639,7 @@ def fastened():
     def become(hardware, notes=(), **values):
         for name, value in values.items():
             setattr(case, name, value)
-        model.update(doc)
+        joints.update(doc)
         lost = [o.Name for o in doc.Objects if not o.isValid()]
         lost += [sk.Label for first, sk, _pad in marks if named(first.Shape, sk.Label.split("#")[0].removeprefix("On ")) != sk.AttachmentSupport[0][1][0]]
         clash = max(a.Shape.common(b.Shape).Volume for a, b in ((base, tray), (doc.Lid, tray), (base, doc.Contents), (tray, doc.Contents)))
@@ -648,7 +648,7 @@ def fastened():
         expect(all(h in case.Hardware for h in hardware) and all(n in case.Notes for n in notes), f"  {case.Hardware}; {case.Notes}")
         return {n.split("_")[1] for n in shell.Shape.ElementMap if n.startswith("Post_")}  # those in the base
 
-    posts, through, below = board.POSTS, board.THROUGH, board.NUT_BELOW
+    posts, through, below = boards.POSTS, boards.THROUGH, boards.NUT_BELOW
     expect(become(["4 screws M3 x 20", "4 heat-set"]) == set(), "no posts in the base")
     expect(become(["4 screws M3 x 20", "4 heat-set"], BoardScrews=posts) == {n[5:] for n in doc.BottomOutline.LineNames if n.startswith("Hole_")}, "posts in the base")
     size = case.Size
@@ -656,18 +656,18 @@ def fastened():
     become(["4 nuts M3"], ["not sealed"], BoardScrews=through, GasketThickness=1.6)
     become(["4 nuts M3"], BoardScrews=below)
     become(["2 screws M3", "4 nuts M3", "2 heat-set inserts M3"], TrayHeldBy="Screws")
-    become(["2 screws M2.5", "2 heat-set inserts M2.5"], HoldingScrewDiameter=2.5, Closure=model.LATCHES)
-    expect(become(["4 screws", "2 screws M2.5"], BoardScrews=board.UNIT, FastenWith="Heat-set inserts") == {"LeftHolder", "RightHolder"}, "posts at the walls")
-    hidden = board_case.shown(case)
+    become(["2 screws M2.5", "2 heat-set inserts M2.5"], HoldingScrewDiameter=2.5, Closure=outline_case.LATCHES)
+    expect(become(["4 screws", "2 screws M2.5"], BoardScrews=boards.UNIT, FastenWith="Heat-set inserts") == {"LeftHolder", "RightHolder"}, "posts at the walls")
+    hidden = case.Proxy.shown(case)
     expect(hidden["HoldingScrewDiameter"] and hidden["TrayHeldBy"], "settings in use are shown")
-    become(["4 heat-set"], BoardScrews=posts, GasketThickness=0, Closure=model.SNAP)
-    expect(case.Size == size and not board_case.shown(case)["TrayHeldBy"], f"the same case again: {case.Size}")
+    become(["4 heat-set"], BoardScrews=posts, GasketThickness=0, Closure=outline_case.SNAP)
+    expect(case.Size == size and not case.Proxy.shown(case)["TrayHeldBy"], f"the same case again: {case.Size}")
     become(["4 screws M3 x 16"], ["too short"], BoardScrewLength=16, BoardToTray=16)
     case.BoardScrewLength = 40
-    model.update(doc)
+    joints.update(doc)
     expect(not case.isValid() and "at most" in case.getStatusString(), f"too long: {case.getStatusString()}")
     case.BoardScrewLength, case.BoardToBottom = 0, 3
-    model.update(doc)
+    joints.update(doc)
     expect(not case.isValid() and "Board to bottom must be at least" in case.getStatusString(), f"no room: {case.getStatusString()}")
     become(["4 heat-set"], BoardToBottom=8, BoardToTray=13)
     become(["4 screws"], ["would do"], BoardToTray=14, FastenWith="Nuts", BoardToBottom=5)
@@ -696,19 +696,19 @@ def cut_open():
     doc.recompute()
     case = board_case.create(doc, sk)
     case.BoardToBottom = 16
-    model.update(doc)
+    joints.update(doc)
     base, lid = doc.Base, doc.Lid
     volume = base.Shape.Volume
 
     plug = drawn(base, "Right", [(20, -5, 10, 4)])  # below the board, 20 mm from the sketch's origin
     usb = openings.create(plug)
-    usb.Style = openings.BEVELLED
+    usb.Style = cutouts.BEVELLED
     screen = drawn(base, "Bottom", [(20, -35, 30, 15), (14, -41, 1.6), (56, -41, 1.6), (56, -14, 1.6), (14, -14, 1.6)])
     display = openings.create(screen)
-    display.Style, display.CirclesAre = openings.WINDOW, "Mounting posts"
+    display.Style, display.CirclesAre = cutouts.WINDOW, "Mounting posts"
     light = openings.create(drawn(lid, "Top", [(35, 25, 2.5)]))
-    light.Style = openings.SKIN
-    model.update(doc)
+    light.Style = cutouts.SKIN
+    joints.update(doc)
     expect(all(o.isValid() for o in doc.Objects), f"all valid {[(o.Name, o.getStatusString()) for o in doc.Objects if not o.isValid()]}")
     expect(base.Tip == display and display.BaseFeature == usb and lid.Tip == light, "they follow each other in the body")
     expect(len(doc.TopologicalSortedObjects) == len(doc.Objects), "no dependency cycles")
@@ -738,7 +738,7 @@ def cut_open():
     def follow(changes):
         for obj, key, value in changes:
             setattr(obj, key, value)
-            model.update(obj.Document)
+            joints.update(obj.Document)
             d = obj.Document
             bad = [(o.Name, o.getStatusString()) for o in d.Objects if not o.isValid()]
             at = d.Late.Placement.Base.z
@@ -747,22 +747,22 @@ def cut_open():
             expect(not bad, f"after {key} = {value} {bad or ''}")
 
     display_name = display.Name
-    follow([(display, "PostHeight", 7), (case, "SideWallThickness", 3), (case, "Closure", model.SPRINGS), (case, "GasketThickness", 1.6), (case, "BatteryCount", 3),
-            (usb, "Style", openings.OPEN), (usb, "Style", openings.WINDOW), (usb, "Style", openings.SKIN), (case, "BottomThickness", 2.4), (case, "Closure", model.LATCHES), (case, "BoardToBottom", 18)])
+    follow([(display, "PostHeight", 7), (case, "SideWallThickness", 3), (case, "Closure", outline_case.SPRINGS), (case, "GasketThickness", 1.6), (case, "BatteryCount", 3),
+            (usb, "Style", cutouts.OPEN), (usb, "Style", cutouts.WINDOW), (usb, "Style", cutouts.SKIN), (case, "BottomThickness", 2.4), (case, "Closure", outline_case.LATCHES), (case, "BoardToBottom", 18)])
     display.PostHeight = 19
-    model.update(doc)
+    joints.update(doc)
     expect("runs into the board" in display.Notes, f"posts that are too high: {display.Notes}")
     follow([(display, "PostHeight", 5)])
     face = display.Shape.getElement(late.AttachmentSupport[0][1][0]).CenterOfMass
     for i in range(3):
         extra = display.Sketch.addGeometry(Part.Circle(V(35 + 6 * i, -10, 0), V(0, 0, 1), 1))
         display.CirclesAre = "Mounting posts"
-        model.update(doc)
+        joints.update(doc)
         now = display.Shape.getElement(late.AttachmentSupport[0][1][0]).CenterOfMass
         expect(late.isValid() and now.isEqual(face, 1e-4), f"a sketch on a post stays on it with {i + 1} more posts {display.getStatusString()}")
     for i in range(3):
         display.Sketch.delGeometry(extra - i)
-    model.update(doc)
+    joints.update(doc)
 
     path = os.path.join(tempfile.mkdtemp(), "openings.FCStd")
     doc.saveAs(path)
@@ -776,9 +776,9 @@ def cut_open():
     doc.recompute()
     expect(not display.isValid() and "smallest screw is M2" in display.getStatusString(), f"refuses: {display.getStatusString()}")
     display.Sketch.delGeometry(k)
-    model.update(doc)
+    joints.update(doc)
     expect(all(o.isValid() for o in doc.Objects), "and recovers")
-    expect(openings.owner(doc.BottomOutline) is None and openings.owner(doc.Outline) is None, "outlines and loose sketches are not offered")
+    expect(openings.shell_under(doc.BottomOutline) is None and openings.shell_under(doc.Outline) is None, "outlines and loose sketches are not offered")
 
 
 def cut_others():
@@ -786,14 +786,14 @@ def cut_others():
     doc = App.newDocument("OtherOpenings")
     sk = rectangle(doc, 80, 50)
     doc.recompute()
-    case = model.create(doc, sk)
+    case = outline_case.create(doc, sk)
     case.TotalHeight, case.SplitHeight = 50, 35
-    model.update(doc)
+    joints.update(doc)
     cells = battery_case.create(doc)
-    model.update(doc)
+    joints.update(doc)
     for body, name in ((doc.Base, "Outer_g2"), (doc.Lid, "Top"), (cells.InList[0], None)):
         if name is None:
-            body = next(b for b in model._structure(cells)[2].items() if b[0] == "Lid")[1]
+            body = joints.structure(cells).bodies["Lid"]
             name = "Top"
         first = body.Tip
         sk = body.newObject("Sketcher::SketchObject", "S")
@@ -803,11 +803,11 @@ def cut_others():
         if name != "Top":  # below the lid's skirt
             spot = sk.Placement.inverse().multVec(V(*first.Shape.getElement(named(first.Shape, name)).CenterOfMass[:2], first.Shape.BoundBox.ZMin + 14))
         sk.addGeometry(Part.Circle(V(spot.x, spot.y, 0), V(0, 0, 1), 3))
-        for style in openings.STYLES:
-            if style == openings.STYLES[0]:
+        for style in cutouts.STYLES:
+            if style == cutouts.STYLES[0]:
                 o = openings.create(sk)
             o.Style = style
-            model.update(doc)
+            joints.update(doc)
             expect(o.isValid() and len(o.Shape.Solids) == 1 and not near(o.Shape.Volume, first.Shape.Volume) and not o.Notes, f"{o.Case.Label}, {name}, {style} {o.getStatusString()} {o.Notes}")
 
 
@@ -819,10 +819,10 @@ def ready_made():
     case = board_case.create(doc, doc.Outline)
     case.BoardToBottom = 60
     case.TrayPlacing = "Manual"
-    model.update(doc)
+    joints.update(doc)
     made = presets.create(doc.BottomPlane)
-    model.update(doc)
-    expect(made.isValid() and made.Style == openings.BEVELLED, "a preset on a plane")
+    joints.update(doc)
+    expect(made.isValid() and made.Style == cutouts.BEVELLED, "a preset on a plane")
     start = presets.position(made.Sketch)
     volume = made.BaseFeature.Shape.Volume
     for name, p in presets.PRESETS.items():
@@ -845,30 +845,30 @@ def ready_made():
 
     # On a wall, at the board's edge; the position follows the board
     port = presets.create(doc.RightOutline)
-    model.update(doc)
+    joints.update(doc)
     x, y = presets.position(port.Sketch)
     expect(port.isValid() and near(x, 50) and near(y, -1.58), f"a socket under the board's edge: {x}, {y}")
-    for key, value in (("BoardToBottom", 50), ("SideWallThickness", 3), ("Closure", model.SPRINGS), ("BottomThickness", 2)):
+    for key, value in (("BoardToBottom", 50), ("SideWallThickness", 3), ("Closure", outline_case.SPRINGS), ("BottomThickness", 2)):
         setattr(case, key, value)
-        model.update(doc)
+        joints.update(doc)
         z = case.BoardToBottom.Value - 1.58
         wall = doc.RightPlane.Placement.Base.x
         line = Part.makeLine(V(wall - 1.9, 50, z), V(wall + 1, 50, z))
         expect(all(o.isValid() for o in doc.Objects) and port.Shape.common(line).Length < 1e-6, f"after {key} = {value}")
     port.Sketch.setDatum("X", App.Units.Quantity("30 mm"))
-    model.update(doc)
+    joints.update(doc)
     presets.apply(port, "USB-A socket")
-    model.update(doc)
+    joints.update(doc)
     expect(port.isValid() and near(presets.position(port.Sketch)[0], 30), "another preset stays in its place")
 
     # From faces: on a board case they are taken for the plane there
     face = named(doc.Lid.Tip.Shape, "Top")
     light = presets.create(doc.Lid, face, "LED 5 mm")
-    model.update(doc)
+    joints.update(doc)
     expect(light.isValid() and light.Sketch.AttachmentSupport[0][0] == doc.TopPlane, "a face stands for its plane")
     floor = named(doc.Base.Tip.Shape, "Outer_Left")
     again = presets.create(doc.Base, floor, "Button or switch with 12 mm thread")
-    model.update(doc)
+    joints.update(doc)
     expect(all(o.isValid() for o in doc.Objects) and doc.Base.Tip == again and again.BaseFeature == port, "several in a row")
     path = os.path.join(tempfile.mkdtemp(), "presets.FCStd")
     label = made.Name
@@ -877,7 +877,7 @@ def ready_made():
     doc = App.openDocument(path)
     made = doc.getObject(label)
     presets.apply(made, "LCD 16 x 2 characters", "0")
-    model.update(doc)
+    joints.update(doc)
     expect(all(o.isValid() for o in doc.Objects) and "4 screws M2.5" in made.Hardware, "after reopening")
     expect(presets.support(doc.Tray, "Face1") is None and presets.support(doc.Outline) is None, "not on other things")
 
@@ -885,20 +885,20 @@ def ready_made():
     doc = App.newDocument("PresetsOutline")
     sk = rectangle(doc, 90, 60)
     doc.recompute()
-    case = model.create(doc, sk)
+    case = outline_case.create(doc, sk)
     case.TotalHeight, case.SplitHeight = 60, 45
-    model.update(doc)
+    joints.update(doc)
     for name in ("Outer_g1", "Outer_g2", "Outer_g3", "Outer_g4", "Bottom"):
         face = named(doc.Base.Tip.Shape, name)
         o = presets.create(doc.Base, face, "LED 5 x 2 mm")
-        model.update(doc)
+        joints.update(doc)
         flat = name == "Bottom" or abs(o.Sketch.Placement.Rotation.multVec(V(1, 0, 0)).z) < 1e-6
         expect(o.isValid() and flat and not o.Notes, f"on {name}: level {flat} {o.Notes}")
 
 
 try:
     for name in os.environ.get("PART", "basics,closures,latches,springs,names,recovery,sources,batteries,boards,fastened,openings,openings_others,presets").split(","):
-        {"basics": basics, "closures": closures, "latches": latches, "springs": springs, "names": names, "recovery": recovery, "sources": sources, "batteries": batteries, "boards": boards, "fastened": fastened, "openings": cut_open, "openings_others": cut_others, "presets": ready_made}[name]()
+        {"basics": basics, "closures": closures, "latches": latches, "springs": springs, "names": names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "boards": board_cases, "fastened": fastened, "openings": cut_open, "openings_others": cut_others, "presets": ready_made}[name]()
 except Exception:
     failures += 1
     traceback.print_exc()

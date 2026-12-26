@@ -145,7 +145,7 @@ def run():
     expect(len(doc.Objects) == before, "one undo removes the whole case")
 
 
-def batteries():
+def battery_cases():
     Gui.getMainWindow().resize(1300, 1150)
     Gui.activateWorkbench("CaseWorkbench")
     expect(App.ActiveDocument is None, "starts without a document")
@@ -184,38 +184,38 @@ def batteries():
 
 
 def closures():
-    from freecad.snapfitcase import battery
+    from freecad.snapfitcase.geometry import batteries
 
     Gui.runCommand("BatteryCase_Create")
     wait(500)
     doc = App.ActiveDocument
     case = doc.BatteryCase
-    for closure in battery.CLOSURES:
+    for closure in batteries.CLOSURES:
         field("Closure").setCurrentText(closure)
         settle()
         expect(case.isValid() and case.Closure == closure, closure)
     expect(not doc.Clip.ViewObject.Visibility and not doc.Lid.ViewObject.Visibility, "no latch and lid with curved sides")
     expect(not field("HingeEdge").isVisible() and not field("TopThickness").isVisible() and field("SnapEngagement").isVisible(), "nor their fields")
     shot("battery_curved", "viewIsometric")
-    field("Closure").setCurrentText(battery.COVER)
+    field("Closure").setCurrentText(batteries.COVER)
     field("CoverOpening").setCurrentText("Right end")
     settle()
     expect(case.isValid() and field("CoverOpening").isVisible() and not field("GasketThickness").isEnabled() and "solder tabs" in case.Notes, "a cover that opens at the right end")
     shot("battery_drawer", "viewIsometric")
-    field("Closure").setCurrentText(battery.HINGE_SPRING)
+    field("Closure").setCurrentText(batteries.HINGE_SPRING)
     field("HingeStyle").setCurrentText("Slots inside")
     field("HingeEdge").setCurrentText("Left end")
     settle()
     expect(doc.Lid.ViewObject.Visibility, "the lid is back")
     expect(case.isValid() and case.HingeEdge == "Left end" and field("HingeEdge").isVisible(), "slot hinge at the left end")
     shot("battery_spring", "viewIsometric")
-    field("Closure").setCurrentText(battery.HINGE_LATCH)
+    field("Closure").setCurrentText(batteries.HINGE_LATCH)
     settle()
     expect(doc.Clip.ViewObject.Visibility and field("LatchCount").isVisible() and not field("ScrewLength").isVisible(), "latch shown")
     shot("battery_latch", "viewIsometric")
 
 
-def boards():
+def board_cases():
     Gui.getMainWindow().resize(1300, 1150)
     doc = App.newDocument("GuiBoard")
     Gui.activateWorkbench("CaseWorkbench")
@@ -412,7 +412,7 @@ def ready_made():
 def main():
     faulthandler.dump_traceback_later(50, file=log)
     try:
-        {"batteries": batteries, "closures": closures, "boards": boards, "openings": cut_open, "presets": ready_made}.get(os.environ.get("PART"), run)()
+        {"batteries": battery_cases, "closures": closures, "boards": board_cases, "openings": cut_open, "presets": ready_made}.get(os.environ.get("PART"), run)()
     except Exception:
         say("FAIL crashed\n" + traceback.format_exc())
     faulthandler.cancel_dump_traceback_later()

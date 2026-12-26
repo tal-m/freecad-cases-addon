@@ -1,0 +1,249 @@
+# SPDX-License-Identifier: MIT
+"""Panels to edit the parameters of a case or of openings."""
+
+import FreeCAD as App
+import FreeCADGui as Gui
+from PySide import QtCore, QtWidgets
+
+from . import joints, presets
+from .openings import Openings
+from .parameters import DISTANCE, has_formula, number
+
+
+def connect(widget, signal, action):
+    """Connect by name on purpose.  PySide can mistake a field for a deleted one from an earlier
+    panel, and then widget.valueChanged belongs to the dead one."""
+    QtCore.QObject.connect(widget, QtCore.SIGNAL(signal), action)
+
+
+def quantity_field(**properties):
+    """A field for a length, which also takes formulas."""
+    widget = Gui.UiLoader().createWidget("Gui::QuantitySpinBox")
+    for name, value in {"unit": "mm", **properties}.items():
+        widget.setProperty(name, value)
+    return widget
+
+
+def set_silently(widget, name, value):
+    """Set a property of a widget without telling the panel."""
+    widget.blockSignals(True)
+    widget.setProperty(name, value)
+    widget.blockSignals(False)
+
+
+class CasePanel:
+    """Edits a case live.  OK keeps the changes, Cancel undoes all of them."""
+
+    def __init__(self, obj):
+        self.case, self.doc = obj, obj.Document
+        self.form = QtWidgets.QWidget()
+        self.form.setWindowTitle(obj.Proxy.TITLE)
+        layout = QtWidgets.QVBoxLayout(self.form)
+        self.message = QtWidgets.QLabel()
+        self.message.setWordWrap(True)
+        layout.addWidget(self.message)
+        self.inputs, self.groups = {}, {}
+        for p in obj.Proxy.PARAMETERS:
+            self.inputs[p.name] = widget = self.field(p)
+            widget.setToolTip(p.tip)
+            widget.setObjectName(p.name)
+            self.group(p.group).addRow(p.label, widget)
+        if "Reversed" in obj.PropertiesList:
+            group, label = obj.Proxy.REVERSED
+            self.reverse = QtWidgets.QCheckBox(label)
+            self.reverse.setChecked(obj.Reversed)
+            self.reverse.toggled.connect(lambda on: self.set("Reversed", on))
+            self.group(group).addRow(self.reverse)
+        layout.addStretch()
+        self.timer = QtCore.QTimer(self.form)
+        self.timer.setSingleShot(True)
+        self.timer.setInterval(400)
+        self.timer.timeout.connect(self.recompute)
+        self.enable()
+        self.report()
+
+    # Fields
+
+    def group(self, name):
+        if name not in self.groups:
+            box = QtWidgets.QGroupBox(name)
+            self.groups[name] = QtWidgets.QFormLayout(box)
+            self.form.layout().addWidget(box)
+        return self.groups[name]
+
+    def field(self, p):
+        if isinstance(p.default, list):
+            widget = QtWidgets.QComboBox()
+            widget.addItems(p.default)
+            widget.setCurrentText(getattr(self.case, p.name))
+            widget.currentTextChanged.connect(lambda text: self.set(p.name, text))
+            return widget
+        if isinstance(p.default, bool):
+            widget = QtWidgets.QCheckBox()
+            widget.setChecked(getattr(self.case, p.name))
+            connect(widget, "toggled(bool)", lambda on: self.set(p.name, on))
+            return widget
+        if isinstance(p.default, int):
+            widget, signal = Gui.UiLoader().createWidget("Gui::IntSpinBox"), "valueChanged(int)"
+            widget.setProperty("minimum", p.default)
+            widget.setProperty("maximum", p.most)
+        else:
+            step = p.step or (1.0 if p.default >= 5 else 0.1)
+            widget, signal = quantity_field(minimum=-999.0 if p.kind == DISTANCE else 0.0, singleStep=step), "valueChanged(double)"
+        widget.setProperty("value", getattr(self.case, p.name))
+        binding = Gui.ExpressionBinding(widget)
+        binding.bind(self.case, p.name)
+        binding.setAutoApply(True)
+        connect(widget, signal, lambda _value: self.changed(p.name))
+        return widget
+
+    def enable(self):
+        proxy = self.case.Proxy
+        for name, on in proxy.enabled(self.case).items():
+            self.inputs[name].setEnabled(on)
+        for name, on in proxy.shown(self.case).items():
+            if name in self.groups:
+                self.groups[name].parentWidget().setVisible(on)
+            else:
+                widget = self.inputs[name]
+                widget.setVisible(on)
+                widget.parentWidget().layout().labelForField(widget).setVisible(on)
+
+    # Changes
+
+    def set(self, name, value):
+        setattr(self.case, name, value)
+        self.show_changes()
+        self.enable()
+        self.timer.start()
+
+    def changed(self, name):
+        """A number was typed, or a formula gave another one."""
+        if not has_formula(self.case, name):
+            value = self.inputs[name].property("value")
+            if abs(number(value) - number(getattr(self.case, name))) > 1e-9:
+                setattr(self.case, name, value)
+                self.show_changes(name)
+        self.timer.start()
+
+    def show_changes(self, but=None):
+        """Show values that changed without being typed: results of formulas, and the usual sizes
+        for a newly chosen battery or screw."""
+        for name, widget in self.inputs.items():
+            if name == but or isinstance(widget, QtWidgets.QComboBox):
+                continue
+            kind = "checked" if isinstance(widget, QtWidgets.QCheckBox) else "value"
+            now = getattr(self.case, name)
+            if abs(number(now) - number(widget.property(kind))) > 1e-9:
+                set_silently(widget, kind, now)
+
+    def recompute(self):
+        self.doc.recompute()
+        if joints.arrange_all(self.doc):
+            self.doc.recompute()
+        self.show_changes()
+        self.report()
+
+    def report(self):
+        valid = self.case.isValid()
+        text = self.summary() if valid else f"<b>Cannot build:</b> {self.case.getStatusString()}"
+        self.message.setText(text)
+        self.message.setVisible(bool(text))
+
+    def summary(self):
+        return self.case.Proxy.summary(self.case)
+
+    # Buttons
+
+    def accept(self):
+        self.timer.stop()
+        for widget in self.inputs.values():
+            widget.clearFocus()  # commits a half-typed value
+        self.timer.stop()
+        self.recompute()
+        if not self.case.isValid():
+            return False
+        self.doc.commitTransaction()
+        Gui.Control.closeDialog()
+        return True
+
+    def reject(self):
+        self.timer.stop()
+        self.doc.abortTransaction()
+        Gui.Control.closeDialog()
+        self.doc.recompute()
+        return True
+
+
+class OpeningsPanel(CasePanel):
+    """The same for the openings of one sketch, which may be a preset."""
+
+    def __init__(self, obj):
+        self.sketch = obj.Sketch
+        self.is_preset = self.sketch is not None and "Preset" in self.sketch.PropertiesList
+        super().__init__(obj)
+        self.place = {}
+        if self.is_preset:
+            self.add_preset()
+
+    def add_preset(self):
+        """Fields for the ready-made sketch, above the others."""
+        box = QtWidgets.QGroupBox("Preset")
+        rows = QtWidgets.QFormLayout(box)
+        self.form.layout().insertWidget(1, box)
+        rows.addRow("For", self.choice("Preset", list(presets.PRESETS), lambda text: self.redraw(name=text)))
+        self.form.findChild(QtWidgets.QComboBox, "Preset").setToolTip("Draws the sketch again, so changes made in it are lost")
+        for axis, value in zip("XY", presets.position(self.sketch)):
+            self.place[axis] = widget = quantity_field(minimum=-9999.0, singleStep=0.5)
+            widget.setObjectName("Preset" + axis)
+            widget.setToolTip("Seen from outside. On a board case, 0 is the origin of the board's sketch, on the side of the board that faces the bottom")
+            if value is None:
+                widget.setEnabled(False)  # placed in another way, in the sketch
+            else:
+                widget.setProperty("value", App.Units.Quantity(value, App.Units.Length))
+            connect(widget, "valueChanged(double)", lambda _value, axis=axis: self.move(axis))
+            rows.addRow(f"Middle, {axis}", widget)
+        rows.addRow("Rotation (degrees)", self.choice("PresetRotation", presets.ROTATIONS, lambda text: self.redraw(rotation=text)))
+
+    def choice(self, name, items, action):
+        """A field for a property of the sketch."""
+        widget = QtWidgets.QComboBox()
+        widget.setObjectName(name)
+        widget.addItems(items)
+        widget.setCurrentText(getattr(self.sketch, name))
+        widget.currentTextChanged.connect(action)
+        return widget
+
+    def move(self, axis):
+        self.sketch.setDatum(axis, self.place[axis].property("value"))
+        self.timer.start()
+
+    def redraw(self, name=None, rotation=None):
+        old = self.sketch.Preset
+        presets.apply(self.case, name, rotation)
+        if name and self.case.Label.rstrip("0123456789") == old:  # not renamed by the user
+            self.case.Label = name
+        for widget in self.place.values():
+            widget.setEnabled(True)
+        for key in ("Style", "CirclesAre", "PostFastener"):
+            set_silently(self.inputs[key], "currentText", getattr(self.case, key))
+        self.show_changes()
+        self.enable()
+        self.timer.start()
+
+    def summary(self):
+        text = super().summary()
+        return f"{presets.about(self.sketch.Preset)} {text}" if self.is_preset else text
+
+
+def show(obj):
+    """Open the panel for a case or openings, in the document's current transaction."""
+    Gui.Control.showDialog((OpeningsPanel if isinstance(obj.Proxy, Openings) else CasePanel)(obj))
+
+
+def edit(obj):
+    if Gui.Control.activeDialog():
+        return False
+    obj.Document.openTransaction(f"Edit {obj.Proxy.TITLE.lower()}")
+    show(obj)
+    return True
