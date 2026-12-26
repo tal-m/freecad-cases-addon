@@ -9,7 +9,7 @@ import traceback
 import FreeCAD as App
 import Part
 import Sketcher
-from freecad.snapfitcase import battery, battery_case, board_case, openings
+from freecad.snapfitcase import battery, battery_case, board_case, openings, presets
 from freecad.snapfitcase import case as model
 
 V = App.Vector
@@ -763,9 +763,94 @@ def cut_others():
             expect(o.isValid() and len(o.Shape.Solids) == 1 and not near(o.Shape.Volume, first.Shape.Volume) and not o.Notes, f"{o.Case.Label}, {name}, {style} {o.getStatusString()} {o.Notes}")
 
 
+def ready_made():
+    """Every preset, on the walls and the bottom of a board case that is large enough"""
+    doc = App.newDocument("Presets")
+    board_sketch(doc, 120, 100)
+    doc.recompute()
+    case = board_case.create(doc, doc.Outline)
+    case.BoardToBottom = 60
+    case.TrayPlacing = "Manual"
+    model.update(doc)
+    made = presets.create(doc.BottomPlane)
+    model.update(doc)
+    expect(made.isValid() and made.Style == openings.BEVELLED, "a preset on a plane")
+    start = presets.position(made.Sketch)
+    volume = made.BaseFeature.Shape.Volume
+    for name, p in presets.PRESETS.items():
+        for turn in ("0", "90", "270") if p.holes or p.slot else ("0", "90"):
+            presets.apply(made, name, turn)
+            doc.recompute()
+            sk = made.Sketch
+            box = Part.makeCompound([g.toShape() for g, c in zip(sk.Geometry, (sk.getConstruction(i) for i in range(sk.GeometryCount))) if not c][: 4 if p.height else 1]).BoundBox
+            size = sorted((box.XLength, box.YLength))
+            want = sorted((p.width + 2 * p.gap, (p.height or p.width) + 2 * p.gap))
+            good = made.isValid() and sk.solve() == 0 and sk.FullyConstrained and presets.position(sk) == start
+            good = good and all(abs(a - b) < 1e-6 for a, b in zip(size, want)) and len(made.Shape.Solids) == 1 and not made.Notes and not near(made.Shape.Volume, volume)
+            expect(good, f"{name}, {turn}: {box.XLength:.2f} x {box.YLength:.2f}; {made.Hardware} {made.Notes} {made.getStatusString()} constrained {sk.FullyConstrained}")
+    # The posts are where the display's holes are, also seen from outside
+    presets.apply(made, 'OLED 0.96" 128 x 64 (4 pins, GME12864)', "0")
+    doc.recompute()
+    x, y = presets.position(made.Sketch)
+    at = sorted((round(g.Center.x - x, 2), round(g.Center.y - y, 2)) for g in made.Sketch.Geometry if g.TypeId == "Part::GeomCircle")
+    expect(at == [(-11.75, -14.0), (-11.75, 9.8), (11.75, -14.0), (11.75, 9.8)], f"mounting holes {at}")
+
+    # On a wall, at the board's edge; the position follows the board
+    port = presets.create(doc.RightOutline)
+    model.update(doc)
+    x, y = presets.position(port.Sketch)
+    expect(port.isValid() and near(x, 50) and near(y, -1.58), f"a socket under the board's edge: {x}, {y}")
+    for key, value in (("BoardToBottom", 50), ("SideWallThickness", 3), ("Closure", model.SPRINGS), ("BottomThickness", 2)):
+        setattr(case, key, value)
+        model.update(doc)
+        z = case.BoardToBottom.Value - 1.58
+        wall = doc.RightPlane.Placement.Base.x
+        line = Part.makeLine(V(wall - 1.9, 50, z), V(wall + 1, 50, z))
+        expect(all(o.isValid() for o in doc.Objects) and port.Shape.common(line).Length < 1e-6, f"after {key} = {value}")
+    port.Sketch.setDatum("X", App.Units.Quantity("30 mm"))
+    model.update(doc)
+    presets.apply(port, "USB-A socket")
+    model.update(doc)
+    expect(port.isValid() and near(presets.position(port.Sketch)[0], 30), "another preset stays in its place")
+
+    # From faces: on a board case they are taken for the plane there
+    face = named(doc.Lid.Tip.Shape, "Top")
+    light = presets.create(doc.Lid, face, "LED 5 mm")
+    model.update(doc)
+    expect(light.isValid() and light.Sketch.AttachmentSupport[0][0] == doc.TopPlane, "a face stands for its plane")
+    floor = named(doc.Base.Tip.Shape, "Outer_Left")
+    again = presets.create(doc.Base, floor, "Button or switch with 12 mm thread")
+    model.update(doc)
+    expect(all(o.isValid() for o in doc.Objects) and doc.Base.Tip == again and again.BaseFeature == port, "several in a row")
+    path = os.path.join(tempfile.mkdtemp(), "presets.FCStd")
+    label = made.Name
+    doc.saveAs(path)
+    App.closeDocument(doc.Name)
+    doc = App.openDocument(path)
+    made = doc.getObject(label)
+    presets.apply(made, "LCD 16 x 2 characters", "0")
+    model.update(doc)
+    expect(all(o.isValid() for o in doc.Objects) and "4 screws M2.5" in made.Hardware, "after reopening")
+    expect(presets.support(doc.Tray, "Face1") is None and presets.support(doc.Outline) is None, "not on other things")
+
+    # A case around an outline, which has no planes of its own
+    doc = App.newDocument("PresetsOutline")
+    sk = rectangle(doc, 90, 60)
+    doc.recompute()
+    case = model.create(doc, sk)
+    case.TotalHeight, case.SplitHeight = 60, 45
+    model.update(doc)
+    for name in ("Outer_g1", "Outer_g2", "Outer_g3", "Outer_g4", "Bottom"):
+        face = named(doc.Base.Tip.Shape, name)
+        o = presets.create(doc.Base, face, "LED 5 x 2 mm")
+        model.update(doc)
+        flat = name == "Bottom" or abs(o.Sketch.Placement.Rotation.multVec(V(1, 0, 0)).z) < 1e-6
+        expect(o.isValid() and flat and not o.Notes, f"on {name}: level {flat} {o.Notes}")
+
+
 try:
-    for name in os.environ.get("PART", "basics,closures,latches,springs,names,recovery,sources,batteries,boards,openings,openings_others").split(","):
-        {"basics": basics, "closures": closures, "latches": latches, "springs": springs, "names": names, "recovery": recovery, "sources": sources, "batteries": batteries, "boards": boards, "openings": cut_open, "openings_others": cut_others}[name]()
+    for name in os.environ.get("PART", "basics,closures,latches,springs,names,recovery,sources,batteries,boards,openings,openings_others,presets").split(","):
+        {"basics": basics, "closures": closures, "latches": latches, "springs": springs, "names": names, "recovery": recovery, "sources": sources, "batteries": batteries, "boards": boards, "openings": cut_open, "openings_others": cut_others, "presets": ready_made}[name]()
 except Exception:
     failures += 1
     traceback.print_exc()

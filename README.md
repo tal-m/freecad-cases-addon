@@ -2,7 +2,7 @@
 
 A FreeCAD addon for making 3d-printable snap-fit enclosures
 
-The **Case Workbench** has four buttons:
+The **Case Workbench** has five buttons:
 
 - **Case from outline** turns a closed flat outline into a two-part case. The outline is the
   *inside* of the case.
@@ -11,6 +11,7 @@ The **Case Workbench** has four buttons:
 - **Board case** holds a circuit board and, above it, a battery tray under one lid. See
   [Board cases](#board-cases).
 - **Openings** cuts holes and windows in any of these, and adds mounting posts. See [Openings](#openings).
+- **Connector, light, button or display** makes such openings from a list. See [Presets](#presets).
 
 Everything updates when the outline or a parameter changes, and nothing needs supports.
 
@@ -251,6 +252,33 @@ Posts, frames and pockets in side walls have 45° slopes, so they print without 
 of an opening in a side wall is a bridge, so very wide ones are better in the bottom or top.
 Notes in the panel tell when an opening is not on a flat wall, when a rib, latch, lid or the battery tray is
 right behind or in front of it, and when a post runs into another part.
+
+### Presets
+
+Select a flat outside face of a case's Base or Lid, or one of a board case's planes, and click
+**Connector, light, button or display**. Choose what it is for, where its middle goes and its rotation.
+You get a fully constrained sketch with openings in the usual style, and with posts for a display.
+Both can be changed like any others: to place it in another way, delete the constraints *X* and *Y* in the
+sketch. Choosing another preset or rotation draws the sketch again.
+
+On the walls of a board case, a USB socket starts at the height for a board that has it on the side
+facing the bottom. For the other side, set *Middle, Y* to the board's thickness plus half the socket's height.
+
+| Preset | Size without gaps, mm | From |
+|---|---|---|
+| USB-C, Micro USB, Mini USB, USB-A socket | 8.94 x 3.16, 7.8 x 2.7, 7.7 x 4, 14.5 x 7.12 | Drawings of GCT USB4215, USB3075, USB2066, USB1046 |
+| USB-C, Micro USB, whole plug | 12.35 x 6.5, 10.6 x 8.5 | *Not checked against a drawing* |
+| LED 3 mm, 5 mm, 5 x 2 mm | | Kingbright drawings |
+| Light behind a thin skin | 5, 5 x 2 | Change to taste |
+| Button on the board | 3.5 | Omron B3F |
+| Button or switch with 12 or 16 mm thread | 12, 16 | Thread size; *the part's own drawing may ask for more* |
+| OLED 0.91", 0.96", 1.3"; TFT 1.3", 2.8" by Adafruit | screen and holes | Adafruit's board files, newest version |
+| OLED 0.96" with 4 pins | 21.74 x 10.86, holes 23.5 x 23.8 | GoldenMorning GME12864-11 |
+| LCD 16 x 2, 20 x 4 characters | 71.2 x 25.2, 98 x 42 (metal frame) | DisplayModule DM-LCD1602-410, Powertip PC2004-A |
+
+Similar-looking parts differ, above all displays from other makers, so measure yours first. Use the *whole
+plug* presets when the wall is so thick, or the socket so far inside, that the plug itself has to go into the wall.
+The posts are for self-tapping screws, as there is rarely room for inserts beside a display.
 
 ## Open and close it in FreeCAD
 

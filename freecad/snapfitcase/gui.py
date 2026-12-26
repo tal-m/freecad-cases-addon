@@ -7,13 +7,14 @@ import FreeCAD as App
 import FreeCADGui as Gui
 from PySide import QtCore, QtWidgets
 
-from . import battery_case, board_case, openings
+from . import battery_case, board_case, openings, presets
 from . import case as model
 
 ICON = os.path.join(model.ICONS, "SnapFitCase.svg")
 BATTERY_ICON = os.path.join(model.ICONS, "BatteryCase.svg")
 BOARD_ICON = os.path.join(model.ICONS, "BoardCase.svg")
 OPENINGS_ICON = os.path.join(model.ICONS, "Openings.svg")
+PRESETS_ICON = os.path.join(model.ICONS, "Presets.svg")
 
 LABELS = {
     "TotalHeight": "Total height",
@@ -293,6 +294,64 @@ class OpeningsPanel(CasePanel):
     def __init__(self, obj):
         super().__init__(obj)
         self.form.setWindowTitle("Openings")
+        self.sketch = obj.Sketch
+        self.place = {}
+        if self.sketch is not None and "Preset" in self.sketch.PropertiesList:
+            self.add_preset()
+            self.report()
+
+    def add_preset(self):
+        """Fields for the ready-made sketch, above the others."""
+        box = QtWidgets.QGroupBox("Preset")
+        rows = QtWidgets.QFormLayout(box)
+        self.form.layout().insertWidget(1, box)
+        self.preset = QtWidgets.QComboBox()
+        self.preset.setObjectName("Preset")
+        self.preset.addItems(list(presets.PRESETS))
+        self.preset.setCurrentText(self.sketch.Preset)
+        self.preset.setToolTip("Draws the sketch again, so changes made in it are lost")
+        self.preset.currentTextChanged.connect(lambda text: self.redraw(name=text))
+        rows.addRow("For", self.preset)
+        for label, name, value in zip(("Middle, X", "Middle, Y"), "XY", presets.position(self.sketch)):
+            widget = Gui.UiLoader().createWidget("Gui::QuantitySpinBox")
+            widget.setObjectName("Preset" + name)
+            widget.setProperty("unit", "mm")
+            widget.setProperty("minimum", -9999.0)
+            widget.setProperty("singleStep", 0.5)
+            widget.setToolTip("Seen from outside. On a board case, 0 is the origin of the board's sketch, on the side of the board that faces the bottom")
+            if value is None:
+                widget.setEnabled(False)  # placed in another way, in the sketch
+            else:
+                widget.setProperty("value", App.Units.Quantity(value, App.Units.Length))
+            QtCore.QObject.connect(widget, QtCore.SIGNAL("valueChanged(double)"), lambda _v, n=name: self.move(n))
+            self.place[name] = widget
+            rows.addRow(label, widget)
+        self.rotation = QtWidgets.QComboBox()
+        self.rotation.setObjectName("PresetRotation")
+        self.rotation.addItems(presets.ROTATIONS)
+        self.rotation.setCurrentText(self.sketch.PresetRotation)
+        self.rotation.currentTextChanged.connect(lambda text: self.redraw(rotation=text))
+        rows.addRow("Rotation (degrees)", self.rotation)
+
+    def move(self, name):
+        value = self.place[name].property("value")
+        self.sketch.setDatum(name, value)
+        self.timer.start()
+
+    def redraw(self, name=None, rotation=None):
+        old = self.sketch.Preset
+        presets.apply(self.case, name, rotation)
+        if name and self.case.Label.rstrip("0123456789") == old:  # not renamed by the user
+            self.case.Label = name
+        for key, widget in self.place.items():
+            widget.setEnabled(True)
+        for key in ("Style", "CirclesAre", "PostFastener"):
+            self.inputs[key].blockSignals(True)
+            self.inputs[key].setCurrentText(getattr(self.case, key))
+            self.inputs[key].blockSignals(False)
+        self.show_changes()
+        self.enable()
+        self.timer.start()
 
     def recompute(self):
         self.doc.recompute()
@@ -302,8 +361,12 @@ class OpeningsPanel(CasePanel):
         if not self.case.isValid():
             return super().report()
         needs = f"Needs {self.case.Hardware}. " if self.case.Hardware else ""
-        self.message.setText(needs + self.case.Notes)
-        self.message.setVisible(bool(needs or self.case.Notes))
+        text = needs + self.case.Notes
+        sketch = self.case.Sketch
+        if sketch is not None and "Preset" in sketch.PropertiesList:
+            text = f"{presets.about(sketch.Preset)} {text}"
+        self.message.setText(text)
+        self.message.setVisible(bool(text))
         return True
 
 
@@ -444,6 +507,44 @@ class CreateOpenings:
         doc.recompute()
         Gui.Selection.clearSelection()
         Gui.Control.showDialog(OpeningsPanel(obj))
+
+
+def _picked():
+    """The one selected object, and the name of its selected face if any."""
+    picked = Gui.Selection.getSelectionEx()
+    if len(picked) != 1 or len(picked[0].SubElementNames) > 1:
+        return None
+    return picked[0].Object, "".join(picked[0].SubElementNames)
+
+
+class CreatePreset:
+    def GetResources(self):
+        return {
+            "Pixmap": PRESETS_ICON,
+            "MenuText": "Connector, light, button or display",
+            "ToolTip": "Cut a ready-made opening, with posts for a display. Select a flat outside face of a case's "
+            "Base or Lid, or one of its planes",
+        }
+
+    def IsActive(self):
+        if App.ActiveDocument is None or Gui.Control.activeDialog():
+            return False
+        picked = _picked()
+        return picked is not None and presets.support(*picked) is not None
+
+    def Activated(self):
+        obj, sub = _picked()
+        doc = obj.Document
+        doc.openTransaction("Create preset opening")
+        try:
+            made = presets.create(obj, sub)
+        except Exception as exc:
+            doc.abortTransaction()
+            App.Console.PrintError(f"Could not create the opening: {exc}\n")
+            return
+        doc.recompute()
+        Gui.Selection.clearSelection()
+        Gui.Control.showDialog(OpeningsPanel(made))
 
 
 class CreateCase:

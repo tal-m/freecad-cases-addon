@@ -330,10 +330,79 @@ def cut_open():
     expect(doc.Base.Tip == doc.BaseShell and doc.BaseShell.ViewObject.Visibility, "and the shell is shown again")
 
 
+def ready_made():
+    from freecad.snapfitcase import board_case
+
+    Gui.getMainWindow().resize(1300, 1150)
+    doc = App.newDocument("GuiPresets")
+    Gui.activateWorkbench("CaseWorkbench")
+    sk = doc.addObject("Sketcher::SketchObject", "Board")
+    p = [App.Vector(x, y) for x, y in ((0, 0), (70, 0), (70, 50), (0, 50))]
+    for i in range(4):
+        sk.addGeometry(Part.LineSegment(p[i], p[(i + 1) % 4]))
+    for x, y in ((3.5, 3.5), (66.5, 3.5), (66.5, 46.5), (3.5, 46.5)):
+        sk.addGeometry(Part.Circle(App.Vector(x, y), App.Vector(0, 0, 1), 1.6))
+    doc.recompute()
+    case = board_case.create(doc, sk)
+    case.BoardToBottom = 16
+    doc.recompute()
+    wait(600)
+    doc.UndoMode = 1
+    before = len(doc.Objects)
+    command = Gui.Command.get("CasePreset_Create")
+    Gui.Selection.clearSelection()
+    Gui.Selection.addSelection(sk)
+    expect(not command.isActive(), "not for other sketches")
+    Gui.Selection.clearSelection()
+    faces = [i for i, f in enumerate(doc.Base.Shape.Faces, 1) if f.Surface.TypeId == "Part::GeomPlane" and f.normalAt(0, 0).x > 0.99]
+    side = max(faces, key=lambda i: doc.Base.Shape.Faces[i - 1].Area * (doc.Base.Shape.Faces[i - 1].CenterOfMass.x > 60))
+    # As a click in the 3D view does it: a face, by its path through the assembly
+    Gui.Selection.addSelection(doc.Name, "BoardAssembly", f"Base.BaseShell.Face{side}")
+    expect(command.isActive(), "for a face picked in the assembly")
+    Gui.runCommand("CasePreset_Create")
+    wait(500)
+    port = doc.Openings
+    expect(bool(Gui.Control.activeDialog()) and port.isValid() and port.Sketch.AttachmentSupport[0][0] == doc.RightPlane, "it opens the panel, on the wall's plane")
+    field("PresetX").setProperty("value", App.Units.Quantity("20 mm"))
+    settle()
+    expect(port.isValid() and abs(port.Sketch.getDatum("X").Value - 20) < 1e-6, "it can be moved")
+    button(QtWidgets.QDialogButtonBox.Ok)
+    Gui.Selection.clearSelection()
+    Gui.Selection.addSelection(doc.BottomPlane)
+    Gui.runCommand("CasePreset_Create")
+    wait(500)
+    screen = doc.Openings001
+    shown = [field(n).property("value").Value for n in ("PresetX", "PresetY")]
+    expect(abs(shown[0] - 35) < 0.01 and abs(shown[1] + 25) < 0.01, f"it starts in the middle: {shown}")
+    field("Preset").setCurrentText('OLED 1.3" 128 x 64 (Adafruit)')
+    settle()
+    expect(screen.isValid() and field("PostHeight").isVisible() and field("Style").currentText() == "Bevelled" and "OLED" in screen.Label, f"display with posts: {screen.Label}, {screen.Hardware}")
+    field("PresetRotation").setCurrentText("90")
+    field("PresetY").setProperty("value", App.Units.Quantity("-22 mm"))
+    settle()
+    expect(screen.isValid() and screen.Sketch.PresetRotation == "90" and abs(screen.Sketch.getDatum("Y").Value + 22) < 1e-6, "turned and moved")
+    for name in ("Lid", "Tray", "Contents", "Spacers", "Gasket"):
+        doc.getObject(name).ViewObject.Visibility = False
+    shot("presets", "viewIsometric")
+    button(QtWidgets.QDialogButtonBox.Ok)
+    screen.ViewObject.Proxy.doubleClicked(screen.ViewObject)
+    wait(300)
+    field("Preset").setCurrentText("LED 5 mm")
+    settle()
+    expect(screen.CirclesAre == "Openings" and screen.Style == "Open", "a light is a hole again")
+    button(QtWidgets.QDialogButtonBox.Cancel)
+    wait(300)
+    expect("OLED" in screen.Sketch.Preset and screen.isValid() and screen.CirclesAre == "Mounting posts", "cancel brings the display back")
+    doc.undo()
+    doc.undo()
+    wait(300)
+    expect(len(doc.Objects) == before, f"undo removes both {len(doc.Objects)} {before}")
+
+
 def main():
     faulthandler.dump_traceback_later(50, file=log)
     try:
-        {"batteries": batteries, "closures": closures, "boards": boards, "openings": cut_open}.get(os.environ.get("PART"), run)()
+        {"batteries": batteries, "closures": closures, "boards": boards, "openings": cut_open, "presets": ready_made}.get(os.environ.get("PART"), run)()
     except Exception:
         say("FAIL crashed\n" + traceback.format_exc())
     faulthandler.cancel_dump_traceback_later()
