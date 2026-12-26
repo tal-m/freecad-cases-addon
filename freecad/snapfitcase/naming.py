@@ -356,8 +356,11 @@ def for_board(result, p, holes):
             wall = _Wall(side, inside)
             a, b = wall.point(s - width / 2 - 0.6, -0.1, -99), wall.point(s + width / 2 + 0.6, 3.5, 199)
             along_wall.append((kind, Anchor(f"{kind}{i}", none, tuple(map(min, a, b)), tuple(map(max, a, b)))))
+    column = lambda name, f, r, z0, z1: Anchor(name, none, (f.hole.x - r, f.hole.y - r, z0), (f.hole.x + r, f.hole.y + r, z1))
+    in_base = [column(f"Post_{f.hole.name}", f, f.post + 0.1, -99, p.below + 0.1) for f in result.fixings if f.post]
+    in_base += [column(f"Post_{f.hole.name}", f, max(f.off, f.half) + 0.1, -99, result.levels["tray"] + 0.1) for f in result.holders]
     sides = list(zip(("Front", "Right", "Back", "Left"), result.ring.Edges))
-    maps = for_outline(result, result.shell, Outline(result.ring), sides, [a for _k, a in along_wall])
+    maps = for_outline(result, result.shell, Outline(result.ring), sides, in_base + [a for _k, a in along_wall])
 
     # The tray, as seen from the case; its batteries and contacts have their own frame.
     q = Names(result.tray)
@@ -378,9 +381,7 @@ def for_board(result, p, holes):
         for prefix, at in (("Edge", far - c), ("Outer", box)):
             q.give(prefix + name, q.free(lambda f: f.kind == "Plane" and f.normal.dot(out) > 1 - 1e-9 and abs(f.offset - at) < NEAR))
     anchors = [a for k, a in along_wall if k == "Finger"]
-    for f in result.fixings:
-        r = f.boss + 0.1
-        anchors.append(Anchor(f"Post_{f.hole.name}", none, (f.hole.x - r, f.hole.y - r, -99), (f.hole.x + r, f.hole.y + r, 199)))
+    anchors += [column(f"Post_{f.hole.name}", f, f.boss + 0.1, -99, 199) for f in result.fixings + result.holders]
     for end, name in ((-1, "LeftContact"), (1, "RightContact")):
         for i, k in enumerate([k for k in lay.plates if k.end == end], 1):
             a, b = sorted((end * (lay.rail - 0.1), end * (lay.back + 0.4)))

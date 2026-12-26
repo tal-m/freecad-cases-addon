@@ -9,7 +9,7 @@ import traceback
 import FreeCAD as App
 import Part
 import Sketcher
-from freecad.snapfitcase import battery, battery_case, board_case, openings, presets
+from freecad.snapfitcase import battery, battery_case, board, board_case, openings, presets
 from freecad.snapfitcase import case as model
 
 V = App.Vector
@@ -625,6 +625,54 @@ def boards():
     expect(all(o.isValid() for o in doc.Objects), "and recovers")
 
 
+def fastened():
+    """The ways to screw a board case together."""
+    doc = App.newDocument("Fastened")
+    board_sketch(doc, 70, 50)
+    doc.recompute()
+    case = board_case.create(doc, doc.Outline)
+    model.update(doc)
+    base, tray = doc.Base, doc.Tray
+    marks = [build_on(base, "Floor"), build_on(tray, "OuterLeft")]
+    shell = marks[0][0]
+
+    def become(hardware, notes=(), **values):
+        for name, value in values.items():
+            setattr(case, name, value)
+        model.update(doc)
+        lost = [o.Name for o in doc.Objects if not o.isValid()]
+        lost += [sk.Label for first, sk, _pad in marks if named(first.Shape, sk.Label.split("#")[0].removeprefix("On ")) != sk.AttachmentSupport[0][1][0]]
+        clash = max(a.Shape.common(b.Shape).Volume for a, b in ((base, tray), (doc.Lid, tray), (base, doc.Contents), (tray, doc.Contents)))
+        # The pads that were built on the case may touch the screws
+        expect(not lost and clash < 8.1, f"{values}: {lost or ''} {clash:.2f}")
+        expect(all(h in case.Hardware for h in hardware) and all(n in case.Notes for n in notes), f"  {case.Hardware}; {case.Notes}")
+        return {n.split("_")[1] for n in shell.Shape.ElementMap if n.startswith("Post_")}  # those in the base
+
+    posts, through, below = board.POSTS, board.THROUGH, board.NUT_BELOW
+    expect(become(["4 screws M3 x 20", "4 heat-set"]) == set(), "no posts in the base")
+    expect(become(["4 screws M3 x 20", "4 heat-set"], BoardScrews=posts) == {n[5:] for n in doc.BottomOutline.LineNames if n.startswith("Hole_")}, "posts in the base")
+    size = case.Size
+    become(["4 nuts M3"], FastenWith="Nuts")
+    become(["4 nuts M3"], ["not sealed"], BoardScrews=through, GasketThickness=1.6)
+    become(["4 nuts M3"], BoardScrews=below)
+    become(["2 screws M3", "4 nuts M3", "2 heat-set inserts M3"], TrayHeldBy="Screws")
+    become(["2 screws M2.5", "2 heat-set inserts M2.5"], HoldingScrewDiameter=2.5, Closure=model.LATCHES)
+    expect(become(["4 screws", "2 screws M2.5"], BoardScrews=board.UNIT, FastenWith="Heat-set inserts") == {"LeftHolder", "RightHolder"}, "posts at the walls")
+    hidden = board_case.shown(case)
+    expect(hidden["HoldingScrewDiameter"] and hidden["TrayHeldBy"], "settings in use are shown")
+    become(["4 heat-set"], BoardScrews=posts, GasketThickness=0, Closure=model.SNAP)
+    expect(case.Size == size and not board_case.shown(case)["TrayHeldBy"], f"the same case again: {case.Size}")
+    become(["4 screws M3 x 16"], ["too short"], BoardScrewLength=16, BoardToTray=16)
+    case.BoardScrewLength = 40
+    model.update(doc)
+    expect(not case.isValid() and "at most" in case.getStatusString(), f"too long: {case.getStatusString()}")
+    case.BoardScrewLength, case.BoardToBottom = 0, 3
+    model.update(doc)
+    expect(not case.isValid() and "Board to bottom must be at least" in case.getStatusString(), f"no room: {case.getStatusString()}")
+    become(["4 heat-set"], BoardToBottom=8, BoardToTray=13)
+    become(["4 screws"], ["would do"], BoardToTray=14, FastenWith="Nuts", BoardToBottom=5)
+
+
 def drawn(body, face, shapes):
     """A sketch on the plane of a face of a board case, with circles (x, y, radius) and rectangles (x, y, w, h)"""
     sk = body.newObject("Sketcher::SketchObject", face + "Sketch")
@@ -849,8 +897,8 @@ def ready_made():
 
 
 try:
-    for name in os.environ.get("PART", "basics,closures,latches,springs,names,recovery,sources,batteries,boards,openings,openings_others,presets").split(","):
-        {"basics": basics, "closures": closures, "latches": latches, "springs": springs, "names": names, "recovery": recovery, "sources": sources, "batteries": batteries, "boards": boards, "openings": cut_open, "openings_others": cut_others, "presets": ready_made}[name]()
+    for name in os.environ.get("PART", "basics,closures,latches,springs,names,recovery,sources,batteries,boards,fastened,openings,openings_others,presets").split(","):
+        {"basics": basics, "closures": closures, "latches": latches, "springs": springs, "names": names, "recovery": recovery, "sources": sources, "batteries": batteries, "boards": boards, "fastened": fastened, "openings": cut_open, "openings_others": cut_others, "presets": ready_made}[name]()
 except Exception:
     failures += 1
     traceback.print_exc()

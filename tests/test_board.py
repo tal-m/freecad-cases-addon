@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Board case checks.  Run: freecadcmd tests/test_board.py  (VARIANTS=a,b limits)."""
 
+import math
 import os
 import sys
 import time
@@ -68,6 +69,23 @@ VARIANTS = {
     "wanted_size": (board(60, 40, 3), "AA", 2, {}, dict(length_total=90, width_total=70)),
     "fixed": (board(100, 80, 4), "AA", 2, {}, dict(rotation=90, x=15.0, y=0.0)),
     "deep": (board(70, 50, 3.5), "AA", 2, HOOKS, dict(above=30.0, below=20.0, split=30.0)),
+    # Other ways to screw it together
+    "posts": (board(70, 50, 3.5), "AA", 2, {}, dict(route=bo.POSTS)),
+    "posts_nuts": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, **HOOKS), dict(route=bo.POSTS, nuts=True)),
+    "posts_tight": (board(60, 40, 3), "AA", 2, SPRING, dict(route=bo.POSTS)),
+    "posts_n06": (board(80, 60, 4), "AA", 2, N06, dict(route=bo.POSTS, nuts=True, below=10.0)),
+    "posts_middle": (board(100, 80, 4, more=[(35, 47)]), "AA", 4, {}, dict(route=bo.POSTS)),
+    "posts_large": (board(120, 80, 5, 4.3), "D", 2, {}, dict(route=bo.POSTS, below=12.0)),
+    "through": (board(70, 50, 3.5), "AA", 2, {}, dict(route=bo.THROUGH)),
+    "through_nuts": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, **SPRING), dict(route=bo.THROUGH, nuts=True)),
+    "through_small": (board(30, 30, 3, 2.2), "AAA", 2, {}, dict(route=bo.THROUGH, nuts=True)),
+    "through_n06": (board(85, 56, 3.5, 2.7), "AA", 3, dict(clips=True, **N06), dict(route=bo.THROUGH)),
+    "nut_below": (board(70, 50, 3.5), "AA", 2, {}, dict(route=bo.NUT_BELOW)),
+    "nut_below_screws": (board(60, 40, 3), "AA", 2, HOOKS, dict(route=bo.NUT_BELOW, holder=3.0)),
+    "screws": (board(70, 50, 3.5), "AA", 2, {}, dict(holder=3.0)),
+    "screws_m2": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, **SPRING), dict(holder=2.0, nuts=True)),
+    "screws_n06": (board(80, 60, 4), "AA", 2, N06, dict(holder=2.5)),
+    "screws_small": (board(45, 18, 1.8, 2.0), "14500", 1, {}, dict(holder=2.0, nuts=True)),
     "no_tabs": (board(70, 50, 3.5), "AA", 2, {}, dict(above=6.0)),
 }
 
@@ -92,7 +110,10 @@ def check(name, spec):
     e, c = p.shell.engagement, p.shell.clearance
     # Overhangs of the outline case's own parts are its tests' business; here what was added.
     plain = g.build(r.ring, r.shell)
-    expect(overhang(r.base, UP) - overhang(plain.base, UP) < 0.05, f"base overhang {overhang(r.base, UP):.2f}")
+    # Sunk nuts and screw heads have a roof, printed as bridges.
+    sunk = {bo.THROUGH: lambda f: f.head / 2 + 0.2, bo.POSTS: lambda f: f.nut_pocket if p.nuts else 0.0}.get(p.route, lambda f: 0.0)
+    roofs = sum(math.pi * sunk(f) ** 2 for f in r.fixings)
+    expect(overhang(r.base, UP) - overhang(plain.base, UP) < roofs + 0.05, f"base overhang {overhang(r.base, UP):.2f}")
     expect(overhang(r.tray, UP) < 0.05, f"tray overhang {overhang(r.tray, UP):.2f}")
 
     unit = [("tray", r.tray), ("spacers", r.spacers), ("contents", r.contents)]
@@ -101,8 +122,14 @@ def check(name, spec):
             v = common(s, q)
             expect(v < 0.02, f"{a} and {b} overlap by {v:.2f}")
     # Pressed down it rests on the ribs, pulled up the fingers hold it, and it cannot shift.
-    expect(common(moved(r.tray, UP * -0.05), r.base) > 0.3 * len(r.ribs), "ribs do not carry the tray")
-    expect(common(moved(r.tray, UP * (e + 0.15)), r.base) > 0.05 * len(r.fingers), "fingers do not hold the tray")
+    if p.route in bo.IN_ONE:
+        expect(len(r.ribs) == 4 and common(moved(r.tray, UP * -0.05), r.base) > 0.3 * len(r.ribs), "ribs do not carry the tray")
+        expect(len(r.holders) == 2 if p.holder else len(r.fingers) >= 2, "nothing holds the tray")
+    else:
+        expect(not r.ribs and not r.fingers, "ribs or fingers that are not needed")
+        rest = common(moved(r.contents.Solids[0], UP * -0.05), r.base)
+        expect(rest > 0.05 * len(r.fixings) * 3, f"posts do not carry the board {rest:.2f}")
+    expect(common(moved(r.tray, UP * (e + 0.15)), r.base) >= 0.05 * len(r.fingers), "fingers do not hold the tray")
     for d in (V(1, 0, 0), V(0, 1, 0)):
         for sign in (-1, 1):
             expect(common(moved(r.tray, d * sign * (c + 0.1)), r.base) > 0.5, "tray is loose")
@@ -114,18 +141,38 @@ def check(name, spec):
         for q in hit.Solids:
             deep = min(q.BoundBox.XLength, q.BoundBox.YLength)
             expect(q.Volume < 0.01 or deep < e + 0.02, f"tray jams {deep:.2f} mm deep when lifted {d:.1f}")
-        for n, s in unit[1:]:
+        for n, s in unit[1:] if p.route != bo.THROUGH else unit[1:2]:  # there, the screws go out below
             expect(common(moved(s, UP * d), r.base) < 0.02, f"{n} jams when lifted {d:.1f}")
     # Screws and batteries
-    for f in r.fixings:
+    for f in r.fixings + r.holders:
         spot = V(f.hole.x, f.hole.y, r.levels["tray"])
         above = Part.makeCylinder(f.pocket, 60, spot + UP * (f.top + 0.05))
         expect(common(above, r.tray) < 0.02, f"no way in for the nut or insert at {f.hole.name}")
         seat = Part.makeCylinder(f.across - 0.1, f.seat, spot).cut(Part.makeCylinder(f.bore + 0.05, f.seat, spot))
         expect(common(seat, r.tray) > 0.98 * seat.Volume, f"no seat for the nut or insert at {f.hole.name}")
         grip = Part.makeCylinder(f.boss, f.top - f.seat, spot + UP * f.seat).cut(Part.makeCylinder(f.pocket, f.top, spot))
-        expect(common(grip, r.tray) > 0.35 * grip.Volume, f"little plastic around the nut or insert at {f.hole.name}")
-        expect(f.tip >= f.least - 1e-6, "screw too short")
+        expect(f.down or common(grip, r.tray) > 0.35 * grip.Volume, f"little plastic around the nut or insert at {f.hole.name}")
+        expect(f.length >= f.shortest - 1e-6 and (f.down or f.tip >= f.least - 1e-6), "screw too short")
+        # What it holds on to in the base
+        column = lambda radius, z0, z1: Part.makeCylinder(radius, z1 - z0, V(f.hole.x, f.hole.y, z0))
+        if p.route == bo.POSTS or f in r.holders:
+            top = p.below if f in r.fixings else r.levels["tray"]
+            end = f.head_at - f.length
+            if p.nuts and f in r.fixings:
+                expect(-p.shell.bottom - 1e-6 <= end <= f.nut_at - f.nut and p.below - f.nut_at >= bo.ROOF - 1e-6, "nut out of reach")
+                roof = column(f.nut_across - 0.1, f.nut_at + 2 * p.shell.layer, p.below).cut(column(f.bore + 0.05, f.nut_at, p.below))
+                expect(common(roof, r.base) > 0.98 * roof.Volume, "nothing above the nut")
+            else:
+                expect(top - end >= 0.75 * f.insert_length - 1e-6, "too little in the insert")
+                expect(common(column(f.insert_hole / 2 - 0.05, top - f.insert_length, top), r.base) < 0.02, "insert does not fit")
+                ring = column(f.insert_hole / 2 + 1.1, top - f.insert_length, top).cut(column(f.insert_hole / 2 + 0.05, 0, top))
+                expect(common(ring, r.base) > 0.9 * ring.Volume, "little plastic around an insert in the base")
+                floor = column(f.d / 2, -p.shell.bottom, -p.shell.bottom + 0.7)
+                expect(common(floor, r.base) > 0.99 * floor.Volume, "hole through the bottom")
+        if p.route == bo.THROUGH:
+            seat = column(f.head / 2 - 0.05, f.head_at + 2 * p.shell.layer, p.below).cut(column(f.bore + 0.05, f.head_at, p.below))
+            expect(f.head_at - f.head_height >= -p.shell.bottom and common(seat, r.base) > 0.98 * seat.Volume, "nothing for the screw head")
+            expect(common(column(f.head / 2, -9, f.head_at), r.base) < 0.02, "no way in for the screw")
     lay = r.layout
     for y in lay.ys:
         cell = Part.makeCylinder(p.cells.diameter / 2, p.cells.length - 2 * p.cells.nub - 1, V(-p.cells.length / 2 + 0.5 + p.cells.nub, y, lay.axis), V(1, 0, 0))
@@ -164,6 +211,8 @@ def check(name, spec):
         expect(r.raised == 0 and len(r.warnings) == 0, "should need no notes")
     if name in ("tight", "small", "middle_nuts"):
         expect(r.raised > 0 and any("raised" in w for w in r.warnings), "should be raised, with a note")
+    if name in ("posts", "through", "nut_below", "screws", "screws_m2"):
+        expect(not [w for w in r.warnings if "wall" not in w], "should need no notes")
     if name == "fixed":
         expect(r.rotation == 90 and abs(r.offset[0] - 15) < 1e-6, "tray not where it was put")
     if name == "wanted_size":

@@ -198,16 +198,28 @@ floor fills the case and hides the electronics.
 2. Select it and click **Board case**.
 
 From the bottom of the case up there are the board, a loose spacer on each mounting hole, the battery
-tray and the lid. A screw goes from below through the board and the spacer into the tray, into a nut
-or heat-set insert that you put in from above. The size of the circle sets the screw: the largest of
-M2, M2.5, M3, M4 and M5 that fits. Board and tray are then one unit. It stands on ribs in the base and
-clicks under small ridges; to take it out, pull the tray up, bending its spring fingers inward.
+tray and the lid. A screw through each mounting hole clamps them together. The size of the circle sets
+the screw: the largest of M2, M2.5, M3, M4 and M5 that fits.
+
+![Sections through the mounting holes for each way to screw it together](docs/board-screws.png)
+
+| Screws go | Result | Good for |
+|---|---|---|
+| From the board into the tray | Board and tray are one unit. The nuts or inserts go into the tray from above | A sealed bottom, and access to both sides of the board |
+| From the tray into the case | The board stands on posts in the base, with inserts in their tops, or nuts put in from below | The smallest case; everything from above. Sealed with inserts, not with nuts |
+| From below the case into the tray | The same posts, with the screw heads sunk into the bottom | Nuts or inserts that the screws pull tight. The bottom is not sealed |
+| From the tray, nut under the board | One unit, with a loose nut on each screw | No inserts or nut pockets at all |
+
+A unit of board and tray stands on ribs in the base. With **Held in the case by: Snaps** it clicks under
+small ridges; to take it out, pull the tray up, bending its spring fingers inward. With *Screws*, two
+screws beside the board hold it instead, from above into heat-set inserts in posts at the walls. That can make the
+case about 10 mm longer or wider, so if you want no snaps, first consider screws into the case.
 
 | Parameter | Meaning |
 |---|---|
 | Board to bottom | Free height below the board, such as for a display. The sketch is on this side of the board |
 | Board to tray | Free height above the board, and the length of the spacers. The solder tabs of the contacts need a few mm of it |
-| Screw into | Heat-set inserts or nuts, in the tray |
+| Screw into | Heat-set inserts or nuts, in the tray or the posts |
 | Screw length | 0 picks the shortest common length that fits; the panel shows it |
 | Tray position | *Automatic*, or *Manual* with a rotation and an offset from the board's centre |
 | Bottom of the case on the other side | Turns the case over |
@@ -215,7 +227,7 @@ clicks under small ridges; to take it out, pull the tray up, bending its spring 
 | Split height | 0 to choose one |
 
 **Automatic position:** the case is made as small as possible first. For that size, the tray goes
-where the nuts or inserts need no extra height; otherwise the batteries are raised, and a note says
+where the nuts, inserts or screw heads need no extra height; otherwise the batteries are raised, and a note says
 which hole is the reason and by how much. Holes under the battery contacts cannot work at all, so then
 the case grows a little, also with a note.
 

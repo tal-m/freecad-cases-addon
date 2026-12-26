@@ -9,6 +9,7 @@ from . import case as model
 
 FASTENERS = battery_case.FASTENERS
 CONNECTIONS = [battery_case.CONNECTIONS[0], battery_case.CONNECTIONS[2]]
+HOLDING = ["Snaps", "Screws"]
 PLACING = ["Automatic", "Manual"]
 ROTATIONS = ["0", "90", "180", "270"]
 
@@ -27,12 +28,20 @@ PARAMETERS = [
      "distance from its window"),
     ("BoardToTray", "App::PropertyLength", "Board", 13.0,
      "Free height between the board and the battery tray, and the length of the spacers. Leave room for the solder tabs"),
-    ("FastenWith", "App::PropertyEnumeration", "Board", FASTENERS, "What the board's screws hold on to in the tray"),
+    ("BoardScrews", "App::PropertyEnumeration", "Board", board.ROUTES,
+     "From the board into the tray: both are one unit. From the tray into the case: into posts under the board, all from above. "
+     "From below the case into the tray: the same posts, with holes in the bottom. "
+     "From the tray, nut under the board: one unit that comes apart from above"),
+    ("FastenWith", "App::PropertyEnumeration", "Board", FASTENERS, "What the board's screws hold on to, in the tray or the posts"),
     ("BoardScrewLength", "App::PropertyLength", "Board", 0.0,
      "Length of the board's screws without the head; 0 for the shortest common one that fits. The mounting holes set their diameter"),
     ("InsertHole", "App::PropertyLength", "Board", 0.0, "Hole for a heat-set insert; 0 for the usual one"),
     ("InsertLength", "App::PropertyLength", "Board", 0.0, "Length of the heat-set inserts; 0 for the usual one"),
     ("SpacerDiameter", "App::PropertyLength", "Board", 0.0, "Outside diameter of the spacers; 0 to choose one"),
+    ("TrayHeldBy", "App::PropertyEnumeration", "Tray", HOLDING,
+     "What holds the unit of board and tray in the case: spring fingers, or two screws from above into posts at the walls, "
+     "which can make the case a little larger"),
+    ("HoldingScrewDiameter", "App::PropertyLength", "Tray", 3.0, "Nominal diameter of the screws that hold the tray in the case"),
     ("TrayPlacing", "App::PropertyEnumeration", "Tray", PLACING,
      "Automatic: where the case is smallest, and then where the batteries are lowest. Manual: use the values below"),
     ("TrayRotation", "App::PropertyEnumeration", "Tray", ROTATIONS, "Direction of the batteries; 0 is along the sketch's X"),
@@ -59,13 +68,18 @@ PLACES = {"Bottom": "Base", "Front": "Base", "Back": "Base", "Left": "Base", "Ri
 def shown(case):
     """{parameter or group: whether it is used}"""
     latch, manual = case.Closure == model.LATCHES, case.TrayPlacing == PLACING[1]
-    inserts = case.FastenWith == FASTENERS[0]
+    unit, loose_nut = case.BoardScrews in board.IN_ONE, case.BoardScrews == board.NUT_BELOW
+    held = unit and case.TrayHeldBy == HOLDING[1]
+    inserts = held or case.FastenWith == FASTENERS[0] and not loose_nut
     return {
         "Hinge and latches": case.Closure in model.HINGED,
         **{name: latch for name in ("LatchStyle", "ScrewDiameter", "ScrewLength", "TeardropHoles")},
+        "FastenWith": not loose_nut,
+        "TrayHeldBy": unit,
+        "HoldingScrewDiameter": held,
         "InsertHole": inserts,
         "InsertLength": inserts,
-        "NutClearance": latch or not inserts,
+        "NutClearance": latch or case.FastenWith == FASTENERS[1] and not loose_nut,
         "TrayRotation": manual,
         "TrayX": manual,
         "TrayY": manual,
@@ -129,7 +143,9 @@ class BoardCase(model.Case):
             below=obj.BoardToBottom.Value,
             above=obj.BoardToTray.Value,
             floor=obj.TrayThickness.Value,
+            route=obj.BoardScrews,
             nuts=obj.FastenWith == FASTENERS[1],
+            holder=obj.HoldingScrewDiameter.Value if obj.BoardScrews in board.IN_ONE and obj.TrayHeldBy == HOLDING[1] else 0.0,
             insert_hole=obj.InsertHole.Value,
             insert_length=obj.InsertLength.Value,
             screw_length=obj.BoardScrewLength.Value,
