@@ -296,7 +296,7 @@ def names():
     changes += [("Closure", battery.HINGE_SPRING), ("HingeStyle", "Slots inside"), ("HingeEdge", "Left end"), ("CaseLength", 120), ("CaseWidth", 90), ("CaseHeight", 45),
                 ("BatteryType", "18650"), ("BatteryCount", 1), ("Closure", battery.HINGE_LATCH), ("NozzleDiameter", 0.6), ("Closure", battery.SCREWS)]
     follow(doc, case, built, changes)
-    follow(doc, case, built, [("Closure", battery.OPEN), ("Closure", battery.CURVED), ("Closure", battery.HINGE_OUT)])
+    follow(doc, case, built, [("Closure", battery.COVER), ("CoverOpening", "Right end"), ("CoverOpening", "Front"), ("Closure", battery.OPEN), ("Closure", battery.CURVED), ("Closure", battery.HINGE_OUT)])
     path = os.path.join(tempfile.mkdtemp(), "names.FCStd")
     doc.saveAs(path)
     App.closeDocument(doc.Name)
@@ -362,12 +362,12 @@ def batteries():
     expect(case.BatteryType == "AA" and "1 double contact" in case.Contacts, f"starts with two AA: {case.Contacts}")
     expect(near(case.BatterySpacing.Value, 15.8) and near(case.SpringFitted.Value, 4.75), "formulas")
     sizes = {n: getattr(case, n).Value for n in ("ContactWidth", "ContactHeight", "DoubleContactWidth", "ContactThickness", "DimpleHeight", "SpringDiameter", "SpringLength", "SpringCompressed")}
-    expect(list(sizes.values()) == [8, 9, 24, 1, 1.7, 5.2, 8.5, 2.25], f"measured AA contacts: {sizes}")
+    expect(list(sizes.values()) == [10, 9, 24, 1, 1.7, 5.2, 8.5, 2.25], f"measured AA contacts: {sizes}")
     expect(doc.Batteries.Shape.BoundBox.ZMin < doc.Base.Shape.BoundBox.ZMin - 2, "tabs stick out below")
     box = doc.Base.Shape.BoundBox.united(doc.Lid.Shape.BoundBox)
     expect(case.Size == f"{box.XLength:.1f} x {box.YLength:.1f} x {box.ZLength:.1f} mm", f"size: {case.Size}")
 
-    case.ContactWidth = 10
+    case.ContactWidth = 11
     case.BatteryType = "18650"
     doc.recompute()
     usual = battery.contact_defaults(18.6)
@@ -391,7 +391,7 @@ def batteries():
     case.BatteryType = "AAA"
     doc.recompute()
     expect(near(case.BatteryLength.Value, 44.5), "the type applies again once the formula is gone")
-    expect(near(case.DoubleContactWidth.Value, 21) and near(case.DimpleHeight.Value, 1.6), "measured AAA contacts")
+    expect(near(case.ContactWidth.Value, 8) and near(case.DoubleContactWidth.Value, 21) and near(case.DimpleHeight.Value, 1.6), "measured AAA contacts")
 
     kinds = {battery.HINGE_LATCH: "Revolute", battery.HINGE_SCREW: "Revolute", battery.HINGE_IN: "Revolute",
              battery.HINGE_OUT: "Revolute",
@@ -405,6 +405,14 @@ def batteries():
         expect(doc.Clip.Tip.InUse == (closure == battery.HINGE_LATCH), "latch only where needed")
         expect(doc.Lid.Tip.InUse == (closure not in battery.LIDLESS), "lid only where needed")
         expect(asm.solve() == 0 and doc.Lid.Placement.isIdentity(1e-6), "joints agree with the closed lid")
+    case.Closure = battery.COVER
+    for side, way in (("Right end", V(-1, 0, 0)), ("Front", V(0, 1, 0)), ("Bottom", V(0, 0, 1))):
+        case.CoverOpening = side
+        model.update(doc)
+        joint = model._structure(case)[4]["Lid", 0]
+        off = joint.Placement2.Rotation.multVec(V(0, 0, 1))
+        expect(case.isValid() and joint.JointType == "Slider" and (off - way).Length < 1e-6 and ("solder tabs" in case.Notes) == (side != "Bottom"), f"cover open at the {side.lower()}")
+        expect(asm.solve() == 0 and doc.Lid.Placement.isIdentity(1e-6), "joints agree with the closed cover")
     case.GasketThickness = 1.6
     for closure, used in ((battery.CURVED, False), (battery.SLIDE_SNAP, False), (battery.SCREWS, True)):
         case.Closure = closure
@@ -465,7 +473,7 @@ def batteries():
     expect(case.BatteryType == "D" and near(case.ContactWidth.Value, 25), "undo restores the previous sizes")
     doc.redo()
     doc.recompute()
-    expect(case.BatteryType == "AA" and near(case.ContactWidth.Value, 8), "redo applies them again")
+    expect(case.BatteryType == "AA" and near(case.ContactWidth.Value, 10), "redo applies them again")
 
     case.ContactWidth = 12.5
     model.update(doc)

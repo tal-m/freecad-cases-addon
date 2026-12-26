@@ -57,6 +57,7 @@ LABELS = {
     "CaseWidth": "Total width (0 = smallest)",
     "CaseHeight": "Total height (0 = smallest)",
     "HingeEdge": "Hinge edge",
+    "CoverOpening": "Cover leaves bare",
     "HingeStyle": "Hinge style",
     "DimpleHeight": "Dimple height",
     "SpringLength": "Spring length, free",
@@ -84,7 +85,7 @@ def shown(case):
 
 def enabled(case):
     if isinstance(case.Proxy, battery_case.BatteryCase):
-        return {"GasketThickness": case.Closure not in battery_case.battery.SLIDING}
+        return {"GasketThickness": battery_case.gasket_fits(case)}
     return {"SnapEngagement": case.Closure != model.CLIPS}
 
 

@@ -146,9 +146,17 @@ The rest is as for a case from an outline.
 | Hinged lid, inside or outside snap | Snap tabs opposite the hinge |
 | Hinged lid, spring catch | A V-shaped spring on the lid clicks into the wall; push its pad in to open |
 | Hinged lid, latch | Latches on screws opposite the hinge |
-| Cover over the box | Goes over the whole box and snaps in near the bottom |
+| Cover over the box | Goes over the whole box and snaps in near the bottom, or opens at a side: see below |
 | No lid | An open box |
 | No lid, curved sides | Thin walls along each battery curve over it a little; push the battery in and it is held |
+
+![A box that pulls out of its cover](docs/battery-drawer.png)
+
+*Cover leaves bare* sets the side by which the box leaves its cover. With *Bottom* the cover lifts off.
+With any other side the box pulls out like a drawer; hold it by the front, which stands out a little.
+If solder tabs or wires come out through a covered side, the cover gets slots for them, open toward
+the bare side, and a note says so. *Left end* and *Right end* lead the wires out through the drawer's
+front instead.
 
 Curved walls get their thickness from the battery size. *Snap engagement* sets how far they reach over
 the battery: raise it for thinner batteries that fall out, lower it if they are hard to push in.
@@ -196,7 +204,7 @@ roofs of nut pockets and sunk socket caps in battery cases.
 | Part | Material | Orientation |
 |---|---|---|
 | Base | PETG | Floor on the bed |
-| Lid | PETG | Top on the bed (flip it) |
+| Lid | PETG | Top on the bed (flip it); the cover of a drawer stands on its closed end |
 | Clip | PETG | As modelled, standing on its end; print one per position (see *Tab Count*) |
 | Latch | PETG | As modelled, lying on its side; print one per position |
 | Gasket | TPU | As modelled, flat side down |

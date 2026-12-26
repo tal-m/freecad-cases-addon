@@ -68,6 +68,13 @@ VARIANTS = {
     "wide_left": dict(count=1, width_total=90, edge="Left end", height_total=27),
     "no_wiring": dict(count=2, tab_length=0, gasket=1.6),
     "apart": dict(count=3, pitch=20.0, parallel=True),
+    # Covers that open at a side
+    "pull_right": dict(count=3, bare="Right end", gasket=1.6),
+    "pull_left": dict(kind="AAA", count=3, bare="Left end", **WIRES),
+    "pull_front": dict(count=2, bare="Front", length_total=80, width_total=60, height_total=30),
+    "pull_back": dict(count=3, bare="Back", **WIRES),
+    "pull_back_front_wires": dict(count=1, bare="Front", parallel=True, **WIRES),
+    "pull_n06": dict(kind="18650", count=2, bare="Right end", dimple=2.0, **N06),
     "small": dict(count=2, length_total=20, width_total=20, height_total=5),
 }
 
@@ -87,7 +94,7 @@ def lay_split(p, lay):
 
 
 def lay_side(p, lay):
-    y = lay.y1 if p.edge == "Back" else lay.y0
+    y = lay.y1 if (p.bare if b.drawer(p) else p.edge) == "Back" else lay.y0
     return y - math.copysign(p.wire_hole / 2 + 0.4, y)
 
 
@@ -117,14 +124,15 @@ def check(name, p):
             bad.append(text)
 
     up = V(0, 0, 1)
-    gasket = p.gasket if p.closure in b.SEALED else 0
-    for n, s, u in (("base", r.base, up), ("lid", r.lid, up * -1), ("gasket", r.gasket, up), ("clip", r.clip, up)):
+    pull = V(*{"Front": (0, -1, 0), "Back": (0, 1, 0), "Left end": (-1, 0, 0), "Right end": (1, 0, 0)}[p.bare]) if b.drawer(p) else None
+    gasket = p.gasket if b.sealed(p) else 0
+    for n, s, u in (("base", r.base, up), ("lid", r.lid, pull or up * -1), ("gasket", r.gasket, up), ("clip", r.clip, up)):
         expect(s.isValid() and len(s.Solids) == 1 and s.isClosed(), f"{n} not a valid solid")
         o = overhang(s, u)
         # Short roofs: over nut pockets and sunk screw heads, one layer thick skins included.
         roofs = 0
         for f in s.Faces:
-            if f.Surface.TypeId == "Part::GeomPlane":
+            if f.Surface.TypeId == "Part::GeomPlane" and not (pull and n == "lid"):
                 slope = f.normalAt(0, 0).dot(u)
                 box = f.BoundBox
                 if slope < -0.99 and max(box.XLength, box.YLength) < 9.5 and f.Area < 60 and f.Area > 0.05 * max(box.XLength, box.YLength):
@@ -234,7 +242,7 @@ def check(name, p):
         s = lay.out
         yh = 0.0
         a = lay.x0 if s < 0 else lay.x1  # the end wall's inner side
-        if p.closure in (b.HINGE_LATCH, b.HINGE_SPRING):  # it may have moved aside
+        if p.closure in (b.HINGE_LATCH, b.HINGE_SPRING) or pull:  # it may have moved aside
             probe = [y for y in (0.0, lay_side(p, lay)) if r.base.distToShape(Part.makeLine(V(a + s * 0.2, y, hole), V(a + s * (p.side + 0.2), y, hole)))[0] > 0.4]
             expect(probe, "no wire hole")
             yh = probe[0] if probe else 0.0
@@ -282,6 +290,31 @@ def check(name, p):
     m = r.lid_motion
     if lidless:
         pass
+    elif pull:
+        slits = p.tab_length and not p.channels
+        expect(any("solder tabs" in w for w in r.warnings) == bool(slits), "warning about the tabs")
+        aside = lay.channels and "end" not in p.bare
+        expect(any("wires come out" in w for w in r.warnings) == aside, "warning about the wires")
+        parts = [r.contents]
+        if lay.channels:  # a wire that sticks out of the hole
+            z = b._exit_height(p, lay_split(p, lay), False)
+            y = 0.0 if not aside else math.copysign(lay.y1 - p.wire_hole / 2 - 0.4 if p.bare == "Back" else -lay.y0 - p.wire_hole / 2 - 0.4, pull.y)
+            a = lay.x0 if lay.out < 0 else lay.x1
+            parts.append(Part.makeCylinder(p.wire_hole / 2 - 0.05, 60, V(a, y, z), V(lay.out, 0, 0)))
+            expect(common(parts[-1], r.base) < 0.01, "wire hole is not free")
+        for d in (0, 0.3, 1, 3, 10, 40, 90):
+            lid = moved(r.lid, pull * -d)
+            for q in parts:
+                expect(common(q, lid) < 0.01, f"cover hits tabs, batteries or wires at {d}")
+            hit = local(r.base.common(lid)) if d else None
+            deep = max([q.BoundBox.XLength for q in hit.Solids] or [0]) if d and hit.Volume > 1e-6 else 0
+            expect(deep < p.engagement + 0.02, f"cover jams {deep:.2f} at {d}")
+        expect(common(r.base, moved(r.lid, pull * -0.6)) > 0.1, "snap does not hold")
+        expect(common(r.base, moved(r.lid, pull * 0.2)) > 1, "cover has no stop")
+        side = V(pull.y, pull.x, 0)
+        for d in (side * 0.4, side * -0.4, up * 0.4, up * -0.4):
+            expect(common(r.base, moved(r.lid, d)) > 1, "cover is loose")
+        expect((m.Rotation.multVec(up) + pull).Length < 1e-6, "joint direction")
     elif p.closure in b.HINGED:
         expect(90 <= r.lid_angle <= 110, f"lid angle {r.lid_angle:.0f}")
         expect(common(r.base, moved(r.lid, up * 0.6)) > 0.1, "hooks do not hold the lid")
@@ -367,6 +400,8 @@ def main():
     closures = [b.CLOSURES[int(i)] for i in os.environ.get("CLOSURE", "0,1,2,3,4,5,6,7,8,9,10").split(",")]
     for closure in closures:
         for vn in os.environ.get("VARIANTS", ",".join(VARIANTS)).split(","):
+            if vn.startswith("pull") and closure != b.COVER:
+                continue
             try:
                 ok &= check(vn, params(closure=closure, **VARIANTS[vn]))
             except g.CaseError as e:

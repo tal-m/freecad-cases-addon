@@ -85,8 +85,8 @@ SLIDING = (SLIDE_SNAP, SLIDE_SCREW)
 SCREWED = (SCREWS, SLIDE_SCREW, HINGE_SCREW)
 HINGED = (HINGE_SCREW, HINGE_IN, HINGE_OUT, HINGE_SPRING, HINGE_LATCH)
 SNAPPED = (SLIDE_SNAP, HINGE_IN, HINGE_OUT, HINGE_SPRING, COVER)
-SEALED = tuple(k for k in CLOSURES if k not in SLIDING + LIDLESS)  # can have a gasket
 EDGES = {"Back": 90, "Front": 270, "Left end": 180, "Right end": 0}  # where the hinge is
+BARE = ["Bottom", *EDGES]  # the side of the box that a cover leaves bare
 
 ROOM = 0.5  # play of a battery in its bay, on the diameter
 PLAY = 0.25  # of a contact plate in its slot, on the thickness
@@ -98,6 +98,16 @@ SOCKET = {2.0: (3.8, 2.0), 2.5: (4.5, 2.5), 3.0: (5.5, 3.0), 4.0: (7.0, 4.0), 5.
 FLAT = {2.0: 3.8, 2.5: 4.7, 3.0: 5.5, 4.0: 8.4, 5.0: 9.3}
 # Nominal diameter: hole for a heat-set insert, and a common length of the insert
 INSERTS = {2.0: (3.2, 4.0), 2.5: (3.7, 5.0), 3.0: (4.0, 5.0), 4.0: (5.3, 7.0), 5.0: (6.4, 8.0)}
+
+
+def drawer(p):
+    """Whether the box pulls out of its cover sideways."""
+    return p.closure == COVER and p.bare != "Bottom"
+
+
+def sealed(p):
+    """Whether this closure can have a gasket."""
+    return p.closure not in SLIDING + LIDLESS and not drawer(p)
 
 
 def _table(table, d):
@@ -119,9 +129,10 @@ def contact_defaults(d):
     """Contacts for a battery of this diameter: measured ones for AAA and AA, scaled for others."""
     half = lambda v: round(2 * v) / 2
     big, small = max(0.0, d - 14.5), min(1.0, d / 10.5)
-    width, height = half(8 * small + 0.4 * big), half(9 * small + 0.4 * big)
-    # AAA 21 mm, AA 24 mm
-    double = d + 1.3 + width + float(np.interp(d, (10.5, 14.5), (1.2, 0.2)))
+    # AAA 8 x 9 mm and 21 x 9 mm, AA 10 x 9 mm and 24 x 9 mm
+    width = half(float(np.interp(d, (10.5, 14.5), (8, 10))) * small + 0.4 * big)
+    height = half(9 * small + 0.4 * big)
+    double = d + 1.3 + width + float(np.interp(d, (10.5, 14.5), (1.2, -1.8)))
     free = round(8.5 + 0.2 * big, 1)
     return dict(
         width=width,
@@ -151,7 +162,7 @@ class BatteryParams:
     nub: float = 1.0  # how far the plus nub stands out
     # Contacts
     pitch: float = 15.8  # from spring to dimple on a double plate, and between batteries
-    plate_width: float = 8.0
+    plate_width: float = 10.0
     double_width: float = 24.0
     plate_height: float = 9.0
     plate_thickness: float = 1.0  # of the slot it needs, with the folded edges
@@ -184,6 +195,7 @@ class BatteryParams:
     # Closure
     closure: str = SCREWS
     edge: str = "Back"  # with the hinge
+    bare: str = "Bottom"  # side of the box that the cover leaves bare, and leaves by
     slots: bool = False  # tongues on the lid in slots in the wall, instead of hooks outside
     engagement: float = 0.4
     tab_width: float = 12.0
@@ -279,6 +291,7 @@ class Layout:
         _need(p.metal <= p.plate_thickness, "Contact thickness includes the metal, so it cannot be less.")
         _need(p.dimple > p.metal, "Dimple height is measured from the back of the contact, so it must exceed the metal.")
         _need(p.edge in EDGES, "Unknown hinge edge.")
+        _need(p.bare in BARE, "Unknown side for the cover's opening.")
 
         n, c = p.nozzle, p.clearance
         if p.side < 2 * n - 1e-6:
@@ -341,7 +354,9 @@ class Layout:
 
         # Contacts, and the wires to them.  Wires are laid from above: behind the contacts is a
         # trench that is open at the top, and so is the way past them along the side wall.
-        self.out = 1 if p.closure in HINGED and p.edge == "Right end" else -1  # where wires leave
+        # Where wires leave: if possible where a hinge or the front of a drawer is
+        way = p.edge if p.closure in HINGED else p.bare if drawer(p) else ""
+        self.out = 1 if way == "Right end" else -1
         self.plates = self._plates(p)
         self.channels = p.channels and p.wire > 0
         self.run = self.channels and (p.parallel or N % 2 == 1)  # a wire from the far end
@@ -966,6 +981,15 @@ class _Levels:
     ceiling: float  # of the hollow in the lid
     top: float
     drop: float = 0.0  # of the latches
+    under: float = 0.0  # of a cover, below the box
+
+
+def _sleeve(p):
+    """Thickness of the walls of a cover."""
+    return max(3 * p.nozzle, 1.2)
+
+
+GRIP, PLATE = 1.5, 1.6  # how far a drawer's front stands out at the sides, and its extra thickness
 
 
 def _levels(p, lay, head, gasket):
@@ -976,6 +1000,10 @@ def _levels(p, lay, head, gasket):
         return _Levels(0.0, split, split, split, split)
     parting = split + gasket
     ceiling = max(lay.ceiling, parting)
+    if drawer(p):
+        # The box is as high as the batteries, so that the cover slides over them.
+        c = p.clearance
+        return _Levels(0.0, ceiling, ceiling, ceiling, ceiling + c + p.top, under=c + _sleeve(p))
     if p.closure in SLIDING:
         thick = max(p.top, head.lid if head else 0)
         return _Levels(gasket, ceiling, ceiling, ceiling, ceiling + thick)
@@ -1079,8 +1107,11 @@ def _plans(p, lay, inner, head, gasket, exit_beside):
     if kind == CURVED:
         side = max(w, lay.grip.thick)
         return [_Plan(inner, (w, w, side, side))]
+    if drawer(p):
+        around = w + c + _sleeve(p)
+        return [_Plan(inner, (around + GRIP, around + GRIP, around, w + PLATE))]
     if kind == COVER:
-        return [_Plan(inner, (w + c + max(3 * n, 1.2),) * 4)]
+        return [_Plan(inner, (w + c + _sleeve(p),) * 4)]
     if kind == SCREWS:
         zone = 2 * head.radius
         hole = p.wire_hole / 2 + 0.8 + zone if lay.channels else 0.0
@@ -1165,10 +1196,9 @@ def build(p):
     res.layout, res.plates = lay, lay.plates
     n, c, side = p.nozzle, p.clearance, p.side
     gasket = p.gasket
-    if p.closure in SLIDING and gasket > 0:
-        gasket = 0.0
-        res.warnings.append("A sliding lid would drag the gasket along, so there is none.")
-    if p.closure in LIDLESS:
+    if (p.closure in SLIDING or drawer(p)) and gasket > 0:
+        res.warnings.append("A sliding lid or drawer would drag the gasket along, so there is none.")
+    if not sealed(p):
         gasket = 0.0
     p = replace(p, gasket=gasket)
     head = _head(p) if p.closure in SCREWED else None
@@ -1176,9 +1206,9 @@ def build(p):
 
     # Extra height goes below the batteries, where it also makes room for screws and latches.
     lev = _levels(p, lay, head, gasket)
-    least_height = lev.top + p.floor
+    least_height = lev.top + p.floor + lev.under
     for _ in range(12):
-        bottom = max(p.floor, p.height_total - lev.top)
+        bottom = max(p.floor, p.height_total - lev.top - lev.under)
         if abs(bottom - p.bottom) < 1e-7:
             break
         p = replace(p, bottom=bottom)
@@ -1186,8 +1216,8 @@ def build(p):
     split, parting, ceiling, top = lev.split, lev.parting, lev.ceiling, lev.top
     q = _shared(p, gasket, lev)
 
-    # From here on the hinge is at the back.
-    angle = EDGES[p.edge] if hinged else 90
+    # From here on the hinge, or the front of a drawer, is at the back.
+    angle = EDGES[p.edge] if hinged else EDGES[p.bare] if drawer(p) else 90
     to = App.Placement(V(), App.Rotation(V(0, 0, 1), 90 - angle))
     sideways = angle in (0, 180)
     inner = _Rect(lay.x0, lay.x1, lay.y0, lay.y1).turned(to)
@@ -1199,7 +1229,7 @@ def build(p):
     size = [full.x1 - full.x0, full.y1 - full.y0]
     if sideways:
         size, least = size[::-1], least[::-1]
-    res.size = (*size, top + p.bottom)
+    res.size = (*size, top + p.bottom + lev.under)
     for name, wanted, limit in zip(
         ("length", "width", "height"), (p.length_total, p.width_total, p.height_total), (*least, least_height)
     ):
@@ -1230,6 +1260,11 @@ def build(p):
     elif p.closure in LIDLESS:
         base = _lidless(p, lay, plan, cavity, top, res)
         lid = Part.makeBox(1, 1, 1)  # a Body cannot be empty
+    elif drawer(p):
+        base, lid = _drawer(p, lay, s, cavity, split, top, lev.under, res)
+        if not p.channels and p.tab_length > 0:
+            lid = lid.cut([_turned(k, to) for k in _tab_slots(p, lay, lev.under)])
+            res.warnings.append(f"The solder tabs come out of the covered bottom, so the cover has slots for them, open at the {p.bare.lower()}.")
     elif p.closure == COVER:
         base, lid = _cover(p, s, cavity, dome, split, parting, top, res)
     else:
@@ -1239,18 +1274,25 @@ def build(p):
     if marks:
         base = base.cut(marks)
     if lay.channels and p.wire_hole > 0:
-        at_hinge = sideways  # the wires leave at the end with the hinge
+        at_hinge = hinged and sideways  # the wires leave at the end with the hinge
         z = _exit_height(p, split, at_hinge and not p.slots)
         y = 0.0
-        if plan.beside and p.closure in (HINGE_LATCH, HINGE_SPRING) and not sideways:
+        if (drawer(p) or plan.beside and p.closure in (HINGE_LATCH, HINGE_SPRING)) and not sideways:
             y = (inner.y1 - p.wire_hole / 2 - 0.4) * (1 if angle == 90 else -1)
         t = full.turned(to.inverse())
         thick = lay.x0 - t.x0 if lay.out < 0 else t.x1 - lay.x1
-        if p.closure == COVER:
-            wall = c + max(3 * n, 1.2)
-            thick -= wall
+        if p.closure == COVER and not (drawer(p) and sideways):
+            # The wires come out of the left end; let the cover pass them.
+            thick -= c + _sleeve(p) + (GRIP if drawer(p) else 0.0)
             r = p.wire_hole / 2 + 0.5
-            lid = lid.cut(_block(t.x0 - 1, t.x0 + wall, -r, r, -p.bottom - 1, z + 1.5 * r))
+            if drawer(p):
+                y0, y1 = (y - r, 500) if y > 0 else (-500, y + r)
+                low = z - r
+            else:
+                y0, y1, low = -r, r, -p.bottom - 1
+            slot = _block(t.x0 - 1, lay.x0 - thick, y0, y1, low, z + 1.5 * r)
+            lid = lid.cut(_turned(slot, to))
+            res.warnings.append(f"The wires come out of the covered left end, so the cover has a slot for them, open at the {p.bare.lower()}.")
         base = base.cut([_turned(k, to) for k in _wire_exit(p, lay, y, z, thick)])
     # An unused gasket still needs a valid shape, because a Body cannot be empty.
     res.gasket, retainer = _gasket(ring, q, res, gasket or 4 * p.layer)
@@ -1499,11 +1541,83 @@ def _sliding(p, inner, plan, head, split, cavity, res):
     return base, lid
 
 
+def _tab_slots(p, lay, under):
+    """Slots in a drawer's cover, from its opening to the solder tabs, with room for the wires on them."""
+    low, high = -p.bottom - under - 1, -p.bottom
+    far = 500 if p.bare in ("Back", "Right end") else -500
+    cuts = []
+    for q in lay.plates:
+        if not q.terminal:
+            continue
+        y, half = lay.ys[q.cells[0]], p.tab / 2 + 1.0
+        if "end" in p.bare:
+            x = q.end * lay.back + math.copysign(0.6 if q.end * far < 0 else 3.5, -far)
+            cuts.append(_block(x, far, y - half, y + half, low, high))
+        else:
+            y0, y1 = sorted((y - math.copysign(half, far), far))
+            cuts.append(_block(q.end * (lay.back + 0.6), q.end * (lay.back - 3.5), y0, y1, low, high))
+    return cuts
+
+
+def _drawer(p, lay, s, cavity, split, top, under, res):
+    """The box pulls out of a sleeve toward +Y.  The sleeve prints standing on its closed end."""
+    n, c, e, w = p.nozzle, p.clearance, p.engagement, p.side
+    wall, depth, tail, slot = _sleeve(p), e + c, max(2 * p.layer, n), 2 * n
+    _need(w - depth >= n, f"Side wall thickness must be at least {_up(depth + n):.2f} mm for these snaps.")
+    x0, x1, y0, edge = s.x0 - w, s.x1 + w, s.y0 - w, s.y1 + w
+    a = c + wall
+    # The front plate ends level with the floor, which lies on the printer's bed.
+    base = s.outline().prism(w, -p.bottom, split).fuse(
+        [
+            _block(x0, x1, edge - w - 0.1, edge, -p.bottom, split),
+            _block(x0 - a - GRIP, x1 + a + GRIP, edge, edge + PLATE, -p.bottom, top),
+        ]
+    )
+    k = 0.8 * wall  # its corners on the bed are cut at 45 degrees
+    outer = [
+        (x0 - a + k, y0 - a), (x1 + a - k, y0 - a), (x1 + a, y0 - a + k), (x1 + a, edge), (x0 - a, edge), (x0 - a, y0 - a + k)
+    ]
+    low = -p.bottom - under
+    lid = _prism([V(x, y, low) for x, y in outer], V(0, 0, top - low))
+    lid = lid.cut(_block(x0 - c, x1 + c, y0 - c, edge + 1, -p.bottom - c, split + c))
+
+    # Snaps in both sides, near the opening
+    floor, roof = -p.bottom + slot + 1.0, split - slot - 1.0
+    wires = 0  # the side with a slot for them, where the snap has to stay below it
+    if lay.channels and p.wire_hole > 0 and "end" not in p.bare:
+        wires = -1 if p.bare == "Back" else 1
+    length = _snap_length(p, wall, 0.5 * (edge - y0))
+    ridge = edge - tail - depth
+    groove = ridge + min(c, 0.1)
+    root = ridge - length
+    grooves, slits, ridges = [], [], []
+    for side, face in ((-1, x0), (1, x1)):
+        high = roof
+        if side == wires:
+            r = p.wire_hole / 2 + 0.5
+            high = _exit_height(p, split, False) - r - slot - 1.0
+            if high - floor < 4.0:
+                continue  # the other side holds it alone
+        width = min(p.tab_width, high - floor)
+        z0 = floor + (high - floor - width) / 2 if side != wires else floor
+        z1 = z0 + width
+        flat = lambda points, lo, hi: _prism([V(face + side * o, y, lo) for o, y in points], V(0, 0, hi - lo))
+        # The groove goes up to the rim, so that it has no roof.
+        grooves.append(flat([(0.2, groove - depth - 0.2), (-depth, groove), (0.2, groove + depth + 0.2)], z0 - slot / 2, split + 1))
+        ridges.append(flat([(c + 0.3, ridge - depth - 0.3), (-e, ridge), (c + 0.3, ridge + depth + 0.3)], z0, z1))
+        slits += [
+            flat([(0.01, root), (a + 1, root), (a + 1, edge + 1), (0.01, edge + 1)], lo, lo + slot) for lo in (z0 - slot, z1)
+        ]
+    _snap_strain(wall, e, length, res)
+    res.lid_motion = App.Placement(V(), App.Rotation(V(0, 0, 1), V(0, -1, 0)))
+    return base.cut([cavity] + grooves), lid.cut(slits).fuse(ridges)
+
+
 def _cover(p, s, cavity, dome, split, parting, top, res):
     """A lid over the whole box, down to a flange, with snaps in its long sides."""
     n, c, e, w = p.nozzle, p.clearance, p.engagement, p.side
     shell = s.outline()
-    wall = max(3 * n, 1.2)
+    wall = _sleeve(p)
     flange = max(1.0, 3 * p.layer) - (p.bottom - p.floor)
     depth, tail, slot = e + c, max(2 * p.layer, n), 2 * n
     _need(w - depth >= n, f"Side wall thickness must be at least {_up(depth + n):.2f} mm for these snaps.")

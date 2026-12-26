@@ -73,9 +73,11 @@ PARAMETERS = [
     ("BottomThickness", "App::PropertyLength", "Case", 1.2, "Bottom thickness"),
     ("TopThickness", "App::PropertyLength", "Case", 1.6, "Lid thickness; sunk screw heads may need more"),
     ("GasketThickness", "App::PropertyLength", "Case", 0.0,
-     "Thickness of the closed gasket; zero for no gasket. Not for sliding lids"),
+     "Thickness of the closed gasket; zero for no gasket. Not for sliding lids and drawers"),
     ("Closure", "App::PropertyEnumeration", "Closure", battery.CLOSURES,
      "How the lid closes. Without a lid, the sides can be thin walls that curve over the batteries to hold them"),
+    ("CoverOpening", "App::PropertyEnumeration", "Closure", battery.BARE,
+     "Side of the box that the cover leaves bare. Bottom: the cover lifts off. Any other: the box pulls out like a drawer"),
     ("HingeEdge", "App::PropertyEnumeration", "Closure", list(battery.EDGES),
      "Edge of the lid with the hinge. Back and Front run along the batteries"),
     ("HingeStyle", "App::PropertyEnumeration", "Closure", HINGES,
@@ -147,6 +149,11 @@ CONTACT_SIZES = {
 }
 
 
+def gasket_fits(case):
+    slides = case.Closure in battery.SLIDING or case.Closure == battery.COVER and case.CoverOpening != battery.BARE[0]
+    return not slides and case.Closure not in battery.LIDLESS
+
+
 def shown(case):
     """{parameter: whether this closure uses it}"""
     b, closure = battery, case.Closure
@@ -157,6 +164,7 @@ def shown(case):
     nuts = screwed and case.ScrewInto == FASTENERS[1]
     inserts = screwed and not nuts
     return {
+        "CoverOpening": closure == b.COVER,
         "HingeEdge": hinged,
         "HingeStyle": hinged,
         "WireDiameter": wires,
@@ -178,7 +186,7 @@ def shown(case):
         "LatchScrewLength": latch,
         "SnapEngagement": snapped or latch or closure == b.CURVED,
         "TabWidth": closure in b.HINGED or closure == b.COVER,
-        "TabSpacing": closure in b.HINGED or closure == b.COVER,
+        "TabSpacing": closure in b.HINGED or closure == b.COVER and case.CoverOpening == b.BARE[0],
         "BatterySpacing": case.BatteryCount > 1,
         "DoubleContactWidth": case.BatteryCount > 1 and case.Wiring == WIRING[0],
     }
@@ -199,7 +207,7 @@ class BatteryCase(model.Case):
     def uses(obj, part):
         if part == "Lid":
             return obj.Closure not in battery.LIDLESS
-        return obj.GasketThickness.Value > 0 and obj.Closure in battery.SEALED
+        return obj.GasketThickness.Value > 0 and gasket_fits(obj)
 
     def __init__(self, obj):
         obj.Proxy = self
@@ -274,6 +282,7 @@ class BatteryCase(model.Case):
             clearance=obj.FitClearance.Value,
             closure=obj.Closure,
             edge=obj.HingeEdge,
+            bare=obj.CoverOpening,
             slots=obj.HingeStyle == HINGES[1],
             engagement=obj.SnapEngagement.Value,
             tab_width=obj.TabWidth.Value,

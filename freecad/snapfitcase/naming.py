@@ -308,6 +308,8 @@ def for_batteries(result, p):
         middle = (low + high) / 2
         if part == "lid":
             q.level("Top", 1, lambda z: z > high - NEAR)
+            if p.closure == "Cover over the box" and p.bare != "Bottom":
+                q.level("Bottom", -1, lambda z: z < low + NEAR)
             q.level("Underside", -1, lambda z: z < high - 0.1)
             under = min((f.at.z for f in q.faces if q.names.get(f.index) == "Underside"), default=low)
             q.level("Ceiling", -1, lambda z: z > under + NEAR)
