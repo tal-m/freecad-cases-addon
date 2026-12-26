@@ -9,7 +9,7 @@ import traceback
 import FreeCAD as App
 import Part
 import Sketcher
-from freecad.snapfitcase import battery, battery_case
+from freecad.snapfitcase import battery, battery_case, board_case
 from freecad.snapfitcase import case as model
 
 V = App.Vector
@@ -488,9 +488,146 @@ def batteries():
     expect(all(o.isValid() for o in doc.Objects) and "double" not in case.Contacts, "reopens and recomputes")
 
 
+def board_sketch(doc, a, b, inset=3.5, hole=3.2):
+    sk = rectangle(doc, a, b)
+    for i, (x, y) in enumerate(((0, 0), (a, 0), (a, b), (0, b))):
+        dx, dy = inset if x == 0 else -inset, inset if y == 0 else -inset
+        k = sk.addGeometry(Part.Circle(V(x + dx, y + dy, 0), V(0, 0, 1), hole / 2))
+        sk.addConstraint(Sketcher.Constraint("DistanceX", i, 1, k, 3, dx))
+        sk.addConstraint(Sketcher.Constraint("DistanceY", i, 1, k, 3, dy))
+    return sk
+
+
+def line(sketch, name):
+    """(sub-element, start and end in the body's frame) of a named line"""
+    i = sketch.LineNames.index(name)
+    q = sketch.Geometry[i]
+    return f"Edge{i + 1}", sketch.Placement.multVec(q.StartPoint), sketch.Placement.multVec(q.EndPoint)
+
+
+def port(body, face, side, low):
+    """A pocket 5 mm from one named line and 4 mm from another, sketched on the plane of a face."""
+    doc = body.Document
+    plane, outline = doc.getObject(face + "Plane"), doc.getObject(face + "Outline")
+    sk = body.newObject("Sketcher::SketchObject", face + "Port")
+    sk.AttachmentSupport, sk.MapMode = [(plane, "")], "FlatFace"
+    doc.recompute()
+    for name in (side, low):
+        sk.addExternal(outline.Name, line(outline, name)[0])
+    at = [sk.Placement.inverse().multVec(line(outline, n)[1]) for n in (side, low)]
+    sk.addGeometry(Part.Circle(V(at[0].x, at[1].y, 0) + V(-5 if at[0].x > 0 else 5, 4, 0), V(0, 0, 1), 1.0))
+    # Point on object distances to the two lines
+    sk.addConstraint(Sketcher.Constraint("Distance", 0, 3, -3, 5.0))
+    sk.addConstraint(Sketcher.Constraint("Distance", 0, 3, -4, 4.0))
+    sk.addConstraint(Sketcher.Constraint("Radius", 0, 1.0))
+    pocket = body.newObject("PartDesign::Pocket", face + "Hole")
+    pocket.Profile, pocket.Length = sk, 1.0
+    body.Tip = pocket
+    doc.recompute()
+    expect(pocket.isValid() and pocket.Shape.Volume < pocket.BaseFeature.Shape.Volume - 2.5, f"a pocket on the {face} plane")
+    return face, side, low
+
+
+def boards():
+    doc = App.newDocument("Board")
+    sk = board_sketch(doc, 70, 50)
+    doc.recompute()
+    case = board_case.create(doc, sk)
+    model.update(doc)
+    parts = [doc.getObject(n) for n in ("Base", "Lid", "Tray", "Spacers", "Contents")]
+    expect(all(o.isValid() for o in doc.Objects), "everything recomputes cleanly")
+    expect(len(doc.TopologicalSortedObjects) == len(doc.Objects), "no dependency cycles")
+    expect("4 screws M3 x 20" in case.Hardware and not case.Notes and case.TrayAt.startswith("0 degrees"), f"{case.Hardware}; {case.TrayAt}")
+    base, lid, tray = parts[:3]
+    contents = doc.Contents
+    clash = max(a.Shape.common(b.Shape).Volume for a, b in ((base, tray), (lid, tray), (base, contents), (lid, contents), (tray, contents), (base, lid)))
+    expect(clash < 0.02, f"parts sit in place in the assembly ({clash:.3f})")
+    expect(near(contents.Shape.Solids[0].BoundBox.ZMin, 0), "the sketch is on the board's lower side")
+    expect(doc.BoardAssembly.solve() == 0 and tray.Placement.isSame(case.Frame, 1e-6) and lid.Placement.isSame(case.Frame, 1e-6), "joints agree")
+
+    # Planes and outlines
+    for face in board_case.PLACES:
+        plane, outline = doc.getObject(face + "Plane"), doc.getObject(face + "Outline")
+        body = doc.getObject(board_case.PLACES[face])
+        q = named(body.Tip.Shape, {"Bottom": "Bottom", "Top": "Top"}.get(face, "Outer_" + face))
+        q = body.Tip.Shape.getElement(q)
+        n = plane.Placement.Rotation.multVec(V(0, 0, 1))
+        expect(plane in body.Group and abs(n.dot(q.CenterOfMass - plane.Placement.Base)) < 1e-6 and n.dot(q.normalAt(0, 0)) > 0.999, f"{face} plane is on its face")
+        expect(outline.Placement.isSame(plane.Placement, 1e-9) and len(outline.LineNames) == len(outline.Geometry) == len(outline.Shape.Edges), f"{face} outline has {len(outline.LineNames)} named lines")
+    built = [port(base, "Right", "OuterBack", "BoardLower"), port(base, "Bottom", "OuterLeft", "OuterBack"), port(base, "Front", "InnerLeft", "OuterBottom"), port(lid, "Top", "TrayLeft", "TrayFront")]
+    marks = [build_on(tray, n) for n in ("Bottom", "OuterLeft")] + [build_on(base, "Floor"), build_on(lid, "Ceiling")]
+
+    def follow(case, changes):
+        doc = case.Document
+        for key, value in changes:
+            if key in case.PropertiesList:
+                setattr(case, key, value)
+            else:
+                doc.Outline.setDatum(key, value)
+            model.update(doc)
+            lost = [o.Name for o in doc.Objects if not o.isValid()]
+            for face, side, low in built:
+                port_sk, outline = doc.getObject(face + "Port"), doc.getObject(face + "Outline")
+                spot = port_sk.Placement.multVec(port_sk.Geometry[0].Center)
+                for name, gap in ((side, 5), (low, 4)):
+                    a, b = line(outline, name)[1:]
+                    away = (spot - a).cross((b - a).normalize()).Length
+                    if abs(away - gap) > 1e-5 or not port_sk.Placement.isSame(doc.getObject(face + "Plane").Placement, 1e-7):
+                        lost.append(f"{face}:{name} {away:.2f}")
+            for first, sk, pad in marks:
+                name = sk.Label.split("#")[0].removeprefix("On ")
+                if named(first.Shape, name) != sk.AttachmentSupport[0][1][0]:
+                    lost.append("face " + name)
+            expect(not lost, f"sketches after {key} = {value} {lost or ''}")
+
+    follow(case, [("BoardToBottom", 12), ("SideWallThickness", 3), ("GasketThickness", 1.6), ("Closure", model.SPRINGS), ("Closure", model.LATCHES), ("Closure", model.CLIPS), ("HingeStyle", "Slots"),
+                  ("Closure", model.SPRINGS), ("BatteryCount", 3), ("FastenWith", "Nuts"), ("Length", 90), ("CaseWidth", 80), ("BatteryType", "AAA"), ("Reversed", True), ("Reversed", False)])
+
+    # Holes that come and go leave the other lines alone.
+    sk.addGeometry(Part.Circle(V(45, 25, 0), V(0, 0, 1), 1.6))
+    follow(case, [("BoardToTray", 15)])
+    expect(len([n for n in doc.BottomOutline.LineNames if n.startswith("Hole")]) == 5 and "5 " in case.Hardware, "a fifth hole")
+    sk.delGeometry(8)
+    follow(case, [("BoardToTray", 13)])
+    expect(len([n for n in doc.BottomOutline.LineNames if n.startswith("Hole")]) == 4, "and one less")
+
+    # Manual placing
+    follow(case, [("TrayPlacing", "Manual"), ("TrayRotation", "180"), ("TrayY", -4.0)])
+    expect(case.TrayAt == "180 degrees, X 0.00 mm, Y -4.00 mm", f"tray by hand: {case.TrayAt}")
+    follow(case, [("TrayY", 500.0)])
+    expect("limited" in case.Notes, "and a note when it would not fit")
+    follow(case, [("TrayY", 0.0), ("TrayPlacing", "Automatic")])
+
+    sk.Placement = App.Placement(V(5, 6, 7), App.Rotation(V(1, 0, 0), 90))
+    follow(case, [("LatchCount", 2)])
+    c = lid.getGlobalPlacement().multVec(V(0, 0, 1)) - lid.getGlobalPlacement().Base
+    expect((c - V(0, -1, 0)).Length < 1e-6, "follows a moved, tilted sketch")
+
+    path = os.path.join(tempfile.mkdtemp(), "board.FCStd")
+    doc.saveAs(path)
+    App.closeDocument(doc.Name)
+    doc = App.openDocument(path)
+    case, marks = doc.BoardCase, []
+    follow(case, [("BoardToBottom", 9), ("GasketThickness", 0), ("Closure", model.SNAP), ("Length", 75)])
+    doc.RightOutline.touch()
+    doc.recompute()
+    expect(doc.RightOutline.isValid(), "an outline alone recomputes")
+
+    # What cannot work says so, and recovers
+    doc.Outline.Placement = App.Placement()
+    bad = rectangle(doc, 60, 40)
+    doc.recompute()
+    good, case.Source = case.Source, (bad, [""])
+    doc.recompute()
+    expect(not case.isValid() and "mounting hole" in case.getStatusString(), f"no holes: {case.getStatusString()}")
+    case.Source = good
+    model.update(doc)
+    expect(all(o.isValid() for o in doc.Objects), "and recovers")
+
+
 try:
-    for name in os.environ.get("PART", "basics,closures,latches,springs,names,recovery,sources,batteries").split(","):
-        {"basics": basics, "closures": closures, "latches": latches, "springs": springs, "names": names, "recovery": recovery, "sources": sources, "batteries": batteries}[name]()
+    for name in os.environ.get("PART", "basics,closures,latches,springs,names,recovery,sources,batteries,boards").split(","):
+        {"basics": basics, "closures": closures, "latches": latches, "springs": springs, "names": names, "recovery": recovery, "sources": sources, "batteries": batteries, "boards": boards}[name]()
 except Exception:
     failures += 1
     traceback.print_exc()

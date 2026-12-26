@@ -246,14 +246,14 @@ def _spots(kind, tabs, turn, wide, hollow=None):
     ]
 
 
-def for_outline(result, p, outline, sources):
-    """{part: element map} for geometry.build()'s result."""
+def for_outline(result, p, outline, sources, more=()):
+    """{part: element map} for geometry.build()'s result.  more: anchors of other features inside."""
     none = App.Placement()
     parting = p.split_height + p.gasket
     box = outline.face.BoundBox
     inside = box.XMin, box.XMax, box.YMin, box.YMax
     kind = "Latch" if p.hooks and not p.spring else "Catch" if p.hooks else "Clip" if p.clips else "Tab"
-    anchors = _spots(kind, result.tabs, none, 12) + _spots("Hook", result.hooks, none, 4)
+    anchors = list(more) + _spots(kind, result.tabs, none, 12) + _spots("Hook", result.hooks, none, 4)
     maps = {}
     for part in ("base", "lid", "gasket"):
         q = Names(getattr(result, part))
@@ -335,6 +335,61 @@ def for_batteries(result, p):
         q.details(closing + anchors, inside)
         maps[part] = q.map()
     maps["clip"] = _alone(result.clip)
+    return maps
+
+
+# --------------------------------------------------------------------------
+# Cases for a board with batteries
+# --------------------------------------------------------------------------
+
+
+def for_board(result, p, holes):
+    """{part: element map} for board.build()'s result."""
+    from .board import _Wall
+    from .geometry import Outline
+
+    none, lay = App.Placement(), result.layout
+    inside = result.inside
+    along_wall = []
+    for kind, places in (("Rib", result.ribs), ("Finger", result.fingers)):
+        for i, (side, s, width) in enumerate(places, 1):
+            wall = _Wall(side, inside)
+            a, b = wall.point(s - width / 2 - 0.6, -0.1, -99), wall.point(s + width / 2 + 0.6, 3.5, 199)
+            along_wall.append((kind, Anchor(f"{kind}{i}", none, tuple(map(min, a, b)), tuple(map(max, a, b)))))
+    sides = list(zip(("Front", "Right", "Back", "Left"), result.ring.Edges))
+    maps = for_outline(result, result.shell, Outline(result.ring), sides, [a for _k, a in along_wall])
+
+    # The tray, as seen from the case; its batteries and contacts have their own frame.
+    q = Names(result.tray)
+    z = result.levels
+    level = lambda want: lambda at: abs(at - want) < NEAR
+    q.level("Bottom", -1, level(z["tray"]))
+    q.level("Plate", 1, level(z["plate"]))
+    q.level("Floor", 1, level(z["floor"] + max(0.0, lay.lift)))
+    q.level("Rim", 1, lambda at: at > z["floor"] + lay.seat)
+    c = p.shell.clearance
+    x0, x1, y0, y1 = inside
+    side = result.cells.side
+    long, short = lay.back + side, lay.y1 + side
+    for name, out in (("Front", V(0, -1, 0)), ("Back", V(0, 1, 0)), ("Left", V(-1, 0, 0)), ("Right", V(1, 0, 0))):
+        far = V(x1, y1, 0).dot(out) if out.x + out.y > 0 else V(x0, y0, 0).dot(out)
+        turned = result.turn.Rotation.inverted().multVec(out)
+        box = result.turn.Base.dot(out) + (long if abs(turned.x) > 0.5 else short)
+        for prefix, at in (("Edge", far - c), ("Outer", box)):
+            q.give(prefix + name, q.free(lambda f: f.kind == "Plane" and f.normal.dot(out) > 1 - 1e-9 and abs(f.offset - at) < NEAR))
+    anchors = [a for k, a in along_wall if k == "Finger"]
+    for f in result.fixings:
+        r = f.boss + 0.1
+        anchors.append(Anchor(f"Post_{f.hole.name}", none, (f.hole.x - r, f.hole.y - r, -99), (f.hole.x + r, f.hole.y + r, 199)))
+    for end, name in ((-1, "LeftContact"), (1, "RightContact")):
+        for i, k in enumerate([k for k in lay.plates if k.end == end], 1):
+            a, b = sorted((end * (lay.rail - 0.1), end * (lay.back + 0.4)))
+            anchors.append(Anchor(f"{name}{i}", result.turn, (a, k.y0 - 1.5, -99), (b, k.y1 + 1.5, 99)))
+    for i, y in enumerate(lay.ys, 1):
+        half = p.cells.pitch / 2 if p.cells.count > 1 else 99
+        anchors.append(Anchor(f"Battery{i}", result.turn, (-lay.rail, y - half, -99), (lay.rail, y + half, 99)))
+    q.details(anchors, inside)
+    maps["tray"] = q.map()
     return maps
 
 

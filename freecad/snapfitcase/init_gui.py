@@ -4,12 +4,12 @@ import FreeCADGui as Gui
 
 from . import gui
 
-COMMANDS = ["SnapFitCase_Create", "BatteryCase_Create"]
+COMMANDS = ["SnapFitCase_Create", "BatteryCase_Create", "BoardCase_Create"]
 
 
 class CaseWorkbench(Gui.Workbench):
     MenuText = "Case Workbench"
-    ToolTip = "Parametric cases for 3D printing, around an outline or batteries"
+    ToolTip = "Parametric cases for 3D printing, around an outline, batteries, or a circuit board with batteries"
     Icon = gui.ICON
 
     def Initialize(self):
@@ -23,4 +23,5 @@ class CaseWorkbench(Gui.Workbench):
 App.addDocumentObserver(gui.Arranger())
 Gui.addCommand("SnapFitCase_Create", gui.CreateCase())
 Gui.addCommand("BatteryCase_Create", gui.CreateBatteryCase())
+Gui.addCommand("BoardCase_Create", gui.CreateBoardCase())
 Gui.addWorkbench(CaseWorkbench())

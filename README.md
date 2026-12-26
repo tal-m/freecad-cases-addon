@@ -2,12 +2,14 @@
 
 A FreeCAD addon for making 3d-printable snap-fit enclosures
 
-The **Case Workbench** has two buttons:
+The **Case Workbench** has three buttons:
 
 - **Case from outline** turns a closed flat outline into a two-part case. The outline is the
   *inside* of the case.
 - **Battery case** makes a box for 1 to 6 batteries, with slots for their contacts. See
   [Battery cases](#battery-cases).
+- **Board case** holds a circuit board and, above it, a battery tray under one lid. See
+  [Board cases](#board-cases).
 
 Everything updates when the outline or a parameter changes, and nothing needs supports.
 
@@ -182,6 +184,46 @@ as in the FusedFilamentDesign add-on. It needs *Layer height* to match your slic
 
 *Batteries and contacts* in the tree only shows how they fit; don't print it.
 
+## Board cases
+
+![Board and tray lifted out, the tray, the base, and a section](docs/board-case.png)
+
+One box for a circuit board and its batteries. Opening the lid shows only the batteries: the tray's
+floor fills the case and hides the electronics.
+
+1. Draw a sketch with the board's outline, including any free space it needs beside it, and a circle
+   for each mounting hole.
+2. Select it and click **Board case**.
+
+From the bottom of the case up there are the board, a loose spacer on each mounting hole, the battery
+tray and the lid. A screw goes from below through the board and the spacer into the tray, into a nut
+or heat-set insert that you put in from above. The size of the circle sets the screw: the largest of
+M2, M2.5, M3, M4 and M5 that fits. Board and tray are then one unit. It stands on ribs in the base and
+clicks under small ridges; to take it out, pull the tray up, bending its spring fingers inward.
+
+| Parameter | Meaning |
+|---|---|
+| Board to bottom | Free height below the board, such as for a display. The sketch is on this side of the board |
+| Board to tray | Free height above the board, and the length of the spacers. The solder tabs of the contacts need a few mm of it |
+| Screw into | Heat-set inserts or nuts, in the tray |
+| Screw length | 0 picks the shortest common length that fits; the panel shows it |
+| Tray position | *Automatic*, or *Manual* with a rotation and an offset from the board's centre |
+| Bottom of the case on the other side | Turns the case over |
+| Total length and width | 0 for as small as possible |
+| Split height | 0 to choose one |
+
+**Automatic position:** the case is made as small as possible first. For that size, the tray goes
+where the nuts or inserts need no extra height; otherwise the batteries are raised, and a note says
+which hole is the reason and by how much. Holes under the battery contacts cannot work at all, so then
+the case grows a little, also with a note.
+
+**Planes and outlines to sketch on:** the Base has a plane on its bottom and on each wall, and the Lid
+one on its top. On each plane is an outline sketch with the edges of the case, the board and its holes
+or height, and the tray. They are hidden at first. To cut an opening, activate the body, make a sketch
+on the plane, and bring in lines of the outline as external geometry to measure from. The lines keep
+their identity when the case changes; the outline's *LineNames* property says which is which. The
+origin is that of the board sketch.
+
 ## Open and close it in FreeCAD
 
 Double-click *Snap-fit case* or *Battery case* (the assembly) in the tree, then drag the parts with the mouse:
@@ -206,6 +248,8 @@ roofs of nut pockets and sunk socket caps in battery cases.
 | Part | Material | Orientation |
 |---|---|---|
 | Base | PETG | Floor on the bed |
+| Battery tray | PETG | Floor on the bed |
+| Spacers | PETG | Standing |
 | Lid | PETG | Top on the bed (flip it); the cover of a drawer stands on its closed end |
 | Clip | PETG | As modelled, standing on its end; print one per position (see *Tab Count*) |
 | Latch | PETG | As modelled, lying on its side; print one per position |

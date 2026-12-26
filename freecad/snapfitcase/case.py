@@ -65,7 +65,6 @@ PARAMETERS = [
      "Point the screw holes, and a corner of the nut pockets, in each part's printing direction, "
      "instead of ending them in a short bridge"),
 ]
-SHAPES = ("BaseShape", "LidShape", "GasketShape", "ClipShape")
 
 
 # --------------------------------------------------------------------------
@@ -81,6 +80,14 @@ def _plane_frame(position, normal):
 
 def read_source(source, reverse):
     """Return (frame, closed wire in that frame, its named edges, warnings)."""
+    frame, outer, inner, names, warnings = read_wires(source, reverse)
+    if inner:
+        warnings.append("Holes inside the outline are ignored.")
+    return frame, outer, names, warnings
+
+
+def read_wires(source, reverse):
+    """Return (frame, outer wire in that frame, wires inside it, all named edges, warnings)."""
     if not source or not source[0]:
         raise geometry.CaseError("No source shape is set.")
     obj, subs = source[0], [s for s in source[1] if s]
@@ -132,10 +139,11 @@ def read_source(source, reverse):
             inside = area.common(Part.Face(w))
             if inside.Area < 0.999 * Part.Face(w).Area:
                 raise geometry.CaseError("The source has several separate outlines; use one.")
-        warnings.append("Holes inside the outline are ignored.")
-    local = outer.copy()
-    local.Placement = frame.inverse().multiply(local.Placement)
-    return frame, local, naming.edge_names(shape, frame.inverse()), warnings
+    to_local = frame.inverse()
+    local = [w.copy() for w in wires]
+    for w in local:
+        w.Placement = to_local.multiply(w.Placement)
+    return frame, local[0], local[1:], naming.edge_names(shape, to_local), warnings
 
 
 # --------------------------------------------------------------------------
@@ -147,6 +155,7 @@ class Case:
     """A case around an outline.  BatteryCase shares everything but the parameters."""
 
     PARAMETERS = PARAMETERS
+    PARTS = ("Base", "Lid", "Gasket", "Clip")  # each has a Body, and a property with its shape
 
     @staticmethod
     def extra_part(obj):
@@ -185,15 +194,14 @@ class Case:
             obj.addProperty(kind, name, group, text)
             setattr(obj, name, default)
 
-    @staticmethod
-    def _add_results(add):
+    def _add_results(self, add):
         read_only, hidden = 1, 4
         add("App::PropertyString", "Hardware", "Result", "Screws and nuts to buy", read_only)
         add("App::PropertyFloat", "TabStrainPercent", "Result",
             "Estimated peak strain in a tab when it snaps", read_only)
         add("App::PropertyString", "Notes", "Result", "Warnings from the last recompute", read_only)
-        for name in SHAPES:
-            add("Part::PropertyPartShape", name, "Internal", "", hidden)
+        for part in self.PARTS:
+            add("Part::PropertyPartShape", part + "Shape", "Internal", "", hidden)
         add("App::PropertyPlacement", "ClipPlacement", "Internal", "", hidden)
         add("App::PropertyPlacementList", "ClipPlacements", "Internal", "", hidden)
         add("App::PropertyPlacement", "LidMotion", "Internal", "", hidden)
@@ -211,34 +219,18 @@ class Case:
             bottom=obj.BottomThickness.Value,
             top=obj.TopThickness.Value,
             gasket=obj.GasketThickness.Value,
-            clearance=obj.FitClearance.Value,
-            engagement=obj.SnapEngagement.Value,
-            tab_width=obj.TabWidth.Value,
-            tab_spacing=obj.TabSpacing.Value,
-            clips=obj.Closure == CLIPS,
-            hooks=obj.Closure in HINGED,
-            slots=obj.HingeStyle == HINGES[1],
-            spring=obj.Closure == SPRINGS,
-            hinge_side=obj.HingeSide,
-            latch_count=obj.LatchCount,
-            flat_latch=obj.LatchStyle == LATCH_STYLES[1],
-            screw_diameter=obj.ScrewDiameter.Value,
-            screw_length=obj.ScrewLength.Value,
-            nut_clearance=obj.NutClearance.Value,
-            teardrop=obj.TeardropHoles,
+            **closure(obj),
         )
         result = geometry.build(wire, params)
         obj.Frame = frame
         obj.TabCount = len(result.tabs)
         self._store(obj, result, warnings, naming.for_outline(result, params, geometry.Outline(wire), sources))
 
-    @staticmethod
-    def _store(obj, result, warnings, names):
-        for name in SHAPES:
-            part = name.removesuffix("Shape").lower()
-            shape = getattr(result, part)
-            shape.ElementMap = names[part]  # so that sketches stay on their faces
-            setattr(obj, name, shape)
+    def _store(self, obj, result, warnings, names):
+        for part in self.PARTS:
+            shape = getattr(result, part.lower())
+            shape.ElementMap = names[part.lower()]  # so that sketches stay on their faces
+            setattr(obj, part + "Shape", shape)
         obj.ClipPlacements = result.clip_placements
         obj.ClipPlacement = result.clip_placements[0]
         obj.LidMotion = result.lid_motion
@@ -256,6 +248,27 @@ class Case:
 
     def loads(self, state):
         return None
+
+
+def closure(obj):
+    """The parameters of the closure and its fit."""
+    return dict(
+        clearance=obj.FitClearance.Value,
+        engagement=obj.SnapEngagement.Value,
+        tab_width=obj.TabWidth.Value,
+        tab_spacing=obj.TabSpacing.Value,
+        clips=obj.Closure == CLIPS,
+        hooks=obj.Closure in HINGED,
+        slots=obj.HingeStyle == HINGES[1],
+        spring=obj.Closure == SPRINGS,
+        hinge_side=obj.HingeSide,
+        latch_count=obj.LatchCount,
+        flat_latch=obj.LatchStyle == LATCH_STYLES[1],
+        screw_diameter=obj.ScrewDiameter.Value,
+        screw_length=obj.ScrewLength.Value,
+        nut_clearance=obj.NutClearance.Value,
+        teardrop=obj.TeardropHoles,
+    )
 
 
 def in_use(case, part):
@@ -326,7 +339,7 @@ def _structure(case):
             for o in body.Group:
                 if "Case" in o.PropertiesList and "Part" in o.PropertiesList and o.Case == case:
                     bodies[o.Part] = body
-    if not {"Base", "Lid", "Gasket", "Clip"} <= set(bodies):
+    if not set(case.Proxy.PARTS) <= set(bodies):
         return None
     clips = {
         o.CaseIndex: o
@@ -485,6 +498,7 @@ COLOURS = {
     "Lid": (0.55, 0.70, 0.84),
     "Gasket": (0.20, 0.20, 0.22),
     "Clip": (0.93, 0.55, 0.23),
+    "Tray": (0.62, 0.74, 0.55),
 }
 
 
@@ -514,7 +528,7 @@ def assemble(case, name, label):
     asm.addObject(case)
 
     bodies = {}
-    for part in ("Base", "Lid", "Gasket", "Clip"):
+    for part in case.Proxy.PARTS:
         body = doc.addObject("PartDesign::Body", part)
         body.Label = part
         asm.addObject(body)
@@ -534,16 +548,20 @@ def assemble(case, name, label):
 
     ground = joints.newObject("App::FeaturePython", "GroundedJoint")
     JointObject.GroundedJoint(ground, bodies["Base"])
-    gasket = joints.newObject("App::FeaturePython", "GasketFixed")
-    JointObject.Joint(gasket, 0)
-    gasket.Label = "Gasket fixed"
-    # Referring to origins, which never move, instead of faces, which do.
-    gasket.Reference1 = [bodies["Base"], ["", ""]]
-    gasket.Reference2 = [bodies["Gasket"], ["", ""]]
     if App.GuiUp:
         JointObject.ViewProviderGroundedJoint(ground.ViewObject)
-        JointObject.ViewProviderJoint(gasket.ViewObject)
-        gasket.ViewObject.Visibility = False
+    for part in ("Gasket", "Tray"):
+        if part not in bodies:
+            continue
+        fixed = joints.newObject("App::FeaturePython", part + "Fixed")
+        JointObject.Joint(fixed, 0)
+        fixed.Label = part + " fixed"
+        # Referring to origins, which never move, instead of faces, which do.
+        fixed.Reference1 = [bodies["Base"], ["", ""]]
+        fixed.Reference2 = [bodies[part], ["", ""]]
+        if App.GuiUp:
+            JointObject.ViewProviderJoint(fixed.ViewObject)
+            fixed.ViewObject.Visibility = False
     _new_joint(joints, "LidJoint", "Lid", 0, bodies["Base"], bodies["Lid"])
     _new_joint(joints, "ClipJoint", "Clip", 0, bodies["Base"], bodies["Clip"])
     return asm

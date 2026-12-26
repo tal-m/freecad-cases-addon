@@ -192,6 +192,52 @@ def shown(case):
     }
 
 
+def fill_in(obj, name):
+    """Fill in the usual sizes for a newly chosen battery or screw."""
+    if name not in ("BatteryType", "ScrewDiameter") or "ContentsShape" not in obj.PropertiesList:
+        return  # still being created
+    doc = obj.Document
+    if "Restore" in obj.State or doc.Restoring or doc.Transacting:
+        return  # loading, or undo and redo, which bring back the other values themselves
+    if name == "ScrewDiameter":
+        hole, length = battery.insert_defaults(obj.ScrewDiameter.Value)
+        sizes = {"InsertHole": hole, "InsertLength": length}
+    elif obj.BatteryType == CUSTOM:
+        return
+    else:
+        sizes = usual_sizes(obj.BatteryType)
+    for key, value in sizes.items():
+        if not model._has_formula(obj, key):
+            model._put(obj, key, float(value))
+
+
+def cells(obj):
+    """The parameters of the batteries and their contacts."""
+    return dict(
+        diameter=obj.BatteryDiameter.Value,
+        length=obj.BatteryLength.Value,
+        count=obj.BatteryCount,
+        parallel=obj.Wiring == WIRING[1],
+        divider=obj.DividerHeight.Value,
+        nub=obj.NubHeight.Value,
+        pitch=obj.BatterySpacing.Value,
+        plate_width=obj.ContactWidth.Value,
+        double_width=obj.DoubleContactWidth.Value,
+        plate_height=obj.ContactHeight.Value,
+        plate_thickness=obj.ContactThickness.Value,
+        metal=obj.MetalThickness.Value,
+        dimple=obj.DimpleHeight.Value,
+        dimple_base=obj.DimpleBase.Value,
+        dimple_top=obj.DimpleTop.Value,
+        spring_width=obj.SpringDiameter.Value,
+        solid=obj.SpringCompressed.Value,
+        tab=obj.ContactTabWidth.Value,
+        tab_length=obj.ContactTabLength.Value if obj.Connections == CONNECTIONS[0] else 0.0,
+        spring=obj.SpringLength.Value,
+        fitted=obj.SpringFitted.Value,
+    )
+
+
 class BatteryCase(model.Case):
     PARAMETERS = PARAMETERS
 
@@ -227,50 +273,15 @@ class BatteryCase(model.Case):
         add("Part::PropertyPartShape", "ContentsShape", "Internal", "", 4)
 
     def onChanged(self, obj, name):
-        """Fill in the usual sizes for a newly chosen battery or screw."""
-        if name not in ("BatteryType", "ScrewDiameter") or "ContentsShape" not in obj.PropertiesList:
-            return  # still being created
-        doc = obj.Document
-        if "Restore" in obj.State or doc.Restoring or doc.Transacting:
-            return  # loading, or undo and redo, which bring back the other values themselves
-        if name == "ScrewDiameter":
-            hole, length = battery.insert_defaults(obj.ScrewDiameter.Value)
-            sizes = {"InsertHole": hole, "InsertLength": length}
-        elif obj.BatteryType == CUSTOM:
-            return
-        else:
-            sizes = usual_sizes(obj.BatteryType)
-        for key, value in sizes.items():
-            if not model._has_formula(obj, key):
-                model._put(obj, key, float(value))
+        fill_in(obj, name)
 
     def execute(self, obj):
         params = battery.BatteryParams(
-            diameter=obj.BatteryDiameter.Value,
-            length=obj.BatteryLength.Value,
-            count=obj.BatteryCount,
-            parallel=obj.Wiring == WIRING[1],
-            divider=obj.DividerHeight.Value,
-            nub=obj.NubHeight.Value,
-            pitch=obj.BatterySpacing.Value,
-            plate_width=obj.ContactWidth.Value,
-            double_width=obj.DoubleContactWidth.Value,
-            plate_height=obj.ContactHeight.Value,
-            plate_thickness=obj.ContactThickness.Value,
-            metal=obj.MetalThickness.Value,
-            dimple=obj.DimpleHeight.Value,
-            dimple_base=obj.DimpleBase.Value,
-            dimple_top=obj.DimpleTop.Value,
-            spring_width=obj.SpringDiameter.Value,
-            solid=obj.SpringCompressed.Value,
-            tab=obj.ContactTabWidth.Value,
-            tab_length=obj.ContactTabLength.Value if obj.Connections == CONNECTIONS[0] else 0.0,
+            **cells(obj),
             channels=obj.Connections == CONNECTIONS[1],
             length_total=obj.CaseLength.Value,
             width_total=obj.CaseWidth.Value,
             height_total=obj.CaseHeight.Value,
-            spring=obj.SpringLength.Value,
-            fitted=obj.SpringFitted.Value,
             wire=obj.WireDiameter.Value,
             wire_hole=obj.WireHole.Value,
             side=obj.SideWallThickness.Value,

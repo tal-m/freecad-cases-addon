@@ -215,10 +215,59 @@ def closures():
     shot("battery_latch", "viewIsometric")
 
 
+def boards():
+    Gui.getMainWindow().resize(1300, 1150)
+    doc = App.newDocument("GuiBoard")
+    Gui.activateWorkbench("CaseWorkbench")
+    sk = doc.addObject("Sketcher::SketchObject", "Board")
+    p = [App.Vector(x, y) for x, y in ((0, 0), (70, 0), (70, 50), (0, 50))]
+    for i in range(4):
+        sk.addGeometry(Part.LineSegment(p[i], p[(i + 1) % 4]))
+    for x, y in ((3.5, 3.5), (66.5, 3.5), (66.5, 46.5), (3.5, 46.5)):
+        sk.addGeometry(Part.Circle(App.Vector(x, y), App.Vector(0, 0, 1), 1.6))
+    doc.recompute()
+    before = len(doc.Objects)
+    doc.UndoMode = 1
+    Gui.Selection.clearSelection()
+    Gui.Selection.addSelection(sk)
+    Gui.runCommand("BoardCase_Create")
+    wait(500)
+    case = doc.BoardCase
+    expect(bool(Gui.Control.activeDialog()) and case.isValid(), "command opens the panel")
+    expect(not field("TrayX").isVisible() and field("InsertHole").isVisible() and not field("LatchCount").isVisible(), "only fields in use are shown")
+    shot("board", "viewIsometric")
+    field("Closure").setCurrentText("Hinge and spring catch")
+    field("FastenWith").setCurrentText("Nuts")
+    field("GasketThickness").setProperty("value", App.Units.Quantity("1.6 mm"))
+    settle()
+    expect(case.isValid() and "4 nuts M3" in case.Hardware and field("LatchCount").isVisible() and not field("LatchStyle").isVisible(), f"nuts and spring catch: {case.Hardware}")
+    field("BatteryType").setCurrentText("AAA")
+    settle()
+    expect(case.isValid() and abs(case.BatteryLength.Value - 44.5) < 1e-6, "battery type fills in its sizes")
+    field("TrayPlacing").setCurrentText("Manual")
+    field("TrayY").setProperty("value", App.Units.Quantity("-5 mm"))
+    settle()
+    expect(case.isValid() and "Y -5.00" in case.TrayAt and field("TrayY").isVisible(), f"tray by hand, also with a negative offset: {case.TrayAt}")
+    doc.Lid.ViewObject.Visibility = doc.Base.ViewObject.Visibility = False
+    shot("board_inside", "viewIsometric")
+    doc.Lid.ViewObject.Visibility = doc.Base.ViewObject.Visibility = True
+    button(QtWidgets.QDialogButtonBox.Ok)
+    expect(not Gui.Control.activeDialog() and case.isValid(), "OK closes the panel")
+    outline = doc.RightOutline
+    expect(not outline.ViewObject.Visibility and not doc.RightPlane.ViewObject.Visibility, "planes and outlines start hidden")
+    outline.ViewObject.Visibility = doc.BottomOutline.ViewObject.Visibility = doc.RightPlane.ViewObject.Visibility = True
+    doc.Lid.ViewObject.Visibility = False
+    shot("board_outlines", "viewIsometric")
+    expect(outline.ViewObject.TypeId.startswith("SketcherGui::") and len(outline.Shape.Edges) == len(outline.LineNames), f"the outline is a sketch: {outline.ViewObject.TypeId}")
+    doc.undo()
+    wait(300)
+    expect(len(doc.Objects) == before, "one undo removes the whole case")
+
+
 def main():
     faulthandler.dump_traceback_later(50, file=log)
     try:
-        {"batteries": batteries, "closures": closures}.get(os.environ.get("PART"), run)()
+        {"batteries": batteries, "closures": closures, "boards": boards}.get(os.environ.get("PART"), run)()
     except Exception:
         say("FAIL crashed\n" + traceback.format_exc())
     faulthandler.cancel_dump_traceback_later()

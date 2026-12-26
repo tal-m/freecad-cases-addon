@@ -7,11 +7,12 @@ import FreeCAD as App
 import FreeCADGui as Gui
 from PySide import QtCore, QtWidgets
 
-from . import battery_case
+from . import battery_case, board_case
 from . import case as model
 
 ICON = os.path.join(model.ICONS, "SnapFitCase.svg")
 BATTERY_ICON = os.path.join(model.ICONS, "BatteryCase.svg")
+BOARD_ICON = os.path.join(model.ICONS, "BoardCase.svg")
 
 LABELS = {
     "TotalHeight": "Total height",
@@ -71,6 +72,26 @@ LABELS = {
     "InsertHole": "Insert hole diameter",
     "InsertLength": "Insert length",
     "LatchScrewLength": "Latch screw length",
+    # Board case
+    "BoardThickness": "Board thickness",
+    "BoardToBottom": "Board to bottom",
+    "BoardToTray": "Board to tray",
+    "FastenWith": "Screw into",
+    "BoardScrewLength": "Screw length (0 = automatic)",
+    "SpacerDiameter": "Spacer diameter (0 = automatic)",
+    "TrayPlacing": "Position",
+    "TrayRotation": "Rotation (degrees)",
+    "TrayX": "Offset in X",
+    "TrayY": "Offset in Y",
+    "TrayThickness": "Tray thickness",
+}
+# In the panel of a board case
+BOARD_LABELS = {
+    "SplitHeight": "Split height (0 = automatic)",
+    "InsertHole": "Insert hole (0 = usual)",
+    "InsertLength": "Insert length (0 = usual)",
+    "ScrewDiameter": "Latch screw diameter",
+    "ScrewLength": "Latch screw length",
 }
 
 
@@ -78,6 +99,8 @@ def shown(case):
     """{parameter group or parameter: visible} for this case's closure."""
     if isinstance(case.Proxy, battery_case.BatteryCase):
         return battery_case.shown(case)
+    if isinstance(case.Proxy, board_case.BoardCase):
+        return board_case.shown(case)
     latch = case.Closure == model.LATCHES
     names = ("LatchStyle", "ScrewDiameter", "ScrewLength", "NutClearance", "TeardropHoles")
     return {"Hinge and latches": case.Closure in model.HINGED, **{name: latch for name in names}}
@@ -98,7 +121,9 @@ class CasePanel:
         self.inputs = {}
         self.form = QtWidgets.QWidget()
         battery = isinstance(case.Proxy, battery_case.BatteryCase)
-        self.form.setWindowTitle("Battery case" if battery else "Snap-fit case")
+        board = isinstance(case.Proxy, board_case.BoardCase)
+        self.form.setWindowTitle("Board case" if board else "Battery case" if battery else "Snap-fit case")
+        labels = {**LABELS, **BOARD_LABELS} if board else LABELS
         layout = QtWidgets.QVBoxLayout(self.form)
         self.message = QtWidgets.QLabel()
         self.message.setWordWrap(True)
@@ -130,7 +155,7 @@ class CasePanel:
                     widget.setProperty("minimum", default)
                     widget.setProperty("maximum", 6 if name == "BatteryCount" else 99)
                 else:
-                    widget.setProperty("minimum", 0.0)
+                    widget.setProperty("minimum", -999.0 if kind == "App::PropertyDistance" else 0.0)
                     widget.setProperty("singleStep", 1.0 if default >= 5 or name.startswith("Case") else 0.1)
                 widget.setProperty("value", getattr(case, name))
                 binding = Gui.ExpressionBinding(widget)
@@ -146,12 +171,12 @@ class CasePanel:
             widget.setToolTip(tip)
             widget.setObjectName(name)
             self.inputs[name] = widget
-            groups[group].addRow(LABELS[name], widget)
+            groups[group].addRow(labels[name], widget)
         if not battery:
-            self.reverse = QtWidgets.QCheckBox("Build on the other side of the plane")
+            self.reverse = QtWidgets.QCheckBox("Bottom of the case on the other side of the sketch" if board else "Build on the other side of the plane")
             self.reverse.setChecked(case.Reversed)
             self.reverse.toggled.connect(lambda on: self.set("Reversed", on))
-            groups["Case"].addRow(self.reverse)
+            groups["Board" if board else "Case"].addRow(self.reverse)
         layout.addStretch()
         self.timer = QtCore.QTimer(self.form)
         self.timer.setSingleShot(True)
@@ -213,7 +238,7 @@ class CasePanel:
         if not self.case.isValid():
             self.message.setText(f"<b>Cannot build:</b> {self.case.getStatusString()}")
             return False
-        if isinstance(self.case.Proxy, battery_case.BatteryCase):
+        if isinstance(self.case.Proxy, (battery_case.BatteryCase, board_case.BoardCase)):
             text = [f"Needs {self.case.Contacts}" + (f"; {self.case.Hardware}." if self.case.Hardware else ".")]
             text.insert(0, f"Size {self.case.Size}.")
             self.message.setText(" ".join(text + [self.case.Notes]))
@@ -309,6 +334,11 @@ class ViewProviderBattery(ViewProviderCase):
         return BATTERY_ICON
 
 
+class ViewProviderBoard(ViewProviderCase):
+    def getIcon(self):
+        return BOARD_ICON
+
+
 class ViewProviderPart(ViewProviderCase):
     def doubleClicked(self, vobj):
         return edit(vobj.Object.Case)
@@ -338,12 +368,14 @@ class CreateCase:
             and len(Gui.Selection.getSelectionEx()) == 1
         )
 
+    create = staticmethod(model.create)
+
     def Activated(self):
         picked = Gui.Selection.getSelectionEx()[0]
         doc = picked.Document
         doc.openTransaction("Create case")
         try:
-            case = model.create(doc, picked.Object, picked.SubElementNames)
+            case = self.create(doc, picked.Object, picked.SubElementNames)
         except Exception as exc:
             doc.abortTransaction()
             App.Console.PrintError(f"Could not create the case: {exc}\n")
@@ -352,6 +384,18 @@ class CreateCase:
         Gui.Selection.clearSelection()
         Gui.Control.showDialog(CasePanel(case))
         Gui.SendMsgToActiveView("ViewFit")
+
+
+class CreateBoardCase(CreateCase):
+    create = staticmethod(board_case.create)
+
+    def GetResources(self):
+        return {
+            "Pixmap": BOARD_ICON,
+            "MenuText": "Board case",
+            "ToolTip": "Create a case for a circuit board with a battery tray above it. Select a sketch "
+            "with the board's outline and a circle for each mounting hole",
+        }
 
 
 class CreateBatteryCase:

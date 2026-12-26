@@ -425,4 +425,5 @@ def main():
     print("ALL OK" if ok else "SOME FAILED")
 
 
-main()
+if "BATTERY_HELPERS" not in os.environ:  # test_board.py uses the functions above
+    main()
