@@ -91,7 +91,6 @@ BARE = ["Bottom", *EDGES]  # the side of the box that a cover leaves bare
 ROOM = 0.5  # play of a battery in its bay, on the diameter
 PLAY = 0.25  # of a contact plate in its slot, on the thickness
 OVERLAP = 0.8  # of the rails over a plate's edges
-MEMBRANE_NOTE = "pierce the one-layer skin in the screw holes"
 
 # Nominal diameter: head diameter and height, ISO 4762; head diameter, ISO 7046
 SOCKET = {2.0: (3.8, 2.0), 2.5: (4.5, 2.5), 3.0: (5.5, 3.0), 4.0: (7.0, 4.0), 5.0: (8.5, 5.0)}
@@ -726,6 +725,23 @@ def _head(p):
     return _Head(max(grip, dk / 2 + 0.2 + wall), recess, lid)
 
 
+def _bridges(pocket, r, x, y, z, layer):
+    """Cuts that let a pocket's roof at z, with a hole of radius r in it, print without support.
+
+    The first layer (a negative height if the part prints upside down) leaves a slot as wide as the
+    hole, so it is made of plain bridges from wall to wall.  The second closes the slot to a square,
+    with bridges resting on the first, and the round hole follows on that.  This is the "overhanging
+    counterbore trick" of Rahix's Design for 3D-Printing guide and FusedFilamentDesign add-on.
+    """
+    a = r + 0.02  # not quite touching the round hole, which makes for sound solids
+    far = pocket.BoundBox.DiagonalLength
+    z1, z2 = z + layer, z + 2 * layer
+    slot = _block(x - a, x + a, y - far, y + far, min(z, z1), max(z, z1))
+    outline = pocket.copy()
+    outline.translate(V(0, 0, z1 - z))
+    return [slot.common(outline), _block(x - a, x + a, y - a, y + a, min(z, z2), max(z, z2))]
+
+
 def _screw_cuts(p, head, centres, parting, top, res):
     """(cuts in the base, cuts in the lid)"""
     d, c = p.screw, p.clearance
@@ -756,18 +772,18 @@ def _screw_cuts(p, head, centres, parting, top, res):
         if p.nuts:
             size = (flats + 2 * p.nut_clearance) / math.sqrt(3)
             corners = [V(x + size * math.cos(a), y + size * math.sin(a), -p.bottom - 1) for a in (i * math.pi / 3 for i in range(6))]
-            base.append(_prism(corners, V(0, 0, seat + p.bottom + 1)))
-            # One layer is left closed over the pocket, so that its roof prints as a plain bridge.
-            z = seat + p.layer
-            base.append(Part.makeCylinder(r, parting + 1 - z, V(x, y, z)))
+            pocket = _prism(corners, V(0, 0, seat + p.bottom + 1))
+            base += [pocket, *_bridges(pocket, r, x, y, seat, p.layer)]
+            base.append(Part.makeCylinder(r, parting + 1 - seat, V(x, y, seat)))
         else:
             base.append(Part.makeCylinder(p.insert_hole / 2, p.insert_length + 2.0, V(x, y, parting - p.insert_length - 1.0)))
             base.append(Part.makeCylinder(r, parting - end, V(x, y, end)))
         if p.socket_head:
             dk, _k = _table(SOCKET, d)
             z = top - head.recess
-            lid.append(Part.makeCylinder(dk / 2 + 0.2, head.recess + 1, V(x, y, z)))
-            lid.append(Part.makeCylinder(r, z - p.layer - parting + 1, V(x, y, parting - 1)))
+            pocket = Part.makeCylinder(dk / 2 + 0.2, head.recess + 1, V(x, y, z))
+            lid += [pocket, *_bridges(pocket, r, x, y, z, -p.layer)]
+            lid.append(Part.makeCylinder(r, z - parting + 1, V(x, y, parting - 1)))
         else:
             (dk,) = _table(FLAT, d)
             big = dk / 2 + 0.1
@@ -780,8 +796,6 @@ def _screw_cuts(p, head, centres, parting, top, res):
     res.hardware = f"{count} screw{s} M{d:g} x {p.screw_length:g} mm, {kind}, and {count} " + (
         f"nut{s}" if p.nuts else f"heat-set insert{s} M{d:g} x {p.insert_length:g} mm"
     )
-    if p.nuts or p.socket_head:
-        res.warnings.append(f"Before assembly, {MEMBRANE_NOTE}.")
     return base, lid
 
 

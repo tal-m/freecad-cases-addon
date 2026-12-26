@@ -129,7 +129,7 @@ def check(name, p):
     for n, s, u in (("base", r.base, up), ("lid", r.lid, pull or up * -1), ("gasket", r.gasket, up), ("clip", r.clip, up)):
         expect(s.isValid() and len(s.Solids) == 1 and s.isClosed(), f"{n} not a valid solid")
         o = overhang(s, u)
-        # Short roofs: over nut pockets and sunk screw heads, one layer thick skins included.
+        # Short roofs: over nut pockets and sunk screw heads.
         roofs = 0
         for f in s.Faces:
             if f.Surface.TypeId == "Part::GeomPlane" and not (pull and n == "lid"):
@@ -370,7 +370,7 @@ def check(name, p):
             expect(v < 0.05, f"latch hits at {a} degrees: {v:.3f}")
         expect(clip.BoundBox.ZMin > r.base.BoundBox.ZMin - 0.01, "latch below the case")
     if p.closure in b.SCREWED:
-        # The hole is free for the screw, apart from the skins, and the grip is where the tip goes.
+        # The hole is free for the screw, and the grip is where the tip goes.
         head = b._head(p)
         top = r.lid.BoundBox.ZMax
         tip = top - head.recess - p.screw_length
@@ -383,12 +383,23 @@ def check(name, p):
             expect(side, "no hole in the lid")
         for y in side:
             shank = Part.makeCylinder(p.screw / 2, top - tip, V(x1, y, tip))
-            skin = math.pi / 4 * p.screw**2 * p.layer
             v, u = common(shank, near_base), common(shank, near_lid)
-            expect(v <= (skin if p.nuts else 0) + 0.01, f"screw blocked in the base {v:.2f}")
-            expect(u <= (skin if p.socket_head else 0) + 0.01, f"screw blocked in the lid {u:.2f}")
+            expect(v <= 0.01, f"screw blocked in the base {v:.2f}")
+            expect(u <= 0.01, f"screw blocked in the lid {u:.2f}")
             ring = Part.makeCylinder(p.screw / 2 + 0.7, 40, V(x1, y, tip)).cut(Part.makeCylinder(p.screw / 2 + 0.5, 40, V(x1, y, tip)))
             expect(common(ring, near_lid) > 0.1, "nothing under the screw head")
+            # Roofs over nuts and heads: bridges beside a slot, bridges across it, then a round hole
+            roofs = []
+            if p.nuts:
+                roofs.append(("nut", near_base, tip + b._nut(p.screw)[1] + 0.5, p.layer))
+            if p.socket_head:
+                roofs.append(("head", near_lid, top - head.recess, -p.layer))
+            e = p.screw / 2 + p.clearance + 0.05
+            for what, part, z, step in roofs:
+                solid = lambda dx, dy, k: part.isInside(V(x1 + dx, y + dy, z + (k + 0.5) * step), 1e-4, False)
+                got = [[solid(e + 0.15, 0, k), solid(0, e + 0.15, k), solid(e - 0.05, e - 0.05, k)] for k in range(3)]
+                want = [[True, False, False], [True, True, False], [True, True, True]]
+                expect(got == want, f"bridges over the {what}: {got}")
         if r.hooks == []:
             expect(p.closure != b.HINGE_SCREW, "no hooks")
     print(f"{'FAIL' if bad else 'ok  '} {p.closure}/{name} strain={r.strain:.4f} {took:.1f}+{time.time() - t0 - took:.1f}s {'; '.join(bad)} {r.warnings or ''}")

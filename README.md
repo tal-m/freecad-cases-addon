@@ -175,8 +175,10 @@ case.
 **Assembly:** push each contact down its slot until it clicks under the small bumps; the lid also
 holds it down. Seal the tab holes or the wire hole with glue or silicone if you use a gasket.
 
-If nuts or socket caps are used, a one-layer skin closes part of each screw hole so that it
-prints without support. Push the screw or a drill through it.
+The roofs over nuts and sunk socket caps print without support and leave the screw holes open: the
+first layer bridges past the hole on two sides, the second across, and the round hole starts on that.
+This is the [overhanging counterbore trick](https://blog.rahix.de/design-for-3d-printing/#the-overhanging-counterbore-trick),
+as in the FusedFilamentDesign add-on. It needs *Layer height* to match your slicer's.
 
 *Batteries and contacts* in the tree only shows how they fit; don't print it.
 
