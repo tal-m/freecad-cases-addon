@@ -393,6 +393,56 @@ def for_board(result, p, holes):
     return maps
 
 
+# --------------------------------------------------------------------------
+# Openings
+# --------------------------------------------------------------------------
+
+
+def _inner_point(face):
+    """A point on the face itself, not in one of its holes."""
+    if face.isInside(face.CenterOfMass, 1e-5, True):
+        return face.CenterOfMass
+    points, facets = face.tessellate(0.2)
+    a, b, c = (points[i] for i in max(facets, key=lambda t: (points[t[1]] - points[t[0]]).cross(points[t[2]] - points[t[0]]).Length))
+    return (a + b + c) / 3
+
+
+def for_openings(shape, before, spots, top=None):
+    """Element map of a part with openings.  before: the part without them, with its names, which
+    its faces keep; spots: anchors of the openings and posts; top: height of the posts there."""
+    import Part
+
+    q = Names(shape)
+    old = defaultdict(list)
+    for name, element in before.ElementMap.items():
+        if element.startswith("Face"):
+            face = before.getElement(element)
+            old[face.Surface.TypeId.split("::Geom")[-1]].append((name.split(";")[0], Face(0, face), face))
+    kept = defaultdict(list)
+    for f in q.faces:
+        point = _inner_point(shape.Faces[f.index - 1])
+        spot = Part.Vertex(point)
+        for name, was, face in old[f.kind]:
+            if f.kind == "Plane":
+                if was.normal.dot(f.normal) < 1 - 1e-9 or abs(was.offset - f.offset) > NEAR:
+                    continue
+            elif f.kind == "Cylinder" and (abs(was.radius - f.radius) > NEAR or was.convex != f.convex):
+                continue
+            box = face.BoundBox
+            box.enlarge(0.01)
+            if box.isInside(point) and spot.distToShape(face)[0] < NEAR:
+                kept[name].append(f)
+                break
+    for name, faces in kept.items():
+        q.give(name, faces)
+    for a in spots if top else ():
+        into = a.placement.Rotation.multVec(V(0, 0, 1))
+        level = lambda f: f.kind == "Plane" and f.normal.dot(into) > 1 - 1e-9 and abs(a.inverse.multVec(f.at).z - top) < NEAR
+        q.give(a.name + "_Top", q.free(lambda f: level(f) and a.holds(f.at)))
+    q.details(spots, (-1e9, 1e9, -1e9, 1e9))
+    return q.map()
+
+
 def _alone(shape):
     """A clip or latch, in its own frame."""
     q = Names(shape)

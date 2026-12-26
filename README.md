@@ -2,7 +2,7 @@
 
 A FreeCAD addon for making 3d-printable snap-fit enclosures
 
-The **Case Workbench** has three buttons:
+The **Case Workbench** has four buttons:
 
 - **Case from outline** turns a closed flat outline into a two-part case. The outline is the
   *inside* of the case.
@@ -10,6 +10,7 @@ The **Case Workbench** has three buttons:
   [Battery cases](#battery-cases).
 - **Board case** holds a circuit board and, above it, a battery tray under one lid. See
   [Board cases](#board-cases).
+- **Openings** cuts holes and windows in any of these, and adds mounting posts. See [Openings](#openings).
 
 Everything updates when the outline or a parameter changes, and nothing needs supports.
 
@@ -220,9 +221,36 @@ the case grows a little, also with a note.
 **Planes and outlines to sketch on:** the Base has a plane on its bottom and on each wall, and the Lid
 one on its top. On each plane is an outline sketch with the edges of the case, the board and its holes
 or height, and the tray. They are hidden at first. To cut an opening, activate the body, make a sketch
-on the plane, and bring in lines of the outline as external geometry to measure from. The lines keep
+on the plane (see [Openings](#openings)), and bring in lines of the outline as external geometry to measure from. The lines keep
 their identity when the case changes; the outline's *LineNames* property says which is which. The
 origin is that of the board sketch.
+
+## Openings
+
+![The four styles, cut through the middle, and a display's window with mounting posts](docs/openings.png)
+
+For connectors, lights, buttons and displays, in the base or lid of every kind of case:
+
+1. Activate the Base or Lid body and draw a sketch with closed shapes on an outside plane or face.
+2. Select the sketch and click **Openings**.
+
+All shapes in one sketch get the same style; use another sketch for another style.
+
+| Style | Result |
+|---|---|
+| Open | Straight through the wall |
+| Bevelled | Wider at the outside, at 45°, so that a plug's housing gets closer |
+| Window | A ledge inside to glue a clear pane on; the panel shows the pane's size. In a thin wall it gets a frame |
+| Thin skin | Closed outside, with only two layers left (one line in a side wall), for a light to shine through |
+
+With **Circles are: Mounting posts**, circles become posts inside the case instead, for the mounting
+holes of a display or small board. The size of the circle sets the screw, from M2 to M5. The screws go
+into heat-set inserts or, as self-tapping ones, straight into the plastic.
+
+Posts, frames and pockets in side walls have 45° slopes, so they print without supports. The upper edge
+of an opening in a side wall is a bridge, so very wide ones are better in the bottom or top.
+Notes in the panel tell when an opening is not on a flat wall, when a rib, latch, lid or the battery tray is
+right behind or in front of it, and when a post runs into another part.
 
 ## Open and close it in FreeCAD
 

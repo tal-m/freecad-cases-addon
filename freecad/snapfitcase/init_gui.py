@@ -4,7 +4,7 @@ import FreeCADGui as Gui
 
 from . import gui
 
-COMMANDS = ["SnapFitCase_Create", "BatteryCase_Create", "BoardCase_Create"]
+COMMANDS = ["SnapFitCase_Create", "BatteryCase_Create", "BoardCase_Create", "CaseOpenings_Create"]
 
 
 class CaseWorkbench(Gui.Workbench):
@@ -24,4 +24,5 @@ App.addDocumentObserver(gui.Arranger())
 Gui.addCommand("SnapFitCase_Create", gui.CreateCase())
 Gui.addCommand("BatteryCase_Create", gui.CreateBatteryCase())
 Gui.addCommand("BoardCase_Create", gui.CreateBoardCase())
+Gui.addCommand("CaseOpenings_Create", gui.CreateOpenings())
 Gui.addWorkbench(CaseWorkbench())

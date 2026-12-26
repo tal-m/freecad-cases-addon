@@ -7,12 +7,13 @@ import FreeCAD as App
 import FreeCADGui as Gui
 from PySide import QtCore, QtWidgets
 
-from . import battery_case, board_case
+from . import battery_case, board_case, openings
 from . import case as model
 
 ICON = os.path.join(model.ICONS, "SnapFitCase.svg")
 BATTERY_ICON = os.path.join(model.ICONS, "BatteryCase.svg")
 BOARD_ICON = os.path.join(model.ICONS, "BoardCase.svg")
+OPENINGS_ICON = os.path.join(model.ICONS, "Openings.svg")
 
 LABELS = {
     "TotalHeight": "Total height",
@@ -84,6 +85,17 @@ LABELS = {
     "TrayX": "Offset in X",
     "TrayY": "Offset in Y",
     "TrayThickness": "Tray thickness",
+    # Openings
+    "Style": "Style",
+    "BevelWidth": "Bevel width (0 = widest)",
+    "PaneThickness": "Pane thickness",
+    "PaneLedge": "Pane ledge",
+    "SkinThickness": "Skin thickness (0 = thinnest)",
+    "CirclesAre": "Circles are",
+    "PostHeight": "Post height",
+    "PostFastener": "Screw into",
+    "PostInsertHole": "Insert hole (0 = usual)",
+    "PostInsertLength": "Insert length (0 = usual)",
 }
 # In the panel of a board case
 BOARD_LABELS = {
@@ -101,12 +113,16 @@ def shown(case):
         return battery_case.shown(case)
     if isinstance(case.Proxy, board_case.BoardCase):
         return board_case.shown(case)
+    if isinstance(case.Proxy, openings.Openings):
+        return openings.shown(case)
     latch = case.Closure == model.LATCHES
     names = ("LatchStyle", "ScrewDiameter", "ScrewLength", "NutClearance", "TeardropHoles")
     return {"Hinge and latches": case.Closure in model.HINGED, **{name: latch for name in names}}
 
 
 def enabled(case):
+    if isinstance(case.Proxy, openings.Openings):
+        return {}
     if isinstance(case.Proxy, battery_case.BatteryCase):
         return {"GasketThickness": battery_case.gasket_fits(case)}
     return {"SnapEngagement": case.Closure != model.CLIPS}
@@ -172,7 +188,7 @@ class CasePanel:
             widget.setObjectName(name)
             self.inputs[name] = widget
             groups[group].addRow(labels[name], widget)
-        if not battery:
+        if "Reversed" in case.PropertiesList:
             self.reverse = QtWidgets.QCheckBox("Bottom of the case on the other side of the sketch" if board else "Build on the other side of the plane")
             self.reverse.setChecked(case.Reversed)
             self.reverse.toggled.connect(lambda on: self.set("Reversed", on))
@@ -271,6 +287,34 @@ class CasePanel:
         return True
 
 
+class OpeningsPanel(CasePanel):
+    """The same for the openings of one sketch."""
+
+    def __init__(self, obj):
+        super().__init__(obj)
+        self.form.setWindowTitle("Openings")
+
+    def recompute(self):
+        self.doc.recompute()
+        self.report()
+
+    def report(self):
+        if not self.case.isValid():
+            return super().report()
+        needs = f"Needs {self.case.Hardware}. " if self.case.Hardware else ""
+        self.message.setText(needs + self.case.Notes)
+        self.message.setVisible(bool(needs or self.case.Notes))
+        return True
+
+
+def edit_openings(obj):
+    if Gui.Control.activeDialog():
+        return False
+    obj.Document.openTransaction("Edit openings")
+    Gui.Control.showDialog(OpeningsPanel(obj))
+    return True
+
+
 def edit(case):
     if Gui.Control.activeDialog():
         return False
@@ -350,6 +394,56 @@ class ViewProviderPart(ViewProviderCase):
 class ViewProviderContents(ViewProviderPart):
     def getIcon(self):
         return BATTERY_ICON
+
+
+class ViewProviderOpenings(ViewProviderCase):
+    def getIcon(self):
+        return OPENINGS_ICON
+
+    def claimChildren(self):
+        return [self.sketch] if getattr(self, "sketch", None) else []
+
+    def attach(self, vobj):
+        self.sketch = getattr(vobj.Object, "Sketch", None)
+
+    def updateData(self, obj, name):
+        if name == "Sketch":
+            self.sketch = obj.Sketch
+
+    def doubleClicked(self, vobj):
+        return edit_openings(vobj.Object)
+
+    def setupContextMenu(self, vobj, menu):
+        menu.addAction("Edit openings").triggered.connect(lambda: edit_openings(vobj.Object))
+
+
+class CreateOpenings:
+    def GetResources(self):
+        return {
+            "Pixmap": OPENINGS_ICON,
+            "MenuText": "Openings",
+            "ToolTip": "Cut openings, or add mounting posts, from a sketch on an outside face of a case's Base or Lid",
+        }
+
+    def IsActive(self):
+        if App.ActiveDocument is None or Gui.Control.activeDialog():
+            return False
+        picked = Gui.Selection.getSelection()
+        return len(picked) == 1 and openings.owner(picked[0]) is not None
+
+    def Activated(self):
+        sketch = Gui.Selection.getSelection()[0]
+        doc = sketch.Document
+        doc.openTransaction("Create openings")
+        try:
+            obj = openings.create(sketch)
+        except Exception as exc:
+            doc.abortTransaction()
+            App.Console.PrintError(f"Could not create the openings: {exc}\n")
+            return
+        doc.recompute()
+        Gui.Selection.clearSelection()
+        Gui.Control.showDialog(OpeningsPanel(obj))
 
 
 class CreateCase:

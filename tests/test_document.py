@@ -9,7 +9,7 @@ import traceback
 import FreeCAD as App
 import Part
 import Sketcher
-from freecad.snapfitcase import battery, battery_case, board_case
+from freecad.snapfitcase import battery, battery_case, board_case, openings
 from freecad.snapfitcase import case as model
 
 V = App.Vector
@@ -625,9 +625,147 @@ def boards():
     expect(all(o.isValid() for o in doc.Objects), "and recovers")
 
 
+def drawn(body, face, shapes):
+    """A sketch on the plane of a face of a board case, with circles (x, y, radius) and rectangles (x, y, w, h)"""
+    sk = body.newObject("Sketcher::SketchObject", face + "Sketch")
+    sk.AttachmentSupport, sk.MapMode = [(body.Document.getObject(face + "Plane"), "")], "FlatFace"
+    for q in shapes:
+        if len(q) == 3:
+            sk.addGeometry(Part.Circle(V(*q[:2], 0), V(0, 0, 1), q[2]))
+        else:
+            x, y, w, h = q
+            p = [V(x, y), V(x + w, y), V(x + w, y + h), V(x, y + h)]
+            for i in range(4):
+                sk.addGeometry(Part.LineSegment(p[i], p[(i + 1) % 4]))
+    body.Document.recompute()
+    return sk
+
+
+def cut_open():
+    """Openings and posts in the document"""
+    doc = App.newDocument("Openings")
+    sk = board_sketch(doc, 70, 50)
+    doc.recompute()
+    case = board_case.create(doc, sk)
+    case.BoardToBottom = 16
+    model.update(doc)
+    base, lid = doc.Base, doc.Lid
+    volume = base.Shape.Volume
+
+    plug = drawn(base, "Right", [(20, -5, 10, 4)])  # below the board, 20 mm from the sketch's origin
+    usb = openings.create(plug)
+    usb.Style = openings.BEVELLED
+    screen = drawn(base, "Bottom", [(20, -35, 30, 15), (14, -41, 1.6), (56, -41, 1.6), (56, -14, 1.6), (14, -14, 1.6)])
+    display = openings.create(screen)
+    display.Style, display.CirclesAre = openings.WINDOW, "Mounting posts"
+    light = openings.create(drawn(lid, "Top", [(35, 25, 2.5)]))
+    light.Style = openings.SKIN
+    model.update(doc)
+    expect(all(o.isValid() for o in doc.Objects), f"all valid {[(o.Name, o.getStatusString()) for o in doc.Objects if not o.isValid()]}")
+    expect(base.Tip == display and display.BaseFeature == usb and lid.Tip == light, "they follow each other in the body")
+    expect(len(doc.TopologicalSortedObjects) == len(doc.Objects), "no dependency cycles")
+    expect("pane 34.0 x 19.0 x 1 mm" in display.Hardware and "4 heat-set inserts M3" in display.Hardware, display.Hardware)
+    expect(not display.Notes and not usb.Notes and not light.Notes, f"no warnings {display.Notes}{usb.Notes}{light.Notes}")
+    expect(len(base.Shape.Solids) == 1 and not near(base.Shape.Volume, volume), "one piece")
+    # Where they are: measured from the board sketch's origin, whatever the walls are
+    x = doc.RightPlane.Placement.Base.x
+    hole = lambda y, z: base.Tip.Shape.common(Part.makeLine(V(x - 1.9, y, z), V(x + 1, y, z))).Length
+    frame_z = case.BoardToBottom.Value
+    expect(hole(25, frame_z - 3) < 1e-6 and hole(35, frame_z - 3) > 1, "20 to 30 mm along the wall")
+    named_faces = {e for e in display.Shape.ElementMap.values() if e.startswith("Face")}
+    bare = [i for i in range(1, len(display.Shape.Faces) + 1) if f"Face{i}" not in named_faces]
+    kinds = {n.split(";")[0] for n in display.Shape.ElementMap}
+    expect({"Floor", "Bottom", "Rim", "Outer_Right"} <= kinds, "the case's faces keep their names")
+    expect(sum(n.startswith(display.Name + "_g") and "_up" in n for n in kinds if "__" not in n) >= 4, f"and new ones are named after the sketch {sorted(n for n in kinds if n.startswith(display.Name) and '__' not in n)[:8]}")
+    expect(not bare, f"faces have names {len(named_faces)} {[(display.Shape.Faces[i - 1].Surface.TypeId, tuple(round(c, 1) for c in display.Shape.Faces[i - 1].CenterOfMass)) for i in bare]}")
+
+    # A sketch on the cut part itself, not on the untouched shell before it
+    tops = [(round(f.CenterOfMass.x, 1), i) for i, f in enumerate(display.Shape.Faces, 1)
+            if f.Surface.TypeId == "Part::GeomPlane" and f.normalAt(0, 0).z > 0.99 and abs(f.CenterOfMass.z - 5) < 1e-3]
+    expect(len(tops) == 4, f"four posts, 5 mm above the floor: {tops}")
+    late = base.newObject("Sketcher::SketchObject", "Late")
+    late.AttachmentSupport, late.MapMode = [(display, f"Face{min(tops)[1]}")], "FlatFace"
+    doc.recompute()
+
+    def follow(changes):
+        for obj, key, value in changes:
+            setattr(obj, key, value)
+            model.update(obj.Document)
+            d = obj.Document
+            bad = [(o.Name, o.getStatusString()) for o in d.Objects if not o.isValid()]
+            at = d.Late.Placement.Base.z
+            if abs(at - d.getObject(display_name).PostHeight.Value) > 1e-4 or "?" in str(d.Late.AttachmentSupport):
+                bad.append(("Late", round(at, 2), d.Late.AttachmentSupport))
+            expect(not bad, f"after {key} = {value} {bad or ''}")
+
+    display_name = display.Name
+    follow([(display, "PostHeight", 7), (case, "SideWallThickness", 3), (case, "Closure", model.SPRINGS), (case, "GasketThickness", 1.6), (case, "BatteryCount", 3),
+            (usb, "Style", openings.OPEN), (usb, "Style", openings.WINDOW), (usb, "Style", openings.SKIN), (case, "BottomThickness", 2.4), (case, "Closure", model.LATCHES), (case, "BoardToBottom", 18)])
+    display.PostHeight = 19
+    model.update(doc)
+    expect("runs into the board" in display.Notes, f"posts that are too high: {display.Notes}")
+    follow([(display, "PostHeight", 5)])
+    face = display.Shape.getElement(late.AttachmentSupport[0][1][0]).CenterOfMass
+    for i in range(3):
+        extra = display.Sketch.addGeometry(Part.Circle(V(35 + 6 * i, -10, 0), V(0, 0, 1), 1))
+        display.CirclesAre = "Mounting posts"
+        model.update(doc)
+        now = display.Shape.getElement(late.AttachmentSupport[0][1][0]).CenterOfMass
+        expect(late.isValid() and now.isEqual(face, 1e-4), f"a sketch on a post stays on it with {i + 1} more posts {display.getStatusString()}")
+    for i in range(3):
+        display.Sketch.delGeometry(extra - i)
+    model.update(doc)
+
+    path = os.path.join(tempfile.mkdtemp(), "openings.FCStd")
+    doc.saveAs(path)
+    App.closeDocument(doc.Name)
+    doc = App.openDocument(path)
+    follow([(doc.BoardCase, "SideWallThickness", 2.4), (doc.getObject(display_name), "PaneThickness", 2)])
+
+    # What cannot work says so, and recovers
+    display = doc.getObject(display_name)
+    k = display.Sketch.addGeometry(Part.Circle(V(35, -28, 0), V(0, 0, 1), 0.5))
+    doc.recompute()
+    expect(not display.isValid() and "smallest screw is M2" in display.getStatusString(), f"refuses: {display.getStatusString()}")
+    display.Sketch.delGeometry(k)
+    model.update(doc)
+    expect(all(o.isValid() for o in doc.Objects), "and recovers")
+    expect(openings.owner(doc.BottomOutline) is None and openings.owner(doc.Outline) is None, "outlines and loose sketches are not offered")
+
+
+def cut_others():
+    """Openings in the other kinds of case, with sketches on their faces"""
+    doc = App.newDocument("OtherOpenings")
+    sk = rectangle(doc, 80, 50)
+    doc.recompute()
+    case = model.create(doc, sk)
+    case.TotalHeight, case.SplitHeight = 50, 35
+    model.update(doc)
+    cells = battery_case.create(doc)
+    model.update(doc)
+    for body, name in ((doc.Base, "Outer_g2"), (doc.Lid, "Top"), (cells.InList[0], None)):
+        if name is None:
+            body = next(b for b in model._structure(cells)[2].items() if b[0] == "Lid")[1]
+            name = "Top"
+        first = body.Tip
+        sk = body.newObject("Sketcher::SketchObject", "S")
+        sk.AttachmentSupport, sk.MapMode = [(first, named(first.Shape, name))], "FlatFace"
+        doc.recompute()
+        spot = sk.Placement.inverse().multVec(first.Shape.getElement(named(first.Shape, name)).CenterOfMass)
+        if name != "Top":  # below the lid's skirt
+            spot = sk.Placement.inverse().multVec(V(*first.Shape.getElement(named(first.Shape, name)).CenterOfMass[:2], first.Shape.BoundBox.ZMin + 14))
+        sk.addGeometry(Part.Circle(V(spot.x, spot.y, 0), V(0, 0, 1), 3))
+        for style in openings.STYLES:
+            if style == openings.STYLES[0]:
+                o = openings.create(sk)
+            o.Style = style
+            model.update(doc)
+            expect(o.isValid() and len(o.Shape.Solids) == 1 and not near(o.Shape.Volume, first.Shape.Volume) and not o.Notes, f"{o.Case.Label}, {name}, {style} {o.getStatusString()} {o.Notes}")
+
+
 try:
-    for name in os.environ.get("PART", "basics,closures,latches,springs,names,recovery,sources,batteries,boards").split(","):
-        {"basics": basics, "closures": closures, "latches": latches, "springs": springs, "names": names, "recovery": recovery, "sources": sources, "batteries": batteries, "boards": boards}[name]()
+    for name in os.environ.get("PART", "basics,closures,latches,springs,names,recovery,sources,batteries,boards,openings,openings_others").split(","):
+        {"basics": basics, "closures": closures, "latches": latches, "springs": springs, "names": names, "recovery": recovery, "sources": sources, "batteries": batteries, "boards": boards, "openings": cut_open, "openings_others": cut_others}[name]()
 except Exception:
     failures += 1
     traceback.print_exc()

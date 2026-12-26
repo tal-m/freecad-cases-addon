@@ -264,10 +264,76 @@ def boards():
     expect(len(doc.Objects) == before, "one undo removes the whole case")
 
 
+def cut_open():
+    from freecad.snapfitcase import board_case
+
+    Gui.getMainWindow().resize(1300, 1150)
+    doc = App.newDocument("GuiOpenings")
+    Gui.activateWorkbench("CaseWorkbench")
+    sk = doc.addObject("Sketcher::SketchObject", "Board")
+    p = [App.Vector(x, y) for x, y in ((0, 0), (70, 0), (70, 50), (0, 50))]
+    for i in range(4):
+        sk.addGeometry(Part.LineSegment(p[i], p[(i + 1) % 4]))
+    for x, y in ((3.5, 3.5), (66.5, 3.5), (66.5, 46.5), (3.5, 46.5)):
+        sk.addGeometry(Part.Circle(App.Vector(x, y), App.Vector(0, 0, 1), 1.6))
+    doc.recompute()
+    case = board_case.create(doc, sk)
+    case.BoardToBottom = 16
+    doc.recompute()
+    wait(600)
+    doc.UndoMode = 1
+    front = doc.Base.newObject("Sketcher::SketchObject", "Panel")
+    front.AttachmentSupport, front.MapMode = [(doc.BottomPlane, "")], "FlatFace"
+    for q in ((20, -35, 30, 15),):
+        x, y, w, h = q
+        p = [App.Vector(x, y), App.Vector(x + w, y), App.Vector(x + w, y + h), App.Vector(x, y + h)]
+        for i in range(4):
+            front.addGeometry(Part.LineSegment(p[i], p[(i + 1) % 4]))
+    for x, y in ((17, -38), (53, -38), (53, -17), (17, -17)):
+        front.addGeometry(Part.Circle(App.Vector(x, y), App.Vector(0, 0, 1), 1.6))
+    doc.recompute()
+    before = len(doc.Objects)
+    command = Gui.Command.get("CaseOpenings_Create")
+    Gui.Selection.clearSelection()
+    Gui.Selection.addSelection(sk)
+    expect(not command.isActive(), "not for a sketch outside a case")
+    Gui.Selection.clearSelection()
+    Gui.Selection.addSelection(front)
+    expect(command.isActive(), "for a sketch in the base")
+    Gui.runCommand("CaseOpenings_Create")
+    wait(500)
+    obj = doc.Openings
+    expect(bool(Gui.Control.activeDialog()) and obj.isValid(), "command opens the panel")
+    expect(not field("PaneLedge").isVisible() and not field("PostHeight").isVisible() and field("Style").isVisible(), "only fields in use are shown")
+    expect(obj.ViewObject.Visibility and not doc.BaseShell.ViewObject.Visibility and not front.ViewObject.Visibility, "the cut part replaces the shell")
+    field("Style").setCurrentText("Window")
+    field("CirclesAre").setCurrentText("Mounting posts")
+    field("PostHeight").setProperty("value", App.Units.Quantity("6 mm"))
+    settle()
+    expect(obj.isValid() and field("PaneLedge").isVisible() and field("PostInsertHole").isVisible() and "4 heat-set inserts" in obj.Hardware, f"window and posts: {obj.Hardware}")
+    for name in ("Lid", "Tray", "Contents", "Spacers", "Gasket"):
+        doc.getObject(name).ViewObject.Visibility = False
+    shot("openings_inside", "viewIsometric")
+    shot("openings_below", "viewBottom")
+    button(QtWidgets.QDialogButtonBox.Ok)
+    expect(not Gui.Control.activeDialog() and obj.isValid(), "OK closes the panel")
+    obj.ViewObject.Proxy.doubleClicked(obj.ViewObject)
+    wait(300)
+    field("Style").setCurrentText("Open")
+    settle()
+    button(QtWidgets.QDialogButtonBox.Cancel)
+    wait(300)
+    expect(obj.Style == "Window" and obj.isValid(), "cancel restores the style")
+    doc.undo()
+    wait(300)
+    expect(len(doc.Objects) == before, "undo removes the openings")
+    expect(doc.Base.Tip == doc.BaseShell and doc.BaseShell.ViewObject.Visibility, "and the shell is shown again")
+
+
 def main():
     faulthandler.dump_traceback_later(50, file=log)
     try:
-        {"batteries": batteries, "closures": closures, "boards": boards}.get(os.environ.get("PART"), run)()
+        {"batteries": batteries, "closures": closures, "boards": boards, "openings": cut_open}.get(os.environ.get("PART"), run)()
     except Exception:
         say("FAIL crashed\n" + traceback.format_exc())
     faulthandler.cancel_dump_traceback_later()
