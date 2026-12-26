@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Drags parts of the assembly with the mouse.
 
-Run with: freecad tests/test_drag.py   (env WHICH=snap, clips, latch, slide, hinge or slots; TILT=1; SHOTS=folder)
+Run with: freecad tests/test_drag.py   (env WHICH=snap, clips, latch, spring, slide, hinge or slots; TILT=1; SHOTS=folder)
 """
 
 import faulthandler
@@ -20,7 +20,7 @@ from PySide import QtCore, QtGui, QtWidgets
 V = App.Vector
 OUT = os.environ.get("SHOTS", "/tmp")
 WHICH = os.environ.get("WHICH", "latch")
-KIND = {"snap": model.SNAP, "clips": model.CLIPS, "latch": model.LATCHES}.get(WHICH)
+KIND = {"snap": model.SNAP, "clips": model.CLIPS, "latch": model.LATCHES, "spring": model.SPRINGS}.get(WHICH)
 TILT = os.environ.get("TILT", "") == "1"
 START = time.time()
 log = open(os.path.join(OUT, "gui.log"), "w")
@@ -92,10 +92,12 @@ def run():
     doc.recompute()
     case = model.create(doc, sk)
     case.GasketThickness, case.Closure, case.LatchCount = 1.6, KIND, 2
+    if KIND == model.SPRINGS:
+        case.HingeStyle = "Slots"
     doc.recompute()
     wait(500)  # the further clips are added by themselves
     links = [o for o in doc.Objects if o.TypeId == "App::Link"]
-    expect(len(links) == (case.TabCount - 1 if KIND != model.SNAP else 0), f"{len(links)} copies")
+    expect(len(links) == (case.TabCount - 1 if KIND in (model.CLIPS, model.LATCHES) else 0), f"{len(links)} copies")
     expect(all(o.isValid() for o in doc.Objects), "everything is valid")
 
     def at(x, y, z):
@@ -125,7 +127,7 @@ def run():
     side = ((0, 0, 1), -60), ((1, 0, 0), 80)
     Gui.ActiveDocument.setEdit(doc.SnapFitAssembly.Name)
     closed = App.Placement()
-    if KIND != model.LATCHES:
+    if KIND not in model.HINGED:
         look(*front)
         y = doc.SnapFitCase.LidShape.BoundBox.YMin
 
@@ -145,7 +147,7 @@ def run():
     doc.recompute()
     wait(200)
 
-    if KIND != model.SNAP:
+    if KIND in (model.CLIPS, model.LATCHES):
         carrier = doc.Lid if KIND == model.LATCHES else doc.Base
         home = case.ClipPlacement
         s = doc.Clip.Shape.copy()

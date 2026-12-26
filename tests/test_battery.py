@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Battery case checks.  Run: freecadcmd tests/test_battery.py  (CLOSURE=0..8, VARIANTS=a,b limit)."""
+"""Battery case checks.  Run: freecadcmd tests/test_battery.py  (CLOSURE=0..10, VARIANTS=a,b limit)."""
 
 import math
 import os
@@ -66,6 +66,8 @@ VARIANTS = {
     "long": dict(count=1, length_total=130, slots=True, **WIRES),
     "wide": dict(count=1, width_total=75, height_total=32, **WIRES),
     "wide_left": dict(count=1, width_total=90, edge="Left end", height_total=27),
+    "no_wiring": dict(count=2, tab_length=0, gasket=1.6),
+    "apart": dict(count=3, pitch=20.0, parallel=True),
     "small": dict(count=2, length_total=20, width_total=20, height_total=5),
 }
 
@@ -115,7 +117,7 @@ def check(name, p):
             bad.append(text)
 
     up = V(0, 0, 1)
-    gasket = p.gasket if p.closure not in b.SLIDING else 0
+    gasket = p.gasket if p.closure in b.SEALED else 0
     for n, s, u in (("base", r.base, up), ("lid", r.lid, up * -1), ("gasket", r.gasket, up), ("clip", r.clip, up)):
         expect(s.isValid() and len(s.Solids) == 1 and s.isClosed(), f"{n} not a valid solid")
         o = overhang(s, u)
@@ -134,11 +136,15 @@ def check(name, p):
                     roofs += f.Area
         flat = roofs
         if roofs:
-            if n == "base" and not p.channels:
+            if n == "base" and not p.channels and p.tab_length:
                 roofs = 0 if roofs < 1.3 * 3.2 * len(lay.plates) else roofs  # over the tab holes
             sunk = (n == "base" and p.nuts and p.closure in b.SCREWED) or (n == "lid" and p.socket_head and p.closure in b.SCREWED)
             expect(not roofs or sunk or (p.closure == b.HINGE_LATCH and n in ("base", "lid")), f"{n} has flat roofs {roofs:.1f}")
         expect(o - max(roofs, flat) < 0.05, f"{n} overhang {o - roofs:.2f} mm2")
+    if p.closure in b.LIDLESS:
+        r.lid = moved(r.lid, V(0, 0, 500))  # not used
+        if not p.channels and not p.tab_length:
+            expect(len(r.base.slice(V(0, 0, 1), -0.7 * p.bottom)) == 1, "holes in the floor")
     expect(common(r.base, r.lid) < 0.01, f"base/lid collide {common(r.base, r.lid):.3f}")
     for n, s in (("base", r.base), ("lid", r.lid)):
         expect(common(s, r.contents) < 0.01, f"{n} touches the batteries or contacts {common(s, r.contents):.3f}")
@@ -147,7 +153,8 @@ def check(name, p):
         expect(common(r.gasket, r.contents) < 0.01, "gasket touches the contents")
 
     # Outside size
-    everything = [r.base, r.lid]
+    lidless = p.closure in b.LIDLESS
+    everything = [r.base] if lidless else [r.base, r.lid]
     if p.closure == b.HINGE_LATCH:
         for place in r.clip_placements:
             k = r.clip.copy()
@@ -181,7 +188,7 @@ def check(name, p):
             t = moved(s, V(-q.end * b.PLAY / 2, 0, lift))
             left = near.common(t)
             deep = left.BoundBox.XLength if left.Volume > 1e-6 else 0
-            if q.terminal and not p.channels:
+            if q.terminal and not p.channels and p.tab_length:
                 low = moved(b.plate_shape(p, lay, q), V(-q.end * b.PLAY / 2, 0, lift)).BoundBox.ZMin
                 expect(lift > 0.5 or low < -p.bottom - 1.4, "tab does not come out of the floor")
             expect(deep <= lay.bump - b.PLAY / 2 + 0.01, f"contact blocked {deep:.2f} deep when raised {lift:.1f}")
@@ -195,9 +202,24 @@ def check(name, p):
             Part.makeCylinder(0.19 * p.diameter, p.length, V(minus, y, lay.axis), toward)
         )
         rows.append(cell)
-        for lift in (0, 1, p.diameter / 2, p.diameter):
-            expect(common(r.base, moved(cell, V(0, 0, lift))) < 0.01, f"battery {i} stuck at {lift:.0f}")
+        expect(common(r.base, cell) < 0.01, f"battery {i} does not fit")
+        for lift in (1, 1.5, 2, 3, p.diameter / 4, p.diameter / 2, p.diameter):
+            hit = r.base.common(moved(cell, V(0, 0, lift)))
+            if p.closure == b.CURVED:  # only the walls touch it, by as much as they are meant to bend
+                deep = max([q.BoundBox.YLength for q in hit.Solids] or [0])
+                expect(deep < r.bend + 0.01 and hit.BoundBox.XLength < 2 * lay.rail - 1.9 if hit.Volume > 1e-6 else True, f"battery {i} stuck {deep:.2f} deep at {lift:.0f}")
+            else:
+                expect(hit.Volume < 0.01, f"battery {i} stuck at {lift:.0f}")
+        if p.closure == b.CURVED:
+            expect(common(r.base, moved(cell, V(0, 0, 1.2))) > 0.1, f"battery {i} is not held")
+            # Also a thinner one that lies against either wall
+            thin = p.diameter - 1.5 * p.engagement
+            slim = Part.makeCylinder(thin / 2, 10, V(-5, y, lay.axis), V(1, 0, 0))
+            held = min(max(common(r.base, moved(slim, V(0, d, h))) for h in (1, 2, 3, 4, 5)) for d in (-0.4, 0, 0.4))
+            expect(held > 0.01, f"a thin battery {i} falls out")
         R, h = p.diameter / 2, min(p.divider, p.diameter / 2)
+        if p.closure == b.CURVED:
+            h = R
         loose = b.ROOM / 2 + R - math.sqrt(R * R - (R - h) ** 2) + 0.15  # the wall meets it below its middle
         for d in (-loose, loose):
             if h > 1:
@@ -231,7 +253,7 @@ def check(name, p):
             v = min(k.distToShape(line)[0] for k in [r.base, r.lid] + rows)
             expect(v >= r_w, f"wire from {'far' if q.end != s else 'near'} contact {q.cells} has only {v:.2f} mm")
             for m, k in zip(path, path[1:]):  # the wire's stretches
-                beside = abs(m.y - lay.y1) < p.wire and abs(k.y - m.y) < 1e-6 and abs(k.x - m.x) > 10
+                beside = p.closure != b.CURVED and abs(m.y - lay.y1) < p.wire and abs(k.y - m.y) < 1e-6 and abs(k.x - m.x) > 10
                 lifts = [V(0, -lay.duct * f, 0) for f in (0.5, 1.0)] if beside else [V(0, 0, f) for f in (3, 7, 12, 20)]
                 if beside:
                     k, m = (V(q.x * (1 - 2 / abs(q.x)), q.y, q.z) for q in (k, m))
@@ -248,9 +270,19 @@ def check(name, p):
         if p.closure != b.COVER and not p.slots:
             expect(common(below, r.base) < 0.01, "long bore for the wires")
 
+    if p.closure == b.CURVED:
+        # The outer walls can bend that far without meeting anything.
+        for sign in (-1, 1):
+            wall = [q for q in lay.grip.walls(lay, lay.lift + 0.6 * lay.grip.length)][0 if sign < 0 else 1]
+            others = r.base.cut(Part.makeCompound(lay.grip.walls(lay, lay.lift - 1)))
+            expect(common(others, moved(wall, V(0, sign * r.bend, 0))) < 0.01, "no room for a wall to bend")
+            expect(common(others, wall) < 0.01, "a wall is stuck to the rest")
+
     # Moving the lid
     m = r.lid_motion
-    if p.closure in b.HINGED:
+    if lidless:
+        pass
+    elif p.closure in b.HINGED:
         expect(90 <= r.lid_angle <= 110, f"lid angle {r.lid_angle:.0f}")
         expect(common(r.base, moved(r.lid, up * 0.6)) > 0.1, "hooks do not hold the lid")
         expect(common(r.base, by(r.lid, m, turn(-2))) > 0.3, "lid can turn past closed")
@@ -332,7 +364,7 @@ def check(name, p):
 
 def main():
     ok = True
-    closures = [b.CLOSURES[int(i)] for i in os.environ.get("CLOSURE", "0,1,2,3,4,5,6,7,8").split(",")]
+    closures = [b.CLOSURES[int(i)] for i in os.environ.get("CLOSURE", "0,1,2,3,4,5,6,7,8,9,10").split(",")]
     for closure in closures:
         for vn in os.environ.get("VARIANTS", ",".join(VARIANTS)).split(","):
             try:

@@ -3,7 +3,7 @@
 
 import FreeCAD as App
 
-from . import battery
+from . import battery, naming
 from . import case as model
 
 CUSTOM = "Custom"
@@ -11,7 +11,7 @@ TYPES = list(battery.BATTERIES) + [CUSTOM]
 WIRING = ["Series", "Parallel"]
 HEADS = ["Countersunk (Phillips)", "Socket cap (hex)"]
 FASTENERS = ["Heat-set inserts", "Nuts"]
-CONNECTIONS = ["Tabs through the floor", "Wire channels"]
+CONNECTIONS = ["Tabs through the floor", "Wire channels", "No contact wiring"]
 HINGES = ["Hooks outside", "Slots inside"]
 
 _AA = battery.contact_defaults(battery.BATTERIES["AA"][0])
@@ -34,7 +34,8 @@ PARAMETERS = [
      "Height of the thin walls between the batteries; low makes them easier to take out"),
     ("Connections", "App::PropertyEnumeration", "Contacts", CONNECTIONS,
      "Tabs through the floor: the solder tabs of the plus and minus contacts stick out below the case. "
-     "Wire channels: wires run inside to one hole; the case is a little longer"),
+     "Wire channels: wires run inside to one hole; the case is a little longer. "
+     "No contact wiring: slots for the contacts, but no holes or channels"),
     ("ContactWidth", "App::PropertyLength", "Contacts", _AA["width"], _USUAL + "Width of a single contact"),
     ("DoubleContactWidth", "App::PropertyLength", "Contacts", _AA["double"], _USUAL + "Width of a double contact"),
     ("ContactHeight", "App::PropertyLength", "Contacts", _AA["height"],
@@ -67,13 +68,14 @@ PARAMETERS = [
     ("CaseWidth", "App::PropertyLength", "Case", 0.0,
      "Outside width across the batteries, with latches and everything else; 0 for as narrow as possible"),
     ("CaseHeight", "App::PropertyLength", "Case", 0.0,
-     "Outside height, without contact tabs below; 0 for as low as possible. Extra height goes below the batteries"),
+     "Outside height, without contact tabs below or batteries above; 0 for as low as possible. Extra height goes below the batteries"),
     ("SideWallThickness", "App::PropertyLength", "Case", 2.0, "Side wall thickness"),
     ("BottomThickness", "App::PropertyLength", "Case", 1.2, "Bottom thickness"),
     ("TopThickness", "App::PropertyLength", "Case", 1.6, "Lid thickness; sunk screw heads may need more"),
     ("GasketThickness", "App::PropertyLength", "Case", 0.0,
      "Thickness of the closed gasket; zero for no gasket. Not for sliding lids"),
-    ("Closure", "App::PropertyEnumeration", "Closure", battery.CLOSURES, "How the lid closes"),
+    ("Closure", "App::PropertyEnumeration", "Closure", battery.CLOSURES,
+     "How the lid closes. Without a lid, the sides can be thin walls that curve over the batteries to hold them"),
     ("HingeEdge", "App::PropertyEnumeration", "Closure", list(battery.EDGES),
      "Edge of the lid with the hinge. Back and Front run along the batteries"),
     ("HingeStyle", "App::PropertyEnumeration", "Closure", HINGES,
@@ -96,7 +98,7 @@ PARAMETERS = [
     ("NutClearance", "App::PropertyLength", "Closure", 0.15,
      "Gap per side around the nuts. Raise it if they are hard to push in, lower it if they fall out"),
     ("SnapEngagement", "App::PropertyLength", "Closure", 0.4,
-     "How far the snap or latch must flex to close. More holds harder"),
+     "How far the snap or latch must flex to close, or how far curved sides reach over the batteries. More holds harder"),
     ("TabWidth", "App::PropertyLength", "Closure", 12.0, "Width of each tab or hook"),
     ("TabSpacing", "App::PropertyLength", "Closure", 40.0, "Approximate distance between tabs or hooks"),
     ("NozzleDiameter", "App::PropertyLength", "Printing", 0.4, "Nozzle diameter"),
@@ -151,6 +153,7 @@ def shown(case):
     screwed, latch = closure in b.SCREWED, closure == b.HINGE_LATCH
     snapped = closure in b.SNAPPED
     hinged, wires = closure in b.HINGED, case.Connections == CONNECTIONS[1]
+    tabs = case.Connections == CONNECTIONS[0]
     nuts = screwed and case.ScrewInto == FASTENERS[1]
     inserts = screwed and not nuts
     return {
@@ -158,7 +161,11 @@ def shown(case):
         "HingeStyle": hinged,
         "WireDiameter": wires,
         "WireHole": wires,
-        "ContactTabLength": not wires,
+        "ContactTabLength": tabs,
+        "ContactTabWidth": tabs or wires,
+        "DividerHeight": case.BatteryCount > 1 and closure != b.CURVED,
+        "TopThickness": closure not in b.LIDLESS,
+        "GasketThickness": closure not in b.LIDLESS,
         "ScrewDiameter": screwed or latch,
         "ScrewLength": screwed,
         "ScrewHead": screwed,
@@ -169,7 +176,7 @@ def shown(case):
         "LatchCount": latch,
         "LatchStyle": latch,
         "LatchScrewLength": latch,
-        "SnapEngagement": snapped or latch,
+        "SnapEngagement": snapped or latch or closure == b.CURVED,
         "TabWidth": closure in b.HINGED or closure == b.COVER,
         "TabSpacing": closure in b.HINGED or closure == b.COVER,
         "BatterySpacing": case.BatteryCount > 1,
@@ -187,6 +194,12 @@ class BatteryCase(model.Case):
     @staticmethod
     def hinged(obj):
         return obj.Closure in battery.HINGED
+
+    @staticmethod
+    def uses(obj, part):
+        if part == "Lid":
+            return obj.Closure not in battery.LIDLESS
+        return obj.GasketThickness.Value > 0 and obj.Closure in battery.SEALED
 
     def __init__(self, obj):
         obj.Proxy = self
@@ -217,7 +230,7 @@ class BatteryCase(model.Case):
         self._add_properties(obj, restored=True)
         if old:
             self._from_0_7_0(obj)
-        for name, options in (("BatteryType", TYPES), ("Closure", battery.CLOSURES)):
+        for name, options in (("BatteryType", TYPES), ("Closure", battery.CLOSURES), ("Connections", CONNECTIONS)):
             if obj.getEnumerationsOfProperty(name) != options:  # saved by an older version
                 current = getattr(obj, name)
                 setattr(obj, name, options)
@@ -263,64 +276,63 @@ class BatteryCase(model.Case):
                 model._put(obj, key, float(value))
 
     def execute(self, obj):
-        result = battery.build(
-            battery.BatteryParams(
-                diameter=obj.BatteryDiameter.Value,
-                length=obj.BatteryLength.Value,
-                count=obj.BatteryCount,
-                parallel=obj.Wiring == WIRING[1],
-                divider=obj.DividerHeight.Value,
-                nub=obj.NubHeight.Value,
-                pitch=obj.BatterySpacing.Value,
-                plate_width=obj.ContactWidth.Value,
-                double_width=obj.DoubleContactWidth.Value,
-                plate_height=obj.ContactHeight.Value,
-                plate_thickness=obj.ContactThickness.Value,
-                metal=obj.MetalThickness.Value,
-                dimple=obj.DimpleHeight.Value,
-                dimple_base=obj.DimpleBase.Value,
-                dimple_top=obj.DimpleTop.Value,
-                spring_width=obj.SpringDiameter.Value,
-                solid=obj.SpringCompressed.Value,
-                tab=obj.ContactTabWidth.Value,
-                tab_length=obj.ContactTabLength.Value,
-                channels=obj.Connections == CONNECTIONS[1],
-                length_total=obj.CaseLength.Value,
-                width_total=obj.CaseWidth.Value,
-                height_total=obj.CaseHeight.Value,
-                spring=obj.SpringLength.Value,
-                fitted=obj.SpringFitted.Value,
-                wire=obj.WireDiameter.Value,
-                wire_hole=obj.WireHole.Value,
-                side=obj.SideWallThickness.Value,
-                bottom=obj.BottomThickness.Value,
-                top=obj.TopThickness.Value,
-                gasket=obj.GasketThickness.Value,
-                nozzle=obj.NozzleDiameter.Value,
-                layer=obj.LayerHeight.Value,
-                clearance=obj.FitClearance.Value,
-                closure=obj.Closure,
-                edge=obj.HingeEdge,
-                slots=obj.HingeStyle == HINGES[1],
-                engagement=obj.SnapEngagement.Value,
-                tab_width=obj.TabWidth.Value,
-                tab_spacing=obj.TabSpacing.Value,
-                screw=obj.ScrewDiameter.Value,
-                screw_length=obj.ScrewLength.Value,
-                socket_head=obj.ScrewHead == HEADS[1],
-                nuts=obj.ScrewInto == FASTENERS[1],
-                insert_hole=obj.InsertHole.Value,
-                insert_length=obj.InsertLength.Value,
-                nut_clearance=obj.NutClearance.Value,
-                latch_count=obj.LatchCount,
-                flat_latch=obj.LatchStyle == model.LATCH_STYLES[1],
-                latch_screw_length=obj.LatchScrewLength.Value,
-            )
+        params = battery.BatteryParams(
+            diameter=obj.BatteryDiameter.Value,
+            length=obj.BatteryLength.Value,
+            count=obj.BatteryCount,
+            parallel=obj.Wiring == WIRING[1],
+            divider=obj.DividerHeight.Value,
+            nub=obj.NubHeight.Value,
+            pitch=obj.BatterySpacing.Value,
+            plate_width=obj.ContactWidth.Value,
+            double_width=obj.DoubleContactWidth.Value,
+            plate_height=obj.ContactHeight.Value,
+            plate_thickness=obj.ContactThickness.Value,
+            metal=obj.MetalThickness.Value,
+            dimple=obj.DimpleHeight.Value,
+            dimple_base=obj.DimpleBase.Value,
+            dimple_top=obj.DimpleTop.Value,
+            spring_width=obj.SpringDiameter.Value,
+            solid=obj.SpringCompressed.Value,
+            tab=obj.ContactTabWidth.Value,
+            tab_length=obj.ContactTabLength.Value if obj.Connections == CONNECTIONS[0] else 0.0,
+            channels=obj.Connections == CONNECTIONS[1],
+            length_total=obj.CaseLength.Value,
+            width_total=obj.CaseWidth.Value,
+            height_total=obj.CaseHeight.Value,
+            spring=obj.SpringLength.Value,
+            fitted=obj.SpringFitted.Value,
+            wire=obj.WireDiameter.Value,
+            wire_hole=obj.WireHole.Value,
+            side=obj.SideWallThickness.Value,
+            bottom=obj.BottomThickness.Value,
+            top=obj.TopThickness.Value,
+            gasket=obj.GasketThickness.Value,
+            nozzle=obj.NozzleDiameter.Value,
+            layer=obj.LayerHeight.Value,
+            clearance=obj.FitClearance.Value,
+            closure=obj.Closure,
+            edge=obj.HingeEdge,
+            slots=obj.HingeStyle == HINGES[1],
+            engagement=obj.SnapEngagement.Value,
+            tab_width=obj.TabWidth.Value,
+            tab_spacing=obj.TabSpacing.Value,
+            screw=obj.ScrewDiameter.Value,
+            screw_length=obj.ScrewLength.Value,
+            socket_head=obj.ScrewHead == HEADS[1],
+            nuts=obj.ScrewInto == FASTENERS[1],
+            insert_hole=obj.InsertHole.Value,
+            insert_length=obj.InsertLength.Value,
+            nut_clearance=obj.NutClearance.Value,
+            latch_count=obj.LatchCount,
+            flat_latch=obj.LatchStyle == model.LATCH_STYLES[1],
+            latch_screw_length=obj.LatchScrewLength.Value,
         )
+        result = battery.build(params)
         obj.Contacts = result.contacts
         obj.Size = " x ".join(f"{v:.1f}" for v in result.size) + " mm"
         obj.ContentsShape = result.contents
-        self._store(obj, result, [])
+        self._store(obj, result, [], naming.for_batteries(result, params))
 
 
 class Contents:

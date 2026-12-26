@@ -193,6 +193,118 @@ def latches():
     expect(doc.Clip.Label == "Clip" and case.Hardware == "", "back to clips")
 
 
+def springs():
+    """The hinge with spring catches, and both hinge styles."""
+    doc = App.newDocument("SpringTest")
+    sk = rectangle(doc, 80, 50)
+    doc.recompute()
+    case = model.create(doc, sk)
+    for closure, style, angle in ((model.SPRINGS, "Hooks", 110), (model.SPRINGS, "Slots", 90), (model.LATCHES, "Slots", 90)):
+        case.Closure, case.HingeStyle = closure, style
+        model.update(doc)
+        joint = model._structure(case)[4]["Lid", 0]
+        expect(all(o.isValid() for o in doc.Objects) and joint.JointType == "Revolute" and case.LidAngle.Value == angle, f"{closure}, {style}")
+        expect(doc.Clip.Tip.InUse == (closure == model.LATCHES) and doc.Lid.Tip.InUse, "latch only where needed")
+        expect(doc.SnapFitAssembly.solve() == 0 and doc.Lid.Placement.isIdentity(1e-6), "joints agree with the closed lid")
+    case.Closure, case.LatchCount = model.SPRINGS, 2
+    model.update(doc)
+    expect(case.TabCount == 2 and not copies(doc), "two spring catches, no copies")
+    case.SplitHeight = 5
+    doc.recompute()
+    expect(not case.isValid() and "Split height must be at least" in case.getStatusString(), "refuses a base that is too low")
+    least = float(case.getStatusString().split("at least ")[1].split(" mm")[0])
+    case.SplitHeight = least
+    doc.recompute()
+    expect(case.isValid(), f"and the height it asks for works: {least}")
+
+
+def named(shape, name):
+    """The face that carries this name."""
+    found = [e for n, e in shape.ElementMap.items() if n.split(";")[0] == name and e.startswith("Face")]
+    return found[0] if found else None
+
+
+def build_on(body, name, size=1.0):
+    """A sketch on the named face, with a small pad."""
+    tip = body.Tip
+    doc = body.Document
+    first = next(o for o in body.Group if "Part" in o.PropertiesList)
+    sk = body.newObject("Sketcher::SketchObject", name + "Sketch")
+    sk.AttachmentSupport = [(first, named(first.Shape, name))]
+    sk.MapMode = "FlatFace"
+    doc.recompute()
+    spot = sk.Placement.inverse().multVec(first.Shape.getElement(named(first.Shape, name)).CenterOfMass)
+    sk.addGeometry(Part.Circle(V(spot.x, spot.y, 0), V(0, 0, 1), size))
+    pad = body.newObject("PartDesign::Pad", name + "Pad")
+    pad.Profile, pad.Length = sk, 2
+    body.Tip = pad
+    doc.recompute()
+    expect(tip != pad and pad.isValid(), f"a pad on {name}")
+    sk.Label = f"On {name}#{doc.Name}{len(doc.Objects)}"
+    return first, sk, pad
+
+
+def names():
+    """Sketches on faces stay there when the case changes."""
+
+    def follow(doc, case, built, changes):
+        for key, value in changes:
+            setattr(case, key, value)
+            model.update(doc)
+            lost = []
+            for first, sk, pad in built:
+                name = sk.Label.split("#")[0].removeprefix("On ")
+                face = first.Shape.getElement(sk.AttachmentSupport[0][1][0]) if "?" not in sk.AttachmentSupport[0][1][0] else None
+                on = face is not None and named(first.Shape, name) == sk.AttachmentSupport[0][1][0]
+                on = on and abs((sk.Placement.Base - face.CenterOfMass).dot(face.normalAt(0, 0))) < 1e-4
+                if not (on and sk.isValid() and pad.isValid()):
+                    lost.append(name)
+            expect(case.isValid() and not lost, f"names after {key} = {value} {lost or ''}")
+
+    doc = App.newDocument("Names")
+    sk = rectangle(doc, 80, 50)
+    doc.recompute()
+    case = model.create(doc, sk)
+    model.update(doc)
+    lines = [n for n in doc.Base.Shape.ElementMap if n.startswith("Outer_g")]
+    expect(len(lines) >= 4, "walls are named after the sketch's lines")
+    built = [build_on(doc.Base, n) for n in ("Outer_g1", "Outer_g2", "Bottom", "Inner_g3", "Floor")]
+    built += [build_on(doc.Lid, n) for n in ("Top", "Outer_g1", "Ceiling", "Inner_g4")]
+    tip = doc.Base.Tip
+    low = [(e.Length, i) for i, e in enumerate(doc.Base.Shape.Edges, 1) if abs(e.BoundBox.ZMax + 1.2) < 1e-3 and e.BoundBox.YMax < -1.99]
+    edge = f"Edge{max(low)[1]}"
+    chamfer = doc.Base.newObject("PartDesign::Chamfer", "Chamfer")
+    chamfer.Base, chamfer.Size = (tip, [edge]), 0.4
+    doc.Base.Tip = chamfer
+    changes = [
+        ("GasketThickness", 1.6), ("Closure", model.CLIPS), ("Closure", model.LATCHES), ("LatchCount", 2), ("LatchStyle", "Flat"),
+        ("Closure", model.SPRINGS), ("HingeStyle", "Slots"), ("TotalHeight", 45), ("SplitHeight", 25), ("TabSpacing", 25),
+        ("SideWallThickness", 3), ("Closure", model.SNAP), ("GasketThickness", 0), ("HingeSide", 1),
+    ]
+    follow(doc, case, built, changes)
+    sk.setDatum("Length", 95)
+    follow(doc, case, built, [("TopThickness", 2)])
+    expect(chamfer.isValid(), f"a chamfer keeps its edge: {chamfer.getStatusString()}")
+
+    doc = App.newDocument("BatteryNames")
+    case = battery_case.create(doc)
+    model.update(doc)
+    built = [build_on(doc.Base, n) for n in ("Front", "Right", "Bottom", "Back")]
+    built += [build_on(doc.Lid, n) for n in ("Top", "Left", "Front")]
+    changes = [("BatteryCount", 3), ("GasketThickness", 1.6), ("Connections", "Wire channels")]
+    changes += [("Closure", c) for c in battery.CLOSURES if c not in battery.LIDLESS]
+    changes += [("Closure", battery.HINGE_SPRING), ("HingeStyle", "Slots inside"), ("HingeEdge", "Left end"), ("CaseLength", 120), ("CaseWidth", 90), ("CaseHeight", 45),
+                ("BatteryType", "18650"), ("BatteryCount", 1), ("Closure", battery.HINGE_LATCH), ("NozzleDiameter", 0.6), ("Closure", battery.SCREWS)]
+    follow(doc, case, built, changes)
+    follow(doc, case, built, [("Closure", battery.OPEN), ("Closure", battery.CURVED), ("Closure", battery.HINGE_OUT)])
+    path = os.path.join(tempfile.mkdtemp(), "names.FCStd")
+    doc.saveAs(path)
+    App.closeDocument(doc.Name)
+    doc = App.openDocument(path)
+    built = [(o.AttachmentSupport[0][0], o, next(q for q in o.InList if q.TypeId == "PartDesign::Pad")) for o in doc.Objects if o.Label.startswith("On ")]
+    follow(doc, doc.BatteryCase, built, [("BatteryCount", 4), ("GasketThickness", 0)])
+
+
 def recovery():
     doc = App.newDocument("CaseTest")
     case = model.create(doc, rectangle(doc, 60, 40))
@@ -291,7 +403,14 @@ def batteries():
         joint = found[4]["Lid", 0]
         expect(all(o.isValid() for o in doc.Objects) and joint.JointType == kinds.get(closure, "Slider"), f"{closure}: {joint.Label}")
         expect(doc.Clip.Tip.InUse == (closure == battery.HINGE_LATCH), "latch only where needed")
+        expect(doc.Lid.Tip.InUse == (closure not in battery.LIDLESS), "lid only where needed")
         expect(asm.solve() == 0 and doc.Lid.Placement.isIdentity(1e-6), "joints agree with the closed lid")
+    case.GasketThickness = 1.6
+    for closure, used in ((battery.CURVED, False), (battery.SLIDE_SNAP, False), (battery.SCREWS, True)):
+        case.Closure = closure
+        model.update(doc)
+        expect(case.isValid() and doc.Gasket.Tip.InUse == used, f"{closure}: gasket {'used' if used else 'not used'}")
+    case.GasketThickness = 0
     # Outside size, hinge edges and styles
     for edge, style, closure in (("Left end", "Slots inside", battery.HINGE_SPRING), ("Front", "Hooks outside", battery.HINGE_IN), ("Right end", "Slots inside", battery.HINGE_OUT)):
         case.Closure, case.HingeEdge, case.HingeStyle = closure, edge, style
@@ -309,6 +428,10 @@ def batteries():
     case.Connections = "Wire channels"
     model.update(doc)
     expect(case.isValid() and doc.Batteries.Shape.BoundBox.ZMin > -0.01, "wire channels instead of tabs")
+    case.Connections = "No contact wiring"
+    model.update(doc)
+    floor = [w for q in doc.Base.Shape.Solids for w in q.slice(V(0, 0, 1), -0.6)]
+    expect(case.isValid() and doc.Batteries.Shape.BoundBox.ZMin > -0.01 and len(floor) == 1, "no contact wiring: no holes")
 
     case.Closure = battery.HINGE_LATCH
     case.BatteryType = "D"
@@ -358,8 +481,8 @@ def batteries():
 
 
 try:
-    for name in os.environ.get("PART", "basics,closures,latches,recovery,sources,batteries").split(","):
-        {"basics": basics, "closures": closures, "latches": latches, "recovery": recovery, "sources": sources, "batteries": batteries}[name]()
+    for name in os.environ.get("PART", "basics,closures,latches,springs,names,recovery,sources,batteries").split(","):
+        {"basics": basics, "closures": closures, "latches": latches, "springs": springs, "names": names, "recovery": recovery, "sources": sources, "batteries": batteries}[name]()
 except Exception:
     failures += 1
     traceback.print_exc()

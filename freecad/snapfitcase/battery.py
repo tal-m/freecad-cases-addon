@@ -16,6 +16,7 @@ import FreeCAD as App
 import Part
 
 from .geometry import (
+    BEVEL,
     MAX_STRAIN,
     TARGET_STRAIN,
     Tab,
@@ -34,6 +35,8 @@ from .geometry import (
     _nut,
     _place_hooks,
     _placed,
+    _swing,
+    _tongue,
 )
 
 V = App.Vector
@@ -74,11 +77,15 @@ HINGE_OUT = "Hinged lid, outside snap"
 HINGE_LATCH = "Hinged lid, latch"
 HINGE_SPRING = "Hinged lid, spring catch"
 COVER = "Cover over the box"
-CLOSURES = [SCREWS, SLIDE_SNAP, SLIDE_SCREW, HINGE_SCREW, HINGE_IN, HINGE_OUT, HINGE_SPRING, HINGE_LATCH, COVER]
+OPEN = "No lid"
+CURVED = "No lid, curved sides"
+CLOSURES = [SCREWS, SLIDE_SNAP, SLIDE_SCREW, HINGE_SCREW, HINGE_IN, HINGE_OUT, HINGE_SPRING, HINGE_LATCH, COVER, OPEN, CURVED]
+LIDLESS = (OPEN, CURVED)
 SLIDING = (SLIDE_SNAP, SLIDE_SCREW)
 SCREWED = (SCREWS, SLIDE_SCREW, HINGE_SCREW)
 HINGED = (HINGE_SCREW, HINGE_IN, HINGE_OUT, HINGE_SPRING, HINGE_LATCH)
 SNAPPED = (SLIDE_SNAP, HINGE_IN, HINGE_OUT, HINGE_SPRING, COVER)
+SEALED = tuple(k for k in CLOSURES if k not in SLIDING + LIDLESS)  # can have a gasket
 EDGES = {"Back": 90, "Front": 270, "Left end": 180, "Right end": 0}  # where the hinge is
 
 ROOM = 0.5  # play of a battery in its bay, on the diameter
@@ -157,7 +164,7 @@ class BatteryParams:
     solid: float = 2.25  # length of the spring when fully compressed
     fitted: float = 4.75  # the spring's length with a battery in place
     tab: float = 2.66  # width of the solder tab
-    tab_length: float = 7.0
+    tab_length: float = 7.0  # zero for no holes for the tabs
     channels: bool = False  # wires inside the box, instead of tabs through its floor
     wire: float = 1.6
     wire_hole: float = 3.6
@@ -197,7 +204,6 @@ class BatteryParams:
 class BatteryResult(Result):
     contents: Part.Shape = None  # batteries and contacts, to look at
     contacts: str = ""
-    bend: float = 0.0  # how far the snap tabs flex
     plates: list = field(default_factory=list)
     layout: object = None
     size: tuple = ()  # outside: length, width, height
@@ -298,6 +304,9 @@ class Layout:
             )
         self.ys = [(i - (N - 1) / 2) * p.pitch for i in range(N)]
         self.divider = p.divider
+        self.grip = _Grip(p, self.bay, self.wall) if p.closure == CURVED else None
+        if self.grip:
+            self.divider = 0.0  # the curved walls divide them
 
         # Along X.  The plates are pushed against what is behind them.
         self.back = (p.dimple + p.length + p.fitted + p.metal) / 2  # rear of the plates
@@ -352,6 +361,8 @@ class Layout:
         if self.run:
             R, r = d / 2, p.wire / 2 + 0.05
             beside = 2 * math.sqrt(R * r) - R + r - ROOM / 2  # for a wire below the last battery
+            if self.grip:  # the wire runs behind the curved wall, clear of it when it bends
+                beside = self.grip.thick + self.grip.bite + self.duct
             self.y1 = max(self.half, edge + 2 * n + self.duct, self.ys[-1] + self.bay / 2 + beside)
         # Bumps that hold the plates down, beside the slit if there is one
         w = p.plate_width / 2
@@ -410,6 +421,61 @@ class Layout:
         return s * (self.back - p.dimple), -s * (self.back - p.metal - p.fitted)
 
 
+class _Grip:
+    """Thin walls along the batteries that curve over them a little and bend to let them in."""
+
+    def __init__(self, p, bay, wall):
+        R, a = p.diameter / 2, bay / 2
+        # Beyond the play, or a battery thinner than the largest could fall out.
+        self.bite = p.engagement + ROOM / 2
+        self.edge = R - self.bite  # half the opening
+        _need(self.edge > 0.3 * R, "The snap engagement is too large for these batteries.")
+        self.rise = math.sqrt(R * R - self.edge**2) + 0.15  # of the opening above the battery's axis
+        # An arc that starts upright beside the battery's axis and ends at the opening
+        self.centre = (a * a - self.edge**2 - self.rise**2) / (2 * (a - self.edge))
+        self.radius = a - self.centre
+        self.a = a
+        steep = math.degrees(math.asin(min(1.0, self.rise / self.radius)))
+        _need(
+            self.edge > self.centre and steep <= 45.5,
+            "The curved walls would lean more than 45 degrees; reduce the snap engagement.",
+        )
+        self.length = R + self.rise
+        self.thick = max(2 * p.nozzle, 0.1 * self.length)
+        # A wide gap between batteries has room for a wall for each.
+        self.double = wall >= 2 * self.thick + 2 * self.bite + 0.4
+        self.slit = max(1.0, 2 * p.nozzle)  # at both ends, so that they bend freely
+        self.behind = max(self.bite + 0.4, 2 * p.nozzle)  # room to bend
+
+    def _arc(self, y, s, axis, more=0.0):
+        """From beside the axis to the opening, for a battery at y and the wall on its side s."""
+        r, end = self.radius + more, math.asin(self.rise / self.radius)
+        at = lambda t: V(0, y + s * (self.centre + r * math.cos(t)), axis + r * math.sin(t))
+        return Part.Arc(at(0), at(end / 2), at(end)).toShape(), at(0), at(end)
+
+    def _solid(self, first, second, low, x):
+        """Between two arcs, down to the floor."""
+        (one, a0, a1), (two, b0, b1) = first, second
+        a, b = V(0, a0.y, low), V(0, b0.y, low)
+        edges = [Part.makeLine(a, a0), one, Part.makeLine(a1, b1), two, Part.makeLine(b0, b), Part.makeLine(b, a)]
+        solid = Part.Face(Part.Wire(Part.sortEdges(edges)[0])).extrude(V(2 * x, 0, 0))
+        solid.translate(V(-x, 0, 0))
+        if solid.Volume < 0:
+            solid.reverse()
+        return solid
+
+    def walls(self, lay, low):
+        x = lay.rail - self.slit
+        own = lambda y, s: self._solid(self._arc(y, s, lay.axis), self._arc(y, s, lay.axis, self.thick), low, x)
+        walls = [own(lay.ys[0], -1), own(lay.ys[-1], 1)]
+        for y, z in zip(lay.ys, lay.ys[1:]):
+            if self.double:
+                walls += [own(y, 1), own(z, -1)]
+            else:
+                walls.append(self._solid(self._arc(y, 1, lay.axis), self._arc(z, -1, lay.axis), low, x))
+        return walls
+
+
 # --------------------------------------------------------------------------
 # Inside the box
 # --------------------------------------------------------------------------
@@ -446,7 +512,9 @@ def _insides(p, lay, split):
     adds, cuts, slits = [], [], []
     if lay.lift > 1e-6:
         adds.append(_block(-lay.rail, lay.rail, y0, y1, -e, lay.lift))
-    if lay.run and lay.y1 > lay.half + 0.05:
+    if lay.grip:
+        adds += lay.grip.walls(lay, lay.lift - e)
+    elif lay.run and lay.y1 > lay.half + 0.05:
         # Keeps the last battery in line, above the wire; its underside is a 45 degree slope.
         z, over = lay.duct, lay.y1 - lay.half
         if split > z + over + 1:
@@ -733,23 +801,6 @@ def _shift(shape, x, y, z=0.0):
     return s
 
 
-def _swing(axis, points, face, rim, outward):
-    """How far the lid's points near the front wall dig into it while the lid turns open.
-
-    face: y of the wall's surface.  outward: whether the wall is on its -Y side.
-    """
-    ay, az = axis
-    worst = 0.0
-    for k in range(120):
-        t = 0.01 * k
-        for y, z in points:
-            y, z = y - ay, z - az
-            y, z = ay + y * math.cos(t) + z * math.sin(t), az - y * math.sin(t) + z * math.cos(t)
-            if z < rim:
-                worst = max(worst, face - y if outward else y - face)
-    return worst
-
-
 RIB, BESIDE = 3.0, 4.6  # width of the stops beside a tab, and all the room they need
 
 
@@ -917,13 +968,12 @@ class _Levels:
     drop: float = 0.0  # of the latches
 
 
-def _tongue(p):
-    """(length, thickness at its end, room above it) of the tongues of a slot hinge."""
-    return 3 * p.nozzle, 2 * p.layer, math.sqrt(2) * p.clearance
-
-
 def _levels(p, lay, head, gasket):
     split = max(lay.rim, lay.divider + lay.lift)
+    if p.closure in LIDLESS:
+        grip = lay.grip
+        split = max(split, lay.axis + (grip.rise + grip.thick if grip else 0.0))
+        return _Levels(0.0, split, split, split, split)
     parting = split + gasket
     ceiling = max(lay.ceiling, parting)
     if p.closure in SLIDING:
@@ -1024,6 +1074,11 @@ def _plans(p, lay, inner, head, gasket, exit_beside):
         if head:
             plans.append(_Plan(inner.grown(front=zone, back=zone), (w,) * 4, True))
         return plans
+    if kind == OPEN:
+        return [_Plan(inner, (w,) * 4)]
+    if kind == CURVED:
+        side = max(w, lay.grip.thick)
+        return [_Plan(inner, (w, w, side, side))]
     if kind == COVER:
         return [_Plan(inner, (w + c + max(3 * n, 1.2),) * 4)]
     if kind == SCREWS:
@@ -1113,6 +1168,8 @@ def build(p):
     if p.closure in SLIDING and gasket > 0:
         gasket = 0.0
         res.warnings.append("A sliding lid would drag the gasket along, so there is none.")
+    if p.closure in LIDLESS:
+        gasket = 0.0
     p = replace(p, gasket=gasket)
     head = _head(p) if p.closure in SCREWED else None
     hinged = p.closure in HINGED
@@ -1170,6 +1227,9 @@ def build(p):
 
     if p.closure in SLIDING:
         base, lid = _sliding(p, inner, plan, head, split, cavity, res)
+    elif p.closure in LIDLESS:
+        base = _lidless(p, lay, plan, cavity, top, res)
+        lid = Part.makeBox(1, 1, 1)  # a Body cannot be empty
     elif p.closure == COVER:
         base, lid = _cover(p, s, cavity, dome, split, parting, top, res)
     else:
@@ -1224,6 +1284,35 @@ def build(p):
     return res
 
 
+def _lidless(p, lay, plan, cavity, top, res):
+    """The box alone; beside curved walls it is open, or if it is wide has room for them to bend."""
+    s, (a, b, f, k) = plan.shell, plan.reach
+    whole = _Rect(s.x0 - a + p.side, s.x1 + b - p.side, s.y0 - f + p.side, s.y1 + k - p.side)
+    base = whole.outline().prism(p.side, -p.bottom, top).cut(cavity)
+    grip = lay.grip
+    if grip is None:
+        return base
+    cuts = []
+    for sign, out in ((-1, whole.y0 - p.side), (1, whole.y1 + p.side)):
+        y = sign * (lay.ys[-1] + lay.bay / 2)
+        end = y + sign * (grip.thick + grip.behind)
+        if sign > 0 and lay.run:
+            continue  # there is the way for the wire
+        if (out - end) * sign < 2 * p.nozzle:
+            end = out + sign
+        cuts.append(_block(-lay.rail, lay.rail, min(y, end), max(y, end), lay.lift, top + 1))
+    thick = grip.thick
+    if p.count > 1 and not grip.double:
+        thick = max(thick, lay.wall)
+    res.bend, res.strain = grip.bite, 1.5 * thick * grip.bite / grip.length**2
+    if res.strain > MAX_STRAIN:
+        res.warnings.append(
+            f"The curved walls bend {grip.bite:.2f} mm and may crack with frequent use "
+            f"({100 * res.strain:.1f}% strain). A lower snap engagement helps."
+        )
+    return base.cut(cuts)
+
+
 def _slot_hinge(p, edge, lev, hooks, res):
     """(solids to cut from the raised wall, tongues for the lid, solid to cut from the lid)
 
@@ -1255,9 +1344,6 @@ def _slot_hinge(p, edge, lev, hooks, res):
     res.lid_motion = App.Placement(V(hooks[0].placement.Base.x, *axis), outward * App.Rotation(V(0, 1, 0), 90))
     res.lid_angle = 110.0 if top - axis[1] < 1.5 else 90.0  # a thick lid would then lie on the wall
     return cuts, tongues, bevel
-
-
-BEVEL = 1.5  # of the wall and the lid at a slot hinge
 
 
 def _boxed(p, q, lay, inner, plan, head, lev, cavity, dome, stop, res):

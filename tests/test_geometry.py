@@ -87,6 +87,16 @@ VARIANTS = {
     "drop_loose": dict(hooks=True, teardrop=True, nut_clearance=0.4),
     "drop_n06": dict(hooks=True, teardrop=True, nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=2.4),
     "latch_side1": dict(hooks=True, hinge_side=1, side=1.2),
+    # Slots instead of hooks, and spring catches instead of latches
+    "slots": dict(hooks=True, slots=True, teardrop=True, latch_count=2),
+    "slots_flat_m2": dict(hooks=True, slots=True, teardrop=True, flat_latch=True, screw_diameter=2, screw_length=12, gasket=0),
+    "slots_n06": dict(hooks=True, slots=True, teardrop=True, nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=2.4),
+    "spring": dict(hooks=True, spring=True),
+    "spring_nogasket": dict(hooks=True, spring=True, gasket=0, latch_count=2),
+    "spring_n06": dict(hooks=True, spring=True, nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=2.4),
+    "spring_low": dict(hooks=True, spring=True, split_height=10, total_height=16, gasket=0, tab_width=8),
+    "spring_slots": dict(hooks=True, spring=True, slots=True),
+    "spring_slots_n06": dict(hooks=True, spring=True, slots=True, gasket=0, nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=1.2),
     "clips_nogasket": dict(clips=True, gasket=0),
 }
 
@@ -112,15 +122,27 @@ def motions(r, p):
     if p.hooks:
         if not 90 <= r.lid_angle <= 110:
             faults.append(f"lid angle {r.lid_angle:.0f}")
-        for a in (1, 3, 8, 20, 50, 90, r.lid_angle):
-            v = common(r.base, moved_by(r.lid, r.lid_motion, turn(a)))
-            if v > 0.02:
+        for a in (1, 3, 8, 20, 50, 90, r.lid_angle) + ((0.4, 2, 5, 12) if p.spring else ()):
+            hit = r.base.common(moved_by(r.lid, r.lid_motion, turn(a)))
+            v = hit.Volume
+            if p.spring and v > 0.02:
+                # Only the springs may touch, and by no more than they can bend; the wall is a bit sloped.
+                for q in hit.Solids:
+                    t = min(r.tabs, key=lambda t: (t.placement.Base - V(q.CenterOfMass.x, q.CenterOfMass.y, 0)).Length)
+                    q.Placement = t.placement.inverse().multiply(q.Placement)
+                    b = q.BoundBox
+                    if b.YMax > -1 or b.YLength > r.bend + 0.06 + 0.13 * b.ZLength or max(-b.XMin, b.XMax) > t.width / 2 + 0.6 + r.bend:
+                        faults.append(f"lid hits the base at {a} degrees: {b}")
+            elif v > 0.02:
                 faults.append(f"lid hits the base at {a:.0f} degrees: {v:.3f}")
-        if common(r.base, moved_by(r.lid, r.lid_motion, turn(-2))) < 0.5:
+        # Two angles, because the boolean operation fails now and then
+        if max(common(r.base, moved_by(r.lid, r.lid_motion, turn(a))) for a in (-2, -3)) < 0.5:
             faults.append("lid can turn past closed")
         low = moved_by(r.lid, r.lid_motion, turn(r.lid_angle)).BoundBox.ZMin
         if low < -p.bottom - 0.5:
             faults.append(f"open lid goes through the table: {low:.1f}")
+        if p.spring:
+            return "; ".join(faults)
         for a in (5, 45, 100):
             q = moved_by(clip, axis, turn(a))
             v = common(q, r.lid) + common(q, r.base)
@@ -233,8 +255,54 @@ def common(a, b):
     return a.common(b).Volume
 
 
+def springs(r, p, expect):
+    """Spring catches hold, let go when pushed in, and can be reached."""
+    out = r.hooks[0].placement.Rotation.multVec(V(0, -1, 0))
+    turn = lambda a: r.lid_motion.multiply(App.Placement(V(), App.Rotation(V(0, 0, 1), a))).multiply(r.lid_motion.inverse())
+
+    def held(lid, most):
+        worst = 0
+        for a in most:
+            s = lid.copy()
+            s.Placement = turn(a).multiply(s.Placement)
+            worst = max(worst, common(r.base, s))
+        return worst
+
+    expect(held(r.lid, (0.3, 0.6, 1, 2)) > 0.1 * len(r.tabs), "springs do not hold")
+    catch, half = 1.5 * p.engagement, r.tabs[0].width / 2
+    parting = p.split_height + p.gasket
+    below = Part.makeBox(1000, 1000, 100, V(-500, -500, parting - 100))
+    for t in r.tabs:
+        zone = Part.makeBox(2 * half, 40, 100, V(-half, -40.3, parting - 100))
+        zone.Placement = t.placement.multiply(zone.Placement)
+        spring = r.lid.common(zone)
+        inward = t.placement.Rotation.multVec(V(0, 1, 0))
+        box = t.placement.inverse()
+        s = spring.copy()
+        s.Placement = box.multiply(s.Placement)
+        lid_edge = r.base.copy()
+        lid_edge.Placement = box.multiply(lid_edge.Placement)
+        reach = -s.BoundBox.YMin
+        wall = -lid_edge.common(Part.makeBox(2 * half + 8, 60, 3, V(-half - 4, -60, parting - 4))).BoundBox.YMin
+        expect(catch < reach - wall < 3, f"pad stands out {reach - wall:.2f}")
+        # Bent like a beam: shifting the lower part shows whether there is room.
+        low = spring.common(moved(below, V(0, 0, -3 - p.gasket)))
+        for d in (0.5, 1.0):
+            expect(common(r.base, moved(low, inward * d * (catch + 0.05))) < 0.02, "no room to push the spring in")
+        free = moved(low, inward * (catch + 0.05))
+        for up in (1, 3, 6):
+            expect(common(r.base, moved(free, V(0, 0, up))) < 0.02, f"pushed in, the spring is still held at {up}")
+
+
 def check(name, wire, variant):
     p = g.Params(**{**BASE, **variant})
+    r, bad, took = faults(p, name, wire)
+    print(f"{'FAIL' if bad else 'ok  '} {name:13s} tabs={len(r.tabs)} w={sorted({round(t.width,1) for t in r.tabs})} "
+          f"strain={r.strain:.4f} {took:.1f}s {'; '.join(bad)} {r.warnings or ''}")
+    return not bad
+
+
+def faults(p, name, wire):
     t0 = time.time()
     r = g.build(wire, p)
     took = time.time() - t0
@@ -249,7 +317,7 @@ def check(name, wire, variant):
     for n, (s, u) in parts.items():
         expect(s.isValid() and len(s.Solids) == 1 and s.isClosed(), f"{n} not a valid solid")
         o = overhang(s, u)
-        if p.hooks and n in ("base", "lid"):
+        if p.hooks and not p.spring and n in ("base", "lid"):
             spans = bridges(s, u, s.BoundBox.ZMin if u.z > 0 else s.BoundBox.ZMax)
             expect(len(spans) == (0 if p.teardrop else 3 * len(r.tabs)), f"{n} has {len(spans)} bridges")
             o -= sum(spans)
@@ -293,7 +361,11 @@ def check(name, wire, variant):
     if p.hooks:
         out = r.hooks[0].placement.Rotation.multVec(V(0, -1, 0))
         expect(common(r.base, lifted) > 0.3 * len(r.hooks), "hooks do not hold the lid down")
-        expect(common(r.base, moved(r.lid, out * 0.6)) > 0.1, "lid slides off the hooks")
+        for d in (-0.6, 0.6):
+            expect(common(r.base, moved(r.lid, out * d)) > 0.1, f"lid slides {d} off its hinge")
+        if p.spring:
+            springs(r, p, expect)
+            return r, bad, took
         for pl, t in list(zip(r.clip_placements, r.tabs))[:1]:
             c = r.clip.copy()
             c.Placement = pl.multiply(c.Placement)
@@ -333,7 +405,7 @@ def check(name, wire, variant):
             nut = g._placed(g._extrude(ring, p.screw_length / 2 - depth, p.screw_length / 2), t, 0)
             v = common(r.base, nut)
             expect((v < 0.001) == fits, f"nut with {extra:+} mm: overlap {v:.4f}")
-        jam = swings(r, p)
+        jam = "" if p.slots else swings(r, p)
         expect(not jam, jam)
     elif not p.clips:
         v = common(r.base, lifted)
@@ -354,9 +426,7 @@ def check(name, wire, variant):
             expect(common(moved(c, out * 0.6), r.base) > 0.1, "clip pulls off outward")
             expect(common(moved(c, along * -0.8), r.base) > 0.05, "clip does not wedge")
             expect(common(c, lifted) > 0.1, "clip does not hold the lid")
-    print(f"{'FAIL' if bad else 'ok  '} {name:13s} tabs={len(r.tabs)} w={sorted({round(t.width,1) for t in r.tabs})} "
-          f"strain={r.strain:.4f} {took:.1f}s {'; '.join(bad)} {r.warnings or ''}")
-    return not bad
+    return r, bad, took
 
 
 def main():

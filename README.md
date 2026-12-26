@@ -19,6 +19,8 @@ Developed and tested with FreeCAD 26.3.
 
 ![Flat latch style](docs/latch-flat.png)
 
+![Spring catch, with hooks and with slots](docs/spring-catch.png)
+
 ## Install
 
 Clone this repository, then copy or link it into FreeCAD's `Mod` folder and restart FreeCAD. On Linux:
@@ -37,8 +39,13 @@ Click the *fx* button in any field, or type `=`, to enter a formula such as
 `Outline.Constraints.Width / 2` or `TotalHeight * 0.4`.
 
 Base, Lid, Gasket and Clip are ordinary PartDesign bodies, so you can add holes, posts or text
-after the generated feature. Attach those sketches to the body's origin planes, not to
-generated faces, so they stay put when the case changes.
+after the generated feature.
+
+You can sketch on the case's faces. Walls, floor, rim, top and bottom keep their identity when
+parameters change: walls follow the line of your sketch they come from, or in battery cases their
+side. Small faces are identified by the hook, latch, tab or contact they belong to and their order
+there, so a sketch on one may move or break when such details change; prefer the large faces. If a
+face disappears, for example because a sketch line is deleted, FreeCAD marks the sketch as broken.
 
 ## Parameters of a case from an outline
 
@@ -50,11 +57,12 @@ generated faces, so they stay put when the case changes.
 | Gasket thickness | Thickness when closed; 0 means no gasket |
 | Nozzle diameter, layer height | Used to size walls, tabs and the gasket lip |
 | Fit clearance | Gap per side between mating parts |
-| Closure type | *Snap tabs*; *Separate clips* that slide on and clamp harder; or *Hooks and latches* |
+| Closure type | *Snap tabs*; *Separate clips* that slide on and clamp harder; *Hooks and latches*; or *Hinge and spring catch* |
 | Tab, clip or hook width, spacing | Narrower tabs are used automatically on tight curves |
 | Snap engagement | How far a snap or latch flexes to close; more holds harder. Follows the nozzle by default |
-| Hinge side | *Hooks and latches:* 0 puts the hooks on the longest suitable side, 1 on the next, and so on |
-| Number of latches | *Hooks and latches:* how many latches opposite the hooks |
+| Hinge side | *Latches or spring catch:* 0 puts the hinge on the longest suitable side, 1 on the next, and so on |
+| Hinge style | *Latches or spring catch:* hooks, or tabs on the lid that go into slots behind it |
+| Number of latches or catches | How many opposite the hinge |
 | Latch style | *Hooks and latches:* *Pull lip* sticks out for an easy grip; *Flat* is level with its mounts and a little longer |
 | Screw diameter, length | *Hooks and latches:* length is without the head, and sets the latch width |
 | Nut clearance | *Hooks and latches:* gap per side around the nuts. Follows the fit clearance by default |
@@ -69,6 +77,15 @@ Each latch needs **two screws and two nuts**: the latch turns on the one in the 
 under the one in the base. The *Hardware* property lists what to buy. Plain nuts sit flush in
 their pockets when the screw length is as entered. Tighten the screws only until snug; the latch
 must turn freely. A drop of thread locker keeps the nuts in place.
+
+## Hinge styles and spring catch
+
+- **Hooks** go under ledges on the base. **Slots** stand behind the lid, take tabs on the lid and
+  stick out less. Slots need a little room: as the lid opens, its back wall tips up to 2 mm into the
+  case near the split, so leave that free behind tall contents.
+- **Spring catch:** a spring on the lid clicks into a housing on the outside of the base. It needs no
+  screws. Push the pad in to open it. Its spring is a straight one, not a V as in battery cases,
+  because a V could not be printed without support on a deep lid.
 
 ## Battery cases
 
@@ -88,7 +105,7 @@ scaled from them. **Measure your own contacts before printing.**
 - **Parallel:** all batteries point the same way, with single contacts for you to join. Use
   batteries of the same type and charge only.
 
-There are two ways to connect the case:
+There are three ways to connect the case:
 
 - **Tabs through the floor** (default): the solder tab of each single contact goes through a
   hole in the floor and sticks out below.
@@ -97,6 +114,7 @@ There are two ways to connect the case:
   tab bent backward, into a trench. With an odd number in series, or in parallel, a wire
   also runs along the side wall from the far end. All of this is open at the top or toward the
   batteries, so wires are laid in after printing; only the end wall has a closed hole.
+- **No contact wiring:** the contacts still have their slots, but there are no holes or channels.
 
 | Parameter | Meaning |
 |---|---|
@@ -129,6 +147,11 @@ The rest is as for a case from an outline.
 | Hinged lid, spring catch | A V-shaped spring on the lid clicks into the wall; push its pad in to open |
 | Hinged lid, latch | Latches on screws opposite the hinge |
 | Cover over the box | Goes over the whole box and snaps in near the bottom |
+| No lid | An open box |
+| No lid, curved sides | Thin walls along each battery curve over it a little; push the battery in and it is held |
+
+Curved walls get their thickness from the battery size. *Snap engagement* sets how far they reach over
+the battery: raise it for thinner batteries that fall out, lower it if they are hard to push in.
 
 ![Slots inside, a hinge at the end, and latches beside the batteries](docs/battery-hinges.png)
 
@@ -137,8 +160,9 @@ Either kind of hinge lets go when the lid is open, so the lid comes off complete
 **Total size:** a larger size than needed is filled up with solid plastic, which the slicer fills
 sparsely. The batteries stay at the top, and centred. Extra length or width is also used to move
 screws, latches and spring catches beside the batteries if that makes the case smaller in the
-other direction; two latches then sit in cut-out
-corners. If a size is too small, the smallest possible one is used and a note says so. With extra height the solder tabs end in pockets below the case.
+other direction; two latches then sit in cut-out corners. If a size is too small, the smallest
+possible one is used and a note says so. With extra height the solder tabs end in pockets below the
+case.
 
 **Assembly:** push each contact down its slot until it clicks under the small bumps; the lid also
 holds it down. Seal the tab holes or the wire hole with glue or silicone if you use a gasket.
@@ -202,7 +226,7 @@ the lip at the bottom outward; for flat ones, put a fingertip behind the lower e
     freecadcmd tests/test_document.py    # PART=basics to limit
     freecadcmd tests/test_battery.py     # CLOSURE=0,1 VARIANTS=aa1,c6 to limit
     freecad tests/test_gui.py            # drives the real panel, then exits; PART=batteries or closures
-    freecad tests/test_drag.py           # drags parts; WHICH=snap, clips, latch, slide, hinge or slots
+    freecad tests/test_drag.py           # drags parts; WHICH=snap, clips, latch, spring, slide, hinge or slots
 
 ## License
 

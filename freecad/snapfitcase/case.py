@@ -11,12 +11,14 @@ import os
 import FreeCAD as App
 import Part
 
-from . import geometry
+from . import geometry, naming
 
 V = App.Vector
 ICONS = os.path.join(os.path.dirname(__file__), "icons")
-CLOSURES = ["Snap tabs", "Separate clips", "Hooks and latches"]
-SNAP, CLIPS, LATCHES = CLOSURES
+CLOSURES = ["Snap tabs", "Separate clips", "Hooks and latches", "Hinge and spring catch"]
+SNAP, CLIPS, LATCHES, SPRINGS = CLOSURES
+HINGED = (LATCHES, SPRINGS)
+HINGES = ["Hooks", "Slots"]
 LATCH_STYLES = ["Pull lip", "Flat"]
 EXTRA_PART = {CLIPS: "Clip", LATCHES: "Latch"}  # what the Clip body holds
 
@@ -36,15 +38,20 @@ PARAMETERS = [
     ("FitClearance", "App::PropertyLength", "Printing", 0.15,
      "Gap per side between mating parts. Raise it if parts bind, lower it if they are loose"),
     ("Closure", "App::PropertyEnumeration", "Closure", CLOSURES,
-     "Snap tabs on the lid, separate slide-on clips, or hooks on one side with latches opposite"),
+     "Snap tabs on the lid, separate slide-on clips, or a hinge on one side with latches or spring "
+     "catches opposite"),
     ("TabWidth", "App::PropertyLength", "Closure", 12.0, "Width of each tab, clip or hook"),
     ("TabSpacing", "App::PropertyLength", "Closure", 40.0,
      "Approximate distance between tabs, clips or hooks"),
     ("SnapEngagement", "App::PropertyLength", "Closure", 0.4,
      "How far the snap or latch must flex to close. More holds harder"),
     ("HingeSide", "App::PropertyInteger", "Latches", 0,
-     "Side with the hooks: 0 is the longest suitable side, 1 the next, and so on"),
-    ("LatchCount", "App::PropertyInteger", "Latches", 1, "Number of latches opposite the hooks"),
+     "Side with the hinge: 0 is the longest suitable side, 1 the next, and so on"),
+    ("HingeStyle", "App::PropertyEnumeration", "Latches", HINGES,
+     "Hooks: on the lid, under ledges on the base. Slots: tabs on the lid go into slots behind it; "
+     "they stick out less, but the lid's back wall tips up to 2 mm into the case as it opens"),
+    ("LatchCount", "App::PropertyInteger", "Latches", 1,
+     "Number of latches or spring catches opposite the hinge"),
     ("LatchStyle", "App::PropertyEnumeration", "Latches", LATCH_STYLES,
      "Pull lip: a lip that sticks out. Flat: level with its mounts, opened with a finger behind "
      "its lower end"),
@@ -75,7 +82,7 @@ def _plane_frame(position, normal):
 
 
 def read_source(source, reverse):
-    """Return (frame, closed wire in that frame, warnings)."""
+    """Return (frame, closed wire in that frame, its named edges, warnings)."""
     if not source or not source[0]:
         raise geometry.CaseError("No source shape is set.")
     obj, subs = source[0], [s for s in source[1] if s]
@@ -130,7 +137,7 @@ def read_source(source, reverse):
         warnings.append("Holes inside the outline are ignored.")
     local = outer.copy()
     local.Placement = frame.inverse().multiply(local.Placement)
-    return frame, local, warnings
+    return frame, local, naming.edge_names(shape, frame.inverse()), warnings
 
 
 # --------------------------------------------------------------------------
@@ -150,7 +157,12 @@ class Case:
 
     @staticmethod
     def hinged(obj):
-        return obj.Closure == LATCHES
+        return obj.Closure in HINGED
+
+    @staticmethod
+    def uses(obj, part):
+        """Whether the Lid or the Gasket is needed."""
+        return part == "Lid" or obj.GasketThickness.Value > 0
 
     def __init__(self, obj):
         obj.Proxy = self
@@ -174,7 +186,7 @@ class Case:
                 setattr(obj, name, FOR_OLD_FILES.get(name, default) if restored else default)
                 if name == "NutClearance":
                     obj.setExpression(name, "FitClearance")
-        add("App::PropertyInteger", "TabCount", "Result", "Number of tabs, clips or latches", read_only)
+        add("App::PropertyInteger", "TabCount", "Result", "Number of tabs, clips, latches or spring catches", read_only)
         self._add_results(add)
 
     @staticmethod
@@ -201,43 +213,44 @@ class Case:
             obj.Closure = current
 
     def execute(self, obj):
-        frame, wire, warnings = read_source(obj.Source, obj.Reversed)
-        result = geometry.build(
-            wire,
-            geometry.Params(
-                total_height=obj.TotalHeight.Value,
-                split_height=obj.SplitHeight.Value,
-                nozzle=obj.NozzleDiameter.Value,
-                layer=obj.LayerHeight.Value,
-                side=obj.SideWallThickness.Value,
-                bottom=obj.BottomThickness.Value,
-                top=obj.TopThickness.Value,
-                gasket=obj.GasketThickness.Value,
-                clearance=obj.FitClearance.Value,
-                engagement=obj.SnapEngagement.Value,
-                tab_width=obj.TabWidth.Value,
-                tab_spacing=obj.TabSpacing.Value,
-                clips=obj.Closure == CLIPS,
-                hooks=obj.Closure == LATCHES,
-                hinge_side=obj.HingeSide,
-                latch_count=obj.LatchCount,
-                flat_latch=obj.LatchStyle == LATCH_STYLES[1],
-                screw_diameter=obj.ScrewDiameter.Value,
-                screw_length=obj.ScrewLength.Value,
-                nut_clearance=obj.NutClearance.Value,
-                teardrop=obj.TeardropHoles,
-            ),
+        frame, wire, sources, warnings = read_source(obj.Source, obj.Reversed)
+        params = geometry.Params(
+            total_height=obj.TotalHeight.Value,
+            split_height=obj.SplitHeight.Value,
+            nozzle=obj.NozzleDiameter.Value,
+            layer=obj.LayerHeight.Value,
+            side=obj.SideWallThickness.Value,
+            bottom=obj.BottomThickness.Value,
+            top=obj.TopThickness.Value,
+            gasket=obj.GasketThickness.Value,
+            clearance=obj.FitClearance.Value,
+            engagement=obj.SnapEngagement.Value,
+            tab_width=obj.TabWidth.Value,
+            tab_spacing=obj.TabSpacing.Value,
+            clips=obj.Closure == CLIPS,
+            hooks=obj.Closure in HINGED,
+            slots=obj.HingeStyle == HINGES[1],
+            spring=obj.Closure == SPRINGS,
+            hinge_side=obj.HingeSide,
+            latch_count=obj.LatchCount,
+            flat_latch=obj.LatchStyle == LATCH_STYLES[1],
+            screw_diameter=obj.ScrewDiameter.Value,
+            screw_length=obj.ScrewLength.Value,
+            nut_clearance=obj.NutClearance.Value,
+            teardrop=obj.TeardropHoles,
         )
+        result = geometry.build(wire, params)
         obj.Frame = frame
         obj.TabCount = len(result.tabs)
-        self._store(obj, result, warnings)
+        self._store(obj, result, warnings, naming.for_outline(result, params, geometry.Outline(wire), sources))
 
     @staticmethod
-    def _store(obj, result, warnings):
-        obj.BaseShape = result.base
-        obj.LidShape = result.lid
-        obj.GasketShape = result.gasket
-        obj.ClipShape = result.clip
+    def _store(obj, result, warnings, names):
+        for name in SHAPES:
+            part = name.removesuffix("Shape").lower()
+            shape = getattr(result, part)
+            shape.ElementMap = names[part]  # so that sketches stay on their faces
+            setattr(obj, name, shape)
         obj.ClipPlacements = result.clip_placements
         obj.ClipPlacement = result.clip_placements[0]
         obj.LidMotion = result.lid_motion
@@ -258,8 +271,8 @@ class Case:
 
 
 def in_use(case, part):
-    if part == "Gasket":
-        return case.GasketThickness.Value > 0
+    if part in ("Lid", "Gasket"):
+        return case.Proxy.uses(case, part)
     if part == "Clip":
         return case.Proxy.extra_part(case) is not None
     return True

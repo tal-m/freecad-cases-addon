@@ -40,7 +40,9 @@ class Params:
     tab_width: float
     tab_spacing: float
     clips: bool = False
-    hooks: bool = False  # hooks along one side, latches opposite
+    hooks: bool = False  # a hinge along one side, latches opposite
+    slots: bool = False  # hinge: tongues on the lid in slots behind it, instead of hooks
+    spring: bool = False  # spring catches opposite the hinge instead of latches
     hinge_side: int = 0
     latch_count: int = 1
     flat_latch: bool = False  # a tail to pull from behind instead of a lip
@@ -75,6 +77,7 @@ class Result:
     clip_motion: object = field(default_factory=App.Placement)  # in the clip's own frame
     hardware: str = ""
     strain: float = 0.0
+    bend: float = 0.0  # how far snap tabs or springs flex
     warnings: list = field(default_factory=list)
 
 
@@ -926,6 +929,84 @@ def _hook_shapes(p, hooks):
     )
 
 
+BEVEL = 1.5  # of the wall at a slot hinge
+
+
+def _tongue(p):
+    """(length, thickness at its end, room above it) of the tongues of a slot hinge."""
+    return 3 * p.nozzle, 2 * p.layer, math.sqrt(2) * p.clearance
+
+
+def _swing(axis, points, face, rim, outward):
+    """How far the lid's points near the front wall dig into it while the lid turns open.
+
+    face: y of the wall's surface, or a function of z.  outward: whether the wall is on its -Y side.
+    """
+    ay, az = axis
+    worst = 0.0
+    for k in range(120):
+        t = 0.01 * k
+        for y, z in points:
+            y, z = y - ay, z - az
+            y, z = ay + y * math.cos(t) + z * math.sin(t), az - y * math.sin(t) + z * math.cos(t)
+            if z < rim:
+                at = face(z) if callable(face) else face
+                worst = max(worst, at - y if outward else y - at)
+    return worst
+
+
+def _slot_shapes(p, hooks):
+    """([base blocks], [lid tongues], [slots to cut]) in place, for a hinge that lifts out.
+
+    The blocks stand behind the lid.  The tongues have a sloping top, along which they leave the
+    slots when the front of the lid is raised.
+    """
+    n, c, g = p.nozzle, p.clearance, p.gasket
+    parting = p.split_height + g
+    long, thin, play = _tongue(p)
+    half = hooks[0].width / 2
+    space = half + c + 0.1
+    wide = space + 2 * n
+    embed = max(t.sag for t in hooks) * (wide / half) ** 2 + 0.4
+    wall = c + max(long + 0.3 + 2 * n, BEVEL + 2 * n)  # its outer side
+    lip = thin + long + play
+    crest = lip + 0.6
+    high = max(crest, min(crest + BEVEL, p.total_height + p.top - parting))
+    low = -max(0.3, g) - 2 * n
+    block = [
+        (-embed, -g), (c, -g), (c, crest), (c + high - crest, high), (wall, high), (wall, low), (-embed, low - wall - embed)
+    ]
+    tongue = [(-embed, 0), (c, 0), (c + long, 0.2), (c + long, thin), (-embed, thin + long + c + embed)]
+    end = c + long + 0.3
+    slot = [(c - 0.01, -0.3), (end, -0.3), (end, thin + play - 0.3), (c - 0.01, lip + 0.01)]
+    return tuple(
+        [_placed(_extrude(points, -a, a), t, parting) for t in hooks]
+        for points, a in ((block, wide), (tongue, half), (slot, space))
+    )
+
+
+def _slot_motion(p, res, hooks):
+    c, parting = p.clearance, p.split_height + p.gasket
+    long, thin, _play = _tongue(p)
+    h = hooks[0].placement
+    res.hooks = hooks
+    res.lid_motion = App.Placement(
+        h.multVec(V(0, -(c + 0.8 * long), parting + thin + long + 1.3)), h.Rotation * App.Rotation(V(0, 1, 0), 90)
+    )
+    res.lid_angle = 90.0  # the lid then lies just above the blocks
+
+
+def _hinge(p, res, hooks):
+    """(solids for the base, solids for the lid, solids to cut from the base)"""
+    if p.slots:
+        blocks, tongues, slots = _slot_shapes(p, hooks)
+        _slot_motion(p, res, hooks)
+        return blocks, tongues, slots
+    ledges, hangers = _hook_shapes(p, hooks)
+    _hinge_motion(p, res, hooks)
+    return ledges, hangers, []
+
+
 def _gasket_room(p, half):
     """What parts outside the base's wall must leave free over its rim, from the parting plane."""
     g, c = p.gasket, p.clearance
@@ -1023,11 +1104,13 @@ def _hooks_and_latches(
 
     hooks, normal, s = _place_hooks(outline, p)
     if latches is None:
-        latches = _place_latches(p, res, s, normal, z)
-    ledges = []
-    own_hinge = hangers is None
-    if own_hinge:
-        ledges, hangers = _hook_shapes(p, hooks)
+        length = p.screw_length
+        # Free space on the head's side to push the screw in.
+        free = -1.5 * length - 4, length / 2 + 2, z["out"] + z["offset"] + z["spring"] + 5
+        latches = _place_latches(p, res, s, normal, length, z["width"], free)
+    ledges, slots = [], []
+    if hangers is None:
+        ledges, hangers, slots = _hinge(p, res, hooks)
     length = p.screw_length
 
     sag = max(t.sag for t in latches)
@@ -1052,7 +1135,7 @@ def _hooks_and_latches(
     top, bot = p.total_height + p.top, -p.bottom
     wide = w + _latch_reach(p) + 15
     base = base_outer.fuse(at(base_ears) + ledges).cut(
-        [base_inner, outline.prism(wide, bot - 60, bot)] + at(cuts)
+        [base_inner, outline.prism(wide, bot - 60, bot)] + at(cuts) + slots
     )
     lid = lid_outer.fuse(at(lid_ears) + hangers).cut(
         [lid_inner, outline.prism(wide, top, top + 60)]
@@ -1068,8 +1151,6 @@ def _hooks_and_latches(
         for t in latches
     ]
     res.tabs = latches
-    if own_hinge:
-        _hinge_motion(p, res, hooks)
     turn = App.Rotation(V(0, 1, 0), 90)
     pivot = App.Placement(V(0, -z["out"], level + rise), turn.inverted())
     res.clip_motion = res.clip_placements[0].inverse() * latches[0].placement * pivot
@@ -1078,11 +1159,12 @@ def _hooks_and_latches(
     return base, lid
 
 
-def _place_latches(p, res, s, normal, z):
-    # Latches opposite, or as nearly opposite as the outline allows
-    length = p.screw_length
+def _place_latches(p, res, s, normal, length, width, free, kind="latches", advice="shorter screws"):
+    """Places opposite the hinge, or as nearly opposite as the outline allows.
+
+    free: what must be clear of other walls, from and to along the wall, and outward.
+    """
     window = length + 2
-    reach = z["out"] + z["offset"] + z["spring"] + 5
     picks = []
     sags = s.sags(window)
     # Prefer flat places facing away from the hooks.  On a curved wall the mounts reach back.
@@ -1091,10 +1173,7 @@ def _place_latches(p, res, s, normal, z):
         for i in np.flatnonzero(sags <= max_sag):
             q = s.frame(i, window)
             toward = -(np.array((q[1][1], -q[1][0])) @ normal)
-            # Free space on the head's side to push the screw in.
-            if toward > 0.3 and not s.blocked(
-                q[0], q[1], -1.5 * length - 4, length / 2 + 2, reach
-            ):
+            if toward > 0.3 and not s.blocked(q[0], q[1], *free):
                 facing[int(i)] = toward
         for limit in (0.97, 0.3):
             good = sorted(i for i, v in facing.items() if v >= limit)
@@ -1107,14 +1186,112 @@ def _place_latches(p, res, s, normal, z):
             break
     if not picks:
         raise CaseError(
-            "There is no flat enough place for a latch opposite the hooks; choose another hinge "
-            "side or shorter screws."
+            f"There is no flat enough place for {kind} opposite the hinge; choose another hinge "
+            f"side or {advice}."
         )
     if len(picks) < p.latch_count:
-        res.warnings.append(f"Only {len(picks)} of {p.latch_count} latches fit.")
-    latches = [_frame_tab(s, i, window, z["width"]) for i in picks]
+        res.warnings.append(f"Only {len(picks)} of {p.latch_count} {kind} fit.")
+    return [_frame_tab(s, i, window, width) for i in picks]
 
-    return latches
+
+def _hinge_and_springs(outline, p, res, base_outer, base_inner, lid_outer, lid_inner):
+    """A hinge, and opposite it springs on the lid that click into housings outside the base.
+
+    Each spring hangs from a bracket on the lid.  Its teeth catch in the front wall of the housing,
+    at both sides of a notch; through the notch comes a pad to push the spring in with.
+    """
+    n, c = p.nozzle, p.clearance
+    parting = p.split_height + p.gasket
+    top, bot = p.total_height + p.top, -p.bottom
+    if p.latch_count < 1:
+        raise CaseError("At least one spring catch is needed.")
+    if p.hinge_side < 0:
+        raise CaseError("Hinge side cannot be negative.")
+    hooks, normal, s = _place_hooks(outline, p)
+    base_adds, lid_adds, base_cuts = _hinge(p, res, hooks)
+
+    leg, catch, cheek = 2 * n, 1.5 * p.engagement, 6 * n
+    depth = catch + c
+    front = depth + 2 * n  # thickness of the housing's front wall
+    proud = depth + 0.3  # the pad is flush when the spring is free
+    out = c + front + proud  # of the pad from the spring
+    tail = out - depth + 2.0  # from the tooth to the end of the pad
+    least = max(depth + 1.0, 3.0)
+    room = parting - bot - max(0.8, 3 * p.layer) - 0.4 - tail
+    if room < least - 1e-6:
+        raise CaseError(f"Split height must be at least {math.ceil(10 * (p.split_height + least - room) - 1e-6) / 10:.1f} mm for spring catches.")
+    length = min(room, max(least, math.sqrt(1.5 * leg * catch / TARGET_STRAIN)))
+
+    width = max(8.0, p.tab_width)
+    around = 2 * (cheek + 1.0)
+    places = _place_latches(
+        p, res, s, normal, width + around, width, (-width / 2 - around, width / 2 + around, 12.0),
+        "spring catches", "narrower tabs",
+    )
+    # While the lid turns, the springs do not leave straight up.
+    axis = np.array((res.lid_motion.Base.x, res.lid_motion.Base.y)) @ normal, res.lid_motion.Base.z
+    bend, turned = catch, 0.0
+    for t in places:
+        o = t.placement.Base
+        outward = t.placement.Rotation.multVec(V(0, -1, 0))
+        facing = -(outward.x * normal[0] + outward.y * normal[1])
+        turned = max(turned, math.sqrt(max(0.0, 1 - facing**2)))
+        face = o.x * normal[0] + o.y * normal[1] - 4.0
+        points = [(face - catch, parting - length), (face + c, parting - length - depth)]
+        flared = lambda z: face - depth * max(0.0, 1 + (z - parting) / (length - depth))
+        bend = max(bend, _swing(axis, points, flared, parting, True))
+    res.strain = 1.5 * leg * bend / length**2
+    if res.strain > MAX_STRAIN:
+        risk = "are likely to break" if res.strain > 2 * MAX_STRAIN else "may wear or crack with frequent opening"
+        help_ = "Hooks instead of slots, a" if p.slots else "A"
+        res.warnings.append(
+            f"The springs are {length:.1f} mm long, bend {bend:.1f} mm and {risk} ({100 * res.strain:.1f}% strain). "
+            f"{help_} higher split or a lower snap engagement helps."
+        )
+    beside = 0.5 + bend * turned  # play along the wall
+    face = c + leg + 1.4 * bend + 0.4  # inner side of the housing's front wall
+    embed = max(t.sag for t in places) + 0.4
+    half, pad = width / 2, max(4.0, 0.4 * width) / 2
+    whole = half + beside + cheek
+    tooth, end = -length, -length - tail
+    floor = end - 0.4
+
+    # Ridges on the housing keep the lid from sliding off its hinge.
+    t0, tw, e = c + 0.4, 1.2, c * math.sqrt(2)
+    outer = face + front
+    housing = _extrude(
+        [(-embed, 0), (t0, 0), (t0 + tw, tw), (t0 + 2 * tw, 0), (outer, 0), (outer, floor - 2 * n), (-embed, floor - 2 * n - outer - embed)],
+        -whole, whole,
+    )
+    if p.gasket > 0:
+        housing = housing.cut(_gasket_room(p, whole + 1))
+    box = lambda x, o0, o1, z0, z1: Part.makeBox(2 * x, o1 - o0, z1 - z0, V(-x, -o1, z0))
+    a, b = half + beside, face + depth
+    socket = [(face - 0.2, tooth - c - depth - 0.2), (b, tooth - c), (face - 0.2, tooth - c + depth + 0.2)]
+    # The front wall is flared toward the top, because the springs swing out as the lid turns.
+    pocket = [(0, floor), (face, floor), (face, tooth + depth), (b, 0), (b, 0.01), (0, 0.01)]
+    housing = housing.cut(
+        [_extrude(pocket, -a, a), box(a, -0.01, outer + 1, 0, 9), box(pad + beside, face - 0.1, outer + 9, floor, 9), _extrude(socket, -a, a)]
+    )
+    bracket = _extrude([(-embed, 0), (outer, 0), (outer, 3 * n), (-embed, 3 * n + outer + embed)], -whole, whole)
+    groove = [(t0 - e, 0), (t0 + tw, tw + e), (t0 + 2 * tw + e, 0), (t0 + tw, -1)]
+    bracket = bracket.cut([_extrude(groove, -whole - 1, -half - 0.1), _extrude(groove, half + 0.1, whole + 1)])
+    r, f = face - c - leg, face - c
+    spring = [
+        _extrude([(r, 0.3), (f, 0.3), (f, tooth - depth), (r, tooth - depth - leg)], -half, half),
+        _extrude([(f - 0.3, tooth - depth - 0.3), (face + catch, tooth), (f - 0.3, tooth + depth + 0.3)], -half, half),
+        # The pad's upper side slopes like the tooth's, so that it prints without support.
+        _extrude([(r, tooth), (f, tooth + depth), (f + out, tooth + depth - out), (f + out, end), (r, end)], -pad, pad),
+    ]
+    at = lambda shapes: [_placed(q, t, parting) for t in places for q in shapes]
+    wide = p.side + outer + proud + 15
+    base = base_outer.fuse(at([housing]) + base_adds).cut([base_inner, outline.prism(wide, bot - 60, bot)] + base_cuts)
+    lid = lid_outer.fuse(at([bracket]) + lid_adds).cut([lid_inner, outline.prism(wide, top, top + 60)])
+    res.tabs = places
+    res.bend = bend
+    res.clip = Part.makeBox(1, 1, 1)  # not used, but a Body cannot be empty
+    res.clip_placements = [App.Placement()]
+    return base, lid.fuse(at(spring))
 
 
 def build(wire, p):
@@ -1131,7 +1308,9 @@ def build(wire, p):
         # In the snap lid this must not reach down into the skirt's own cut.
         outline.prism(0, parting, p.total_height),
     )
-    if p.hooks:
+    if p.hooks and p.spring:
+        base, lid = _hinge_and_springs(outline, p, res, *shells)
+    elif p.hooks:
         base, lid = _hooks_and_latches(outline, p, res, *shells)
     elif p.clips:
         base, lid = _clips(outline, p, res, *shells)

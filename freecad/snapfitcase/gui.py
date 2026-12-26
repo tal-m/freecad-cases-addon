@@ -28,7 +28,7 @@ LABELS = {
     "TabSpacing": "Approximate spacing",
     "SnapEngagement": "Snap engagement",
     "HingeSide": "Hinge side (0 = longest)",
-    "LatchCount": "Number of latches",
+    "LatchCount": "Number of latches or catches",
     "LatchStyle": "Latch style",
     "ScrewDiameter": "Screw diameter",
     "ScrewLength": "Screw length",
@@ -77,7 +77,9 @@ def shown(case):
     """{parameter group or parameter: visible} for this case's closure."""
     if isinstance(case.Proxy, battery_case.BatteryCase):
         return battery_case.shown(case)
-    return {"Latches": case.Closure == model.LATCHES}
+    latch = case.Closure == model.LATCHES
+    names = ("LatchStyle", "ScrewDiameter", "ScrewLength", "NutClearance", "TeardropHoles")
+    return {"Latches": case.Closure in model.HINGED, **{name: latch for name in names}}
 
 
 def enabled(case):
@@ -104,7 +106,7 @@ class CasePanel:
         self.groups = groups = {}
         for name, kind, group, default, tip in case.Proxy.PARAMETERS:
             if group not in groups:
-                box = QtWidgets.QGroupBox(group)
+                box = QtWidgets.QGroupBox("Hinge and latches" if group == "Latches" else group)
                 groups[group] = QtWidgets.QFormLayout(box)
                 layout.addWidget(box)
             if kind == "App::PropertyEnumeration":
@@ -215,10 +217,10 @@ class CasePanel:
             text.insert(0, f"Size {self.case.Size}.")
             self.message.setText(" ".join(text + [self.case.Notes]))
             return True
-        kind = {model.SNAP: "tab", model.CLIPS: "clip", model.LATCHES: "latch"}[self.case.Closure]
+        kind = {model.SNAP: "tab", model.CLIPS: "clip", model.LATCHES: "latch", model.SPRINGS: "spring catch"}[self.case.Closure]
         count = self.case.TabCount
         if count != 1:
-            kind += "es" if kind == "latch" else "s"
+            kind += "es" if kind.endswith("ch") else "s"
         hardware = f" Needs {self.case.Hardware}." if self.case.Hardware else ""
         self.message.setText(f"{count} {kind}.{hardware} {self.case.Notes}")
         return True
