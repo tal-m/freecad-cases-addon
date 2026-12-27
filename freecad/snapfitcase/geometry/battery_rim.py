@@ -8,15 +8,15 @@ from dataclasses import replace
 
 import FreeCAD as App
 
-from . import hinges, latches, lid_screws, springs
+from . import hinges, latches, lid_screws, screw_posts, springs
 from .batteries import HINGE_IN, HINGE_LATCH, HINGE_SCREW, HINGE_SPRING, SCREWS
 from .battery_plan import (
     BESIDE, LIP, catch_width, groove_depth, latch_length, pocket_depth, raised_wall, ridge_and_groove, spread, spring_gap, tail_beyond,
 )
-from .outline import Rect, Tab
+from .outline import Rect, Sampled, Tab
 from .shell import Blanks
 from .snaps import CANTILEVER, length_for, note_bending, tab_length, tooth
-from .solids import FAR, UP, V, block, fused, need_split, placed, shifted, turned, wall_prism, x_prism
+from .solids import FAR, UP, V, block, fused, need_split, placed, shifted, turned, wall_prism, without, x_prism
 
 STOP = 3.0  # width of the stops beside a tab
 
@@ -24,20 +24,23 @@ STOP = 3.0  # width of the stops beside a tab
 def build(box):
     p, lev = box.p, box.levels
     side, s = p.side, box.plan.shell
-    outline = s.outline()
+    outline = box.outline
     whole = s.grown(side, side, side, side)
-    place = hinges.place(outline, box.shared) if p.hinged else None
+    place = _hinge_place(box) if p.hinged else None
     hinge = hinges.Hinge([], [])
     if p.hinged and p.slots:
-        base, lid, hinge, whole = _slotted(box, place.hooks)
+        base, lid, hinge, outline = _slotted(box, place.hooks)
+        whole = outline.bounds.around(side)
     else:
         base, lid = outline.prism(side, -p.bottom, lev.split), outline.prism(side, lev.parting, lev.top)
         if p.hinged:
             hinge = hinges.build(box.shared, box.result, place.hooks)
     if p.gasket > 0 and _gasket_inside(box):
-        base = fused(base, _squeeze_stop(box, whole))
+        base = fused(base, _squeeze_stop(box, outline))
+    if box.shared.hinge_screws:
+        return _posts(box, base, lid, hinge)
     if p.closure == HINGE_LATCH:
-        return _latched(box, base, lid, whole, outline, place, hinge)
+        return _latched(box, base, lid, whole, box.outline, place, hinge)
 
     base_cuts, lid_cuts, tabs = _fastening(box, whole)
     below = block(-FAR, FAR, -FAR, FAR, -p.bottom - 60, -p.bottom)
@@ -45,6 +48,24 @@ def build(box):
     base = fused(base, hinge.base).cut([box.cavity, *hinge.cuts, *base_cuts, below])
     lid = fused(lid, hinge.lid).cut(([box.dome] if box.dome else []) + lid_cuts + [above])
     return base, fused(lid, tabs)
+
+
+def _hinge_place(box):
+    """The hinges.Side, on the straight part of the back."""
+    s = box.plan.shell
+    back = Rect(*box.back, s.y0, s.y1)
+    place = hinges.place(back.outline(), box.shared)
+    return place if box.outline.rect else replace(place, sampled=Sampled(box.outline.at(box.p.side)))
+
+
+def _posts(box, base, lid, hinge):
+    """(base, lid) with screws in posts at the wall, opposite the hinge, for an outline case."""
+    p, result = box.p, box.result
+    screw_posts.build(box.hollow, box.shared, result, Blanks(base, box.cavity, lid, box.dome))
+    below = block(-FAR, FAR, -FAR, FAR, -p.bottom - 60, -p.bottom)
+    above = block(-FAR, FAR, -FAR, FAR, box.levels.top, box.levels.top + 60)
+    base = without(fused(result.base, [q.cut([box.cavity, below]) for q in hinge.base]), hinge.cuts)
+    return base, fused(result.lid, [q.cut([box.dome, above]) for q in hinge.lid])
 
 
 def _latched(box, base, lid, whole, outline, place, hinge):
@@ -80,7 +101,7 @@ def _fastening(box, whole):
         width = catch_width(p, True)
         xs = [(s.x0 + box.inner.x0 - p.side) / 2, (s.x1 + box.inner.x1 + p.side) / 2]
     else:
-        width, xs = spread(p, s.x0 + 0.5, s.x1 - 0.5, BESIDE)
+        width, xs = spread(p, box.front[0] + 0.5, box.front[1] - 0.5, BESIDE)
     return _spring_catches(box, xs, width, axis)
 
 
@@ -93,19 +114,19 @@ def gasket_ring(p, plan, inner):
     return inner if p.closure in (SCREWS, HINGE_SCREW, HINGE_SPRING) or plan.beside else plan.shell
 
 
-def _squeeze_stop(box, whole):
+def _squeeze_stop(box, outline):
     """Beyond the gasket the base is higher and stops the lid, so that it cannot be squeezed too far."""
     p, s, inner, lev = box.p, box.plan.shell, box.inner, box.levels
     side = p.side
     room = lambda extra: side + 0.3 if extra > 0.3 + 2 * p.nozzle else extra + side + 99
     free = inner.grown(room(inner.x0 - s.x0), room(s.x1 - inner.x1), room(inner.y0 - s.y0), room(s.y1 - inner.y1))
     between = lambda r: block(r.x0, r.x1, r.y0, r.y1, lev.split - 2, lev.parting + 1)
-    plate = whole.grown(-side, -side, -side, -side).outline().prism(side, lev.split - 1, lev.parting)
+    plate = outline.prism(side, lev.split - 1, lev.parting)
     return plate.cut(between(free)).Solids
 
 
 def _slotted(box, hooks):
-    """(base, lid, Hinge, Rect of the outside) with a raised wall behind the lid, and slots in it.
+    """(base, lid, Hinge, Outline of the outside) with a raised wall behind the lid, and slots in it.
 
     The lid's tongues have a sloping top, along which they leave the slots when the front of the
     lid is lifted.  The lower the axis, the less the front swings outward; the bevels on the wall
@@ -135,13 +156,13 @@ def _slotted(box, hooks):
     result.lid_motion = App.Placement(V(hooks[0].placement.Base.x, axis_y, z + axis_z), along * hinges.ALONG_X)
     result.lid_angle = 110.0 if height - axis_z < 1.5 else 90.0  # a thick lid would then lie on the wall
 
-    inside = Rect(s.x0, s.x1, s.y0, edge + wall - side)
-    outline, whole = inside.outline(), inside.grown(side, side, side, side)
+    outline = box.outline.stretched(back=rim + wall - side)
+    whole = outline.bounds.around(side)
     beyond = lambda y: block(whole.x0 - 1, whole.x1 + 1, y, whole.y1 + 1, lev.split - 2, top + 1)
     base = outline.prism(side, -p.bottom, lev.split).fuse(outline.prism(side, lev.split - 0.2, top).common(beyond(edge)))
     lid = outline.prism(side, z, top).cut([beyond(edge - c), lid_bevel])
     slots = everywhere(tongue.slot(0), half + c + 0.1) + [wall_bevel]
-    return base, lid, hinges.Hinge([], everywhere(tongue.profile(0, c + 0.6), half), slots), whole
+    return base, lid, hinges.Hinge([], everywhere(tongue.profile(0, c + 0.6), half), slots), outline
 
 
 def _latch_corners(box, whole):
@@ -191,10 +212,12 @@ def _front_snaps(box, axis):
     n, c, e = p.nozzle, p.clearance, p.engagement
     inside, pocketed = p.closure == HINGE_IN, pocket_depth(p) > 0
     skirt, tail = 3 * n, tail_beyond(p)
-    width, xs = spread(p, s.x0 + 0.5, s.x1 - 0.5, BESIDE if pocketed else 0.0)
+    width, xs = spread(p, box.front[0] + 0.5, box.front[1] - 0.5, BESIDE if pocketed else 0.0)
     half = width / 2
     room = parting - (e + c) - tail - (0.5 if inside else 2.0 - p.bottom)
-    length = tab_length(skirt, e, room, max(2.0, p.gasket + e + c + p.layer))
+    least = max(2.0, p.gasket + e + c + p.layer)
+    need_split(least - room, box.levels.split, "these snaps")
+    length = tab_length(skirt, e, room, least)
     depth = groove_depth(p, e, "these snaps")
     ridge = parting - length
     low = ridge - depth - tail
@@ -206,9 +229,9 @@ def _front_snaps(box, axis):
         teeth, notch = tooth(-c - 0.3, e, ridge), tooth(-0.2, depth, ridge - c)
         points = [(surface - e, ridge), (surface + c, low)]
         # A lip to lift the lid by
-        grip = min(7.0, s.wide / 2)
+        grip = min(7.0, (box.front[1] - box.front[0]) / 2)
         lip = [(p.side - 0.2, parting), (p.side + LIP, parting), (p.side + LIP, top), (p.side - 0.2, top)]
-        lid.append(shifted(wall_prism(lip, -grip, grip), (s.x0 + s.x1) / 2, surface))
+        lid.append(shifted(wall_prism(lip, -grip, grip), sum(box.front) / 2, surface))
     else:
         surface = s.y0 - p.side
         sheet = [(c, low), (c + skirt, low), (c + skirt, top), (-0.2, top), (-0.2, parting), (c, parting)]

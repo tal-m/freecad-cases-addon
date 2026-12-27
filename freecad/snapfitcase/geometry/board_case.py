@@ -71,9 +71,9 @@ def build(outline, holes, p, named=()):
     result.turn = App.Placement(V(centre.x + place.x, centre.y + place.y, result.levels.floor) - turn.multVec(lay.inside.centre), turn)
 
     shell = replace(shell, hinge_angle=place.hinge, contents=_contents(p, sizes, board, result), least_size=(p.length_total, p.width_total))
-    result.main = board_rim.skin(place.inside, shell, p.cells)
+    result.main = board_rim.skin(place.inside, shell)
     result.outer = result.main.grown(*(shell.side,) * 4)
-    for_latches = base_and_lid(lambda q: board_rim.build(place.inside, q, p.cells), shell, *heights, p, result)
+    for_latches = base_and_lid(lambda q: board_rim.build(place.inside, q), shell, *heights, p, result)
     adds, cuts = _in_base(p, sizes, result)
     result.base = finished(without(fused(result.base, adds), cuts), "base")
     screws = fixings + result.holders

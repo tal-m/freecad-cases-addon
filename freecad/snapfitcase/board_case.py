@@ -14,11 +14,11 @@ from .geometry.cutouts import is_circle
 from .geometry.solids import V
 from .outline_case import SCREWS as MAIN_SCREWS
 from .outline_case import (
-    CLOSING, HINGE, INSIDE, LATCHES, PIVOT_PARAMETERS, SLOTS_INSIDE, SPLIT_HEIGHT, ShellCase, lid_screws, shell,
+    CLOSING, HINGE, INSIDE, LATCHES, PIVOT_PARAMETERS, SPLIT_HEIGHT, ShellCase, lid_screws, shell,
 )
 from .outline_case import CLOSURES as SHELL_CLOSURES
 from .parameters import (
-    DISTANCE, FASTENERS, HIDDEN, HOOKS, INSERT, INSERTS, NUT_CLEARANCE, NUTS, PINS, PRINTING, READ_ONLY, SLOTS, USUAL_INSERT, WALLS, Parameter,
+    DISTANCE, FASTENERS, HIDDEN, INSERT, INSERTS, NUT_CLEARANCE, NUTS, PINS, PRINTING, READ_ONLY, USUAL_INSERT, WALLS, Parameter,
 )
 
 SNAPS, SCREWS = HOLDING = ["Snaps", "Screws"]
@@ -140,12 +140,6 @@ class BoardCase(CellCase, ShellCase):
                 tip="Snap tabs on the lid, separate slide-on clips, a hinge on one side with latches or spring catches opposite, "
                 "or screws into posts at the corners, for a case that is rarely opened. "
                 "With the snaps or spring catches inside, nothing sticks out there, but the wall is 3 or 5 mm thicker",
-            ),
-            HingeStyle=dict(
-                default=[HOOKS, SLOTS, PINS, SLOTS_INSIDE],
-                tip="Hooks: on the lid, under ledges on the base. Slots: tabs on the lid go into slots behind it. "
-                "Screws: the lid stays on, and turns on a screw and nut in each hinge. "
-                "Slots inside: the slots are in the wall, which is a little thicker for them, and nothing sticks out",
             ),
             ScrewDiameter=dict(label="Latch and hinge screw diameter"),
             ScrewLength=dict(label="Latch and hinge screw length"),

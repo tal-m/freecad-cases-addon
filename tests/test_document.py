@@ -246,11 +246,61 @@ def springs():
     expect(case.isValid() and "Split height is" not in case.Notes, f"and the height it gives needs no note: {least}")
     # With any closure, a very low case becomes as high as it has to be
     case.TotalHeight, case.SplitHeight = 8, 5
+    low_enough = outline_case.SNAP, outline_case.INSIDE_SNAP, outline_case.OUTSIDE_SNAP, *outline_case.SLIDING, batteries.COVER, batteries.OPEN
     for closure in case.getEnumerationsOfProperty("Closure"):
         for style in ("Hooks", "Slots", "Screws") if closure in outline_case.HINGED else ("Hooks",):
             case.Closure, case.HingeStyle = closure, style
             joints.update(doc)
-            expect(all(o.isValid() for o in doc.Objects) and ("to make room for" in case.Notes or closure == outline_case.SNAP), f"low, {closure}, {style}: {case.getStatusString()} {case.Notes}")
+            expect(all(o.isValid() for o in doc.Objects) and ("to make room for" in case.Notes or closure in low_enough), f"low, {closure}, {style}: {case.getStatusString()} {case.Notes}")
+
+
+def shared_closures():
+    """Those that an outline case has in common with a battery case, and which of them an outline allows."""
+    doc = App.newDocument("SharedTest")
+    case = outline_case.create(doc, rectangle(doc, 80, 50))
+    joints.update(doc)
+    expect(not case.Unsuitable, f"a rectangle suits everything: {case.Unsuitable}")
+    lid = lambda: joints.structure(case).joints["Lid", 0]
+    known = set(name.split(";")[0] for name in doc.Base.Shape.ElementMap)
+    for closure in outline_case.OUTLINE_CLOSURES:
+        case.Closure = closure
+        joints.update(doc)
+        hinged = closure in outline_case.HINGED
+        ok = all(o.isValid() for o in doc.Objects) and (lid().JointType == "Revolute") == hinged
+        expect(ok and doc.Lid.Tip.InUse == (closure != batteries.OPEN), f"{closure}: {case.Proxy.summary(case)} {case.getStatusString()}")
+        expect(doc.SnapFitAssembly.solve() == 0 and doc.Lid.Placement.isIdentity(1e-6), "  joints agree with the closed lid")
+        names = set(name.split(";")[0] for name in doc.Base.Shape.ElementMap)
+        expect({"Bottom", "Floor", "Rim", "Inner_g1", "Outer_g1"} <= names, f"  faces keep their names {known - names if len(known - names) < 9 else ''}")
+        missing = {"Top", "Ceiling", *(() if closure in outline_case.SLIDING else ("Outer_g1",))} - set(name.split(";")[0] for name in doc.Lid.Shape.ElementMap)
+        expect(closure == batteries.OPEN or not missing, f"  also on the lid {missing or ''}")
+        if closure in outline_case.SCREWED:
+            expect("screw" in case.Hardware and case.Proxy.shown(case)[outline_case.LID_SCREWS], "  with screws")
+    case.Closure, case.BareSide = batteries.COVER, outline_case.SIDE
+    case.GasketThickness = 1.6
+    joints.update(doc)
+    expect(case.isValid() and not doc.Gasket.Tip.InUse and "gasket" in case.Notes, f"a drawer has no gasket: {case.Notes}")
+    way = case.LidMotion.Rotation.multVec(V(0, 0, 1))
+    case.ExitSide = 1
+    joints.update(doc)
+    expect(case.isValid() and abs(way.dot(case.LidMotion.Rotation.multVec(V(0, 0, 1)))) < 1.1 and not way.isEqual(case.LidMotion.Rotation.multVec(V(0, 0, 1)), 1e-3), "and comes out on another side")
+    case.BareSide = outline_case.BOTTOM
+    joints.update(doc)
+    expect(case.isValid() and doc.Gasket.Tip.InUse, "a cover that lifts off has one")
+    case.GasketThickness, case.TotalHeight, case.SplitHeight = 0, 8, 5
+    for closure in (*outline_case.SLIDING, batteries.COVER, outline_case.INSIDE_SPRING, outline_case.OUTSIDE_SNAP, outline_case.HINGE_SCREWS):
+        case.Closure = closure
+        joints.update(doc)
+        expect(all(o.isValid() for o in doc.Objects), f"low, {closure}: {case.getStatusString()} {case.Notes}")
+        expect(closure not in (*outline_case.SLIDING, batteries.COVER) or "Split" not in case.Notes, "  no word of a split height that it does not have")
+    # An outline without straight sides
+    circle = doc.addObject("Sketcher::SketchObject", "Circle")
+    circle.addGeometry(Part.Circle(V(0, 0, 0), V(0, 0, 1), 25))
+    case.Source, case.TotalHeight, case.SplitHeight = (circle, [""]), 30, 15
+    joints.update(doc)
+    expect(set(outline_case.INSIDE) <= set(case.Unsuitable) and not {batteries.COVER, batteries.OPEN, outline_case.SNAP} & set(case.Unsuitable), f"a circle does not: {case.Unsuitable}")
+    case.Closure = outline_case.INSIDE_SNAP
+    joints.update(doc)
+    expect(not case.isValid() and "straight" in case.getStatusString(), f"and says why: {case.getStatusString()}")
 
 
 def named(shape, name):
@@ -1187,8 +1237,8 @@ def rain_covers():
 
 
 try:
-    for name in os.environ.get("PART", "basics,closures,latches,springs,names,recovery,sources,batteries,boards,fastened,inside,defaults,beside,openings,openings_others,presets,covers").split(","):
-        {"basics": basics, "closures": closures, "latches": latches, "springs": springs, "names": names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "openings": cut_open, "openings_others": cut_others, "presets": ready_made, "covers": rain_covers}[name]()
+    for name in os.environ.get("PART", "basics,closures,latches,springs,shared,names,recovery,sources,batteries,boards,fastened,inside,defaults,beside,openings,openings_others,presets,covers").split(","):
+        {"basics": basics, "closures": closures, "latches": latches, "springs": springs, "shared": shared_closures, "names": names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "openings": cut_open, "openings_others": cut_others, "presets": ready_made, "covers": rain_covers}[name]()
 except Exception:
     failures += 1
     traceback.print_exc()

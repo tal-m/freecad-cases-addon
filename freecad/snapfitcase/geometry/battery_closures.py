@@ -15,7 +15,7 @@ from .batteries import CURVED, HINGED, LIDLESS, SCREWED, SLIDING, BatteryParams
 from .battery_inside import exit_height
 from .battery_layout import Layout
 from .battery_plan import DRAWER_GRIP, DRAWER_PLATE, Levels, Plan, groove_depth, ridge_and_groove, sleeve, sliding_rail, spread, tail_beyond
-from .outline import Rect
+from .outline import Outline, Rect
 from .shell import Params, Result
 from .snaps import MAX_STRAIN, note_bending, percent, strain, tab_length
 from .solids import FAR, UP, V, block, placeholder, shifted, wall_prism, without, x_prism, y_prism, z_prism
@@ -35,6 +35,18 @@ class Box:
     cavity: Part.Shape
     dome: Part.Shape  # the hollow in the lid, or None
     result: Result
+    hollow: Outline = None  # for an outline case
+    outline: Outline = None  # that the outside is one side wall from; the plan's shell is then around it
+    front: tuple = ()  # (first, last x) of the straight part of the front
+    back: tuple = ()
+    straight: float = None  # from here on, a sliding lid is as wide as the shell
+
+    def __post_init__(self):
+        s = self.plan.shell
+        self.outline = self.outline or s.outline()
+        self.front, self.back = self.front or (s.x0, s.x1), self.back or (s.x0, s.x1)
+        if self.straight is None:
+            self.straight = (s.x0 + s.x1) / 2
 
 
 def build(box):
@@ -95,18 +107,21 @@ def _sliding(box):
     top = split + thick
     end = s.x1 + side
     middle, half = (s.y0 + s.y1) / 2, s.high / 2
-    outer = s.outline().prism(side, -p.bottom, top)
+    outer = box.outline.prism(side, -p.bottom, top)
 
     def slab(gap, above):
         """The lid, or the room for it: wider by a gap, and open above."""
+        gap += 0.05  # keeps the corners of the sloping edges from ending in a point
         a, b, high = s.y0 - gap, s.y1 + gap, top + above
-        stepped = thick > rail + 1e-6 or above  # upright above the sloping edges
         across = [(a - rail, split), (b + rail, split), (b, split + rail), (b, high), (a, high), (a, split + rail)]
-        start = s.x0 - gap
-        along = [(start - rail, split), (end + 2, split), (end + 2, high), (start, high), (start, split + rail)]
-        if not stepped:
-            across, along = across[:2] + across[3:5], along[:4]
-        return x_prism(across, s.x0 - side - 1, end + 1).common(y_prism(along, s.y0 - side - 1, s.y1 + side + 1))
+        # A bevel cannot take all of the height, so it starts deeper.
+        deeper = box.outline.beveled(gap + rail, split - 1, split + rail, rail, top=True)
+        parts = [deeper.cut(box.outline.prism(gap + rail + 1, split - 2, split))]
+        if high > split + rail + 1e-6:  # upright above the sloping edges
+            parts.append(box.outline.prism(gap, split + rail, high))
+        else:
+            across = across[:2] + across[3:5]
+        return x_prism(across, box.straight, end + 2).fuse(parts)
 
     base = outer.cut([box.cavity, slab(p.clearance * math.sqrt(2), 1.0)])  # clearance across the sloping faces
     lid = slab(0.0, 0.0).common(outer)
@@ -159,7 +174,7 @@ def _drawer(box):
     outside = s.grown(side, side, side, side)
     x0, x1, y0, edge = outside.x0, outside.x1, outside.y0, outside.y1
     # The front plate ends level with the floor, which lies on the printer's bed.
-    base = s.outline().prism(side, -p.bottom, split).fuse(
+    base = box.outline.prism(side, -p.bottom, split).fuse(
         [
             block(x0, x1, edge - side - 0.1, edge, -p.bottom, split),
             block(x0 - around - DRAWER_GRIP, x1 + around + DRAWER_GRIP, edge, edge + DRAWER_PLATE, -p.bottom, top),
@@ -188,7 +203,7 @@ def _side_snaps(box, x0, x1, y0, edge):
     slot = [(0.01, root), (beyond, root), (beyond, edge + 1), (0.01, edge + 1)]
     floor, roof = -p.bottom + slit + 1.0, split - slit - 1.0
     wires = 0  # the side with a slot for them, where the snap has to stay below it
-    if box.lay.channels and p.wire_hole > 0 and "end" not in p.bare:
+    if box.lay and box.lay.channels and p.wire_hole > 0 and "end" not in p.bare:
         wires = -1 if p.bare == "Back" else 1
     grooves, slits, ridges = [], [], []
     for sign, face in ((-1, x0), (1, x1)):

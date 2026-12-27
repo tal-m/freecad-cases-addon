@@ -90,7 +90,7 @@ def arrange(outline, p):
     p = _named(p)
     seat = head(p)
     around, radius = _distance(p, seat), seat.radius
-    hollow = _as_rect(outline)
+    hollow = outline.rect
     centres = _places(outline, p, around, radius)
     if hollow:
         centres = _least_outside(centres, hollow, p, around - radius, radius)
@@ -110,12 +110,6 @@ def arrange(outline, p):
         out = (V(x, y) - nearest).normalize()
         posts.append(Post(x, y, radius, out, around, [(out * -1, around - p.side / 2)]))
     return posts, Outline(outline.at(around + radius - p.side).OuterWire) if p.screws_inside else outline
-
-
-def _as_rect(outline):
-    box = outline.face.BoundBox
-    upright = abs(box.XLength * box.YLength - outline.face.Area) < 1e-4
-    return Rect(box.XMin, box.XMax, box.YMin, box.YMax) if upright else None
 
 
 def _at_rect(x, y, r, radius, side):
@@ -213,8 +207,8 @@ def _apart(x, y, r):
 def _places(outline, p, around, radius):
     """[(x, y)] of the screws, in the corners first and otherwise as far from the others as possible."""
     face = outline.at(around)
-    count = p.screw_count or max(4, math.ceil(face.OuterWire.Length / SPACING))
-    need(count >= 2, "At least two screws are needed.")
+    count = p.screw_count or (2 if p.hinge_screws else 0) or max(4, math.ceil(face.OuterWire.Length / SPACING))
+    need(count >= (1 if p.hinge_screws else 2), "At least two screws are needed.")
     middle = np.array(tuple(face.CenterOfMass)[:2])
     chosen = []
     box = outline.at(p.side).BoundBox
@@ -235,7 +229,9 @@ def _places(outline, p, around, radius):
 
 
 def _allowed(spots, outer, p, radius):
-    """Those where a post does not stand out on the side that must stay clear.  outer: Rect around the case"""
+    """Those where a post does not stand out on the side that must stay clear, nor is near a hinge.  outer: Rect around the case"""
+    if p.hinge_screws:  # with the hinge at the back
+        spots = spots[spots[:, 1] < outer.y0 + 0.4 * outer.high]
     if p.clear_side is None:
         return spots
     out = np.array((math.cos(math.radians(p.clear_side)), math.sin(math.radians(p.clear_side))))
@@ -298,8 +294,8 @@ def build(outline, p, result, blanks):
     base_cuts, lid_cuts = lid_screws.cuts(p, seat, [(q.x, q.y) for q in posts], p.parting, p.roof, result, [_nut_way(q, p) for q in posts])
     far = outline.at(p.side + 50).BoundBox
     slab = lambda z0, z1: block(far.XMin, far.XMax, far.YMin, far.YMax, z0, z1)
-    walls = blanks.base if skin is outline else solid(p.bed, p.split_height)
-    cover = blanks.lid if skin is outline else solid(p.parting, p.roof)
+    walls = blanks.base if not p.screws_inside else solid(p.bed, p.split_height)
+    cover = blanks.lid if not p.screws_inside else solid(p.parting, p.roof)
     result.base = walls.cut(blanks.hollow).fuse(trimmed(base)).cut([slab(p.bed - 99, p.bed), *base_cuts])
     result.lid = cover.cut(blanks.dome).fuse(trimmed(lid)).cut([slab(p.roof, p.roof + 99), *lid_cuts])
 

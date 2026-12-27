@@ -15,7 +15,7 @@ import FreeCAD as App
 import Part
 
 from . import pivots
-from .outline import Sampled, Tab, outward
+from .outline import Sampled, outward
 from .shell import gasket_room
 from .solids import UP, V, need, need_split, placed, upside_down, wall_prism
 
@@ -81,8 +81,8 @@ class Side:
 # --------------------------------------------------------------------------
 
 
-def _suitable_sides(face, sampled, width):
-    """Outward directions, in degrees, of the sides that can carry hooks, longest first."""
+def straight_sides(face, sampled, width):
+    """Outward directions, in degrees, of the straight sides that can carry hooks, longest first."""
     sides = {}
     for edge in face.OuterWire.Edges:
         if edge.Curve.TypeId != "Part::GeomLine" or edge.Length < width:
@@ -92,12 +92,11 @@ def _suitable_sides(face, sampled, width):
         for normal in (outward(tangent), -outward(tangent)):
             # Nothing may lie beyond the hooks, or the lid could not swing.
             if sampled.farthest(normal) <= a @ normal + 0.05:
-                angle = round(math.degrees(math.atan2(normal[1], normal[0])) % 360, 1)
+                angle = math.degrees(math.atan2(normal[1], normal[0])) % 360
+                angle = next((known for known in sides if abs((known - angle + 180) % 360 - 180) < 0.05), angle)
                 sides[angle] = sides.get(angle, 0) + edge.Length
-    if not sides:
-        return [90.0, 270.0, 0.0, 180.0]
     # The back (+Y) wins among equals, and the order does not depend on the edge order.
-    return sorted(sides, key=lambda angle: (-round(sides[angle], 2), abs((angle - 90 + 180) % 360 - 180), angle))
+    return sorted(sides, key=lambda angle: (-round(sides[angle], 2), round(abs((angle - 90 + 180) % 360 - 180), 2), angle))
 
 
 def place(outline, p):
@@ -107,7 +106,7 @@ def place(outline, p):
     sampled = Sampled(face)
     angle = p.hinge_angle
     if angle is None:
-        sides = _suitable_sides(face, sampled, min(p.tab_width, 8.0))
+        sides = straight_sides(face, sampled, min(p.tab_width, 8.0)) or [90.0, 270.0, 0.0, 180.0]
         angle = sides[p.hinge_side % len(sides)]
     angle = math.radians(angle)
     normal = np.array((math.cos(angle), math.sin(angle)))
@@ -119,8 +118,16 @@ def place(outline, p):
         origin, tangent, sag = frame
         return outward(tangent) @ normal > 0.9998 and origin @ normal > far - 0.05 and sag <= most
 
+    def in_line(tabs):
+        """Near a rounded corner each may be a degree off; the lid turns about one axis."""
+        along = App.Rotation(UP, math.degrees(angle) + 90)
+        moved = [far - np.array((t.placement.Base.x, t.placement.Base.y)) @ normal for t in tabs]
+        return [
+            replace(t, placement=App.Placement(t.placement.Base + V(*normal) * by, along), sag=t.sag + max(by, 0.0)) for t, by in zip(tabs, moved)
+        ]
+
     if p.pins:
-        return Side(_places_for_pins(p, sampled, fits), normal, sampled)
+        return Side(in_line(_places_for_pins(p, sampled, fits)), normal, sampled)
     width = p.tab_width
     while True:
         frames = [sampled.frame(i, width) for i in range(sampled.count)]
@@ -128,13 +135,13 @@ def place(outline, p):
         count = max(2, round((len(aligned) * sampled.step + width) / p.tab_spacing))
         picks = sampled.spread(aligned, count, width, 1.5 * width)
         if picks:
-            return Side([sampled.tab(i, width, width) for i in picks], normal, sampled)
+            return Side(in_line([sampled.tab(i, width, width) for i in picks]), normal, sampled)
         width *= 0.8
         need(width >= 4, "There is no room for a hook there; choose another hinge side.")
 
 
 def _places_for_pins(p, sampled, fits):
-    """Tabs for hinges on screws, all exactly in line."""
+    """Tabs for hinges on screws."""
     length, room = p.screw_length, p.screw_diameter + 2.0  # to put the screw in, with its head
     frames = [sampled.frame(i, length) for i in range(sampled.count)]
     aligned = [i for i, frame in enumerate(frames) if frame and fits(frame)]
@@ -144,10 +151,6 @@ def _places_for_pins(p, sampled, fits):
         picks = sampled.spread(aligned, 2, length, length + room)
     need(picks, "There is no room for a hinge there; choose another hinge side or shorter screws.")
     tabs = [sampled.tab(i, length, length) for i in picks]
-    if len(tabs) > 1:  # each may be a degree off, near a rounded corner
-        chord = tabs[-1].placement.Base - tabs[0].placement.Base
-        along = App.Rotation(UP, math.degrees(math.atan2(chord.y, chord.x)))
-        tabs = [Tab(App.Placement(t.placement.Base, along), length, t.sag) for t in tabs]
     return [replace(t, flip=i >= len(tabs) / 2) for i, t in enumerate(tabs)]
 
 

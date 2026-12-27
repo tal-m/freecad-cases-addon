@@ -254,7 +254,7 @@ def check(name, spec):
         expect(s.isValid() and len(s.Solids) == 1 and s.isClosed(), f"{n} is not a valid solid")
     e, c = p.shell.engagement, p.shell.clearance
     # Overhangs of the outline case's own parts are its tests' business; here what was added.
-    plain = board_rim.build(r.inside, r.shell, r.cells)
+    plain = board_rim.build(r.inside, r.shell)
     # Slots for nuts and sunk screw heads have a roof, printed as bridges.
     roofs = sum(sunk_roof(p, f) for f in r.fixings)
     expect(overhang(r.base, UP) - overhang(plain.base, UP) < roofs + 0.05, f"base overhang {overhang(r.base, UP):.2f}")

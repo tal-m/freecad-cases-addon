@@ -58,21 +58,48 @@ face disappears, for example because a sketch line is deleted, FreeCAD marks the
 | Parameter | Meaning |
 |---|---|
 | Total height | Height of the enclosed volume above the source plane |
-| Split height | Where the case splits, above the source plane. If it or the total height is too low for the closure, the case gets higher and a note says so |
+| Split height | Where the case splits, above the source plane. If it or the total height is too low for the closure, the case gets higher and a note says so. Sliding lids, covers and open cases do not split |
 | Side wall, bottom, top thickness | Wall thicknesses, added outside the enclosed volume |
 | Gasket thickness | Thickness when closed; 0 means no gasket |
 | Nozzle diameter, layer height | Used to size walls, tabs and the gasket lip |
 | Fit clearance | Gap per side between mating parts |
-| Closure type | *Snap tabs*; *Separate clips* that slide on and clamp harder; *Hooks and latches*; *Hinge and spring catch*; or *Screws* |
+| Closure type | See [Closures](#closures). Those that the outline has no suitable sides for are greyed out |
+| Cover leaves bare | *Cover over the box:* *Bottom*, so that it lifts off, or *Side*, so that the box pulls out like a drawer |
+| Exit side | *Sliding lid, or a cover that leaves a side bare:* 0 for the narrowest suitable side, 1 for the next, and so on |
 | Tab, clip or hook width, spacing | Narrower tabs are used automatically on tight curves |
 | Snap engagement | How far a snap or latch flexes to close; more holds harder. Follows the nozzle by default |
-| Hinge side | *Latches or spring catch:* 0 puts the hinge on the longest suitable side, 1 on the next, and so on |
-| Hinge style | *Latches or spring catch:* hooks, tabs on the lid that go into slots behind it, or screws |
-| Number of latches or catches | How many opposite the hinge |
+| Hinge side | *With a hinge:* 0 puts the hinge on the longest suitable side, 1 on the next, and so on |
+| Hinge style | *With a hinge:* hooks, tabs on the lid that go into slots behind it or inside the wall, or screws |
+| Number of latches or catches | *Hooks and latches, or hinge and spring catch:* how many opposite the hinge |
 | Latch style | *Hooks and latches:* *Flat* (default) is level with its mounts; *Pull lip* is a little shorter and sticks out for an easy grip |
 | Screw diameter, length | *Latches, or a hinge on screws:* length is without the head, and sets the width of latches and hinges. M2 x 12 by default |
 | Nut clearance | *Latches, or a hinge on screws:* gap per side around the nuts. Follows the fit clearance by default |
 | Teardrop holes | *Latches, or a hinge on screws:* screw holes come to a 45 degree point in each part's printing direction, and nut pockets have a corner there. Turn off for short bridges instead |
+
+### Closures
+
+![Closures of a case from an outline](docs/outline-closures.png)
+
+| Closure | Notes | Sides it needs |
+|---|---|---|
+| Snap tabs | On a skirt inside the wall, all around | Any |
+| Separate clips | They slide on, and clamp harder | Any |
+| Hooks and latches | See [below](#hooks-and-latches) | A flat place for the hinge |
+| Hinge and spring catch | A straight spring in a housing on the outside | A flat place for the hinge |
+| Hinge and inside snap | Snap tabs inside the wall, which is about 3 mm thicker there | Straight ones for the hinge and, at least 17 mm long, opposite |
+| Hinge and inside spring catch | The V-shaped spring of the battery cases; push its pad in to open. The wall is about 5 mm thicker there | The same |
+| Hinge and outside snap | Snap tabs outside the wall | The same, but 8 mm is enough with hooks or screws |
+| Hinge and screws | Two screws opposite the hinge | A straight one for the hinge |
+| Sliding lid, snap or screw | Slides off in grooves | The outline must not get narrower toward the exit |
+| Cover over the box | Goes over all of the base, and lifts off or lets the box out at a side | Any; at a side, an end that is not much narrower than the rest |
+| Screws | See [Screws](#screws) | Any |
+| No lid | Only the base | Any |
+
+- For **snaps and spring catches inside**, and for **slots inside**, the outside is the outline made longer at that side;
+  your enclosed volume stays as it is.
+- For a **sliding lid or a drawer**, the end where it leaves becomes square, so round corners there are filled up. If that would
+  add much, as at the tip of a triangle, that side is not offered.
+- Sliding lids, drawers and cases without a lid have no gasket.
 
 ## Screws
 
@@ -126,8 +153,9 @@ must turn freely. A drop of thread locker keeps the nuts in place.
   behind the case if it is not higher than the base, and otherwise until its edge reaches the table. The
   screws are the same size as those of the latches. Tighten them only until snug.
 - **Spring catch:** a spring on the lid clicks into a housing on the outside of the base. It needs no
-  screws. Push the pad in to open it. Its spring is a straight one, not a V as in battery cases,
-  because a V could not be printed without support on a deep lid.
+  screws. Push the pad in to open it. Its spring is a straight one. For the V-shaped one of the battery
+  cases, choose *Hinge and inside spring catch*.
+- **Slots inside** the wall make it about 1 mm thicker at the hinge, and nothing sticks out.
 
 ## Battery cases
 
@@ -284,7 +312,7 @@ A stacked case usually stands on its lid, with the batteries at the bottom. Its 
 under the lid, so that you open them in the same way as on other cases. Set **Stands on** to *Base* for latches on the lid.
 Nothing else depends on it, and the base is still printed with its floor on the bed.
 
-A board case can have all the closures of a case from an outline, and three more, so that almost nothing sticks out:
+A board case can have snap tabs, clips, latches, spring catches or screws like a case from an outline, and also these, so that almost nothing sticks out:
 
 - **Hinge and inside snap:** snap tabs inside the wall opposite the hinge. That wall is about 3 mm thicker.
 - **Hinge and inside spring catch:** the V-shaped spring of the battery cases, in a pocket in that wall; push its pad in to
@@ -430,7 +458,7 @@ Double-click *Snap-fit case* or *Battery case* (the assembly) in the tree, then 
 - **Snap tabs:** the lid slides up, and stops when closed.
 - **Separate clips:** each clip slides off along the wall, and stops when seated. The lid slides up.
 - **Hooks and latches:** each latch turns on its screw, and the lid turns open on its hinge.
-- **Battery cases:** the lid lifts, slides or turns open, depending on the closure.
+- **Other closures, and battery cases:** the lid lifts, slides or turns open, depending on the closure.
 
 Joints do not know about collisions, so FreeCAD lets you open the lid with the clips or latches
 still closed. Changing the case closes it again.
@@ -486,13 +514,14 @@ flat latch, put a fingertip behind its free end and pull; one with a lip opens b
 ## Tests
 
     freecadcmd tests/test_geometry.py    # CASES=rect,ell VARIANTS=snap,clips to limit
+    freecadcmd tests/test_closures.py    # CASES=rect,ell VARIANTS=slide,drawer to limit
     freecadcmd tests/test_document.py    # PART=basics to limit
     freecadcmd tests/test_battery.py     # CLOSURE=0,1 VARIANTS=aa1,c6 to limit
     freecadcmd tests/test_board.py       # VARIANTS=usual,hooks to limit
     freecadcmd tests/test_beside.py      # VARIANTS=one,two to limit
     freecadcmd tests/test_openings.py    # PART=walls,grills,posts to limit
     freecadcmd tests/test_rain_cover.py  # ENTITIES=box,sphere to limit
-    freecad tests/test_gui.py            # drives the real panel, then exits; PART=batteries, closures, boards, openings, presets, covers or defaults
+    freecad tests/test_gui.py            # drives the real panel, then exits; PART=outline, batteries, closures, boards, openings, presets, covers or defaults
     freecad tests/test_drag.py           # drags parts; WHICH=snap, clips, latch, spring, slide, hinge, slots, pins, beside or below
 
 ## License

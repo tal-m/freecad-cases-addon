@@ -115,7 +115,7 @@ class _Beside:
         self.p, self.spot, self.board, self.room, self.shell = p, spot, board, board, p.shell
 
     def _skin(self, hollow):
-        return board_rim.skin(hollow, self.shell, self.p.cells)
+        return board_rim.skin(hollow, self.shell)
 
     def _leave_free(self, *more):
         """Tell the posts of the lid what is inside, besides the board."""
@@ -127,7 +127,7 @@ class _Beside:
         return self._skin(hollow).grown(*(self.shell.side,) * 4)
 
     def _base_and_lid(self, shell):
-        return board_rim.build(self.hollow, shell, self.p.cells)
+        return board_rim.build(self.hollow, shell)
 
     def _with_posts(self, base, result, adds=(), cuts=(), passage=None):
         """The base with the posts, which must not reach into the bay of the batteries, or stand in the wires' way."""

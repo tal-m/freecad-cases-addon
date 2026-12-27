@@ -2,10 +2,11 @@
 """A two-part case around an outline, closed by snap tabs, clips, latches, spring catches or screws."""
 
 import math
+from dataclasses import replace
 
 import FreeCAD as App
 
-from . import clips, gasket, hinges, latches, screw_posts, springs
+from . import clips, gasket, hinges, latches, outline_covers, outline_rim, screw_posts, springs
 from .outline import Outline, place_tabs
 from .shell import Blanks, Result, check_printing, fitted
 from .snaps import MAX_STRAIN, TARGET_STRAIN, length_for, percent, risk, strain
@@ -14,12 +15,14 @@ from .solids import block, finished, need, need_positive, need_split, need_total
 
 def build_high_enough(wire, p):
     """build(), but a case that is too low for its closure becomes higher, with a note."""
+    if p.full_height:
+        p = replace(p, split_height=max(0.0, p.total_height - p.gasket))
     result, low = fitted(lambda q: build(wire, q), p)
     q = result.shell
     changes = [
         f"{name} height is {new:.4g} mm instead of {old:.4g} mm"
         for name, new, old in (("Split", q.split_height, p.split_height), ("Total", q.total_height, p.total_height))
-        if new > old + 1e-6
+        if new > old + 1e-6 and not (p.full_height and name == "Split")
     ]
     if changes:
         result.warnings.append(f"{', and '.join(changes)}, to make room for {low.reason}.".replace("and Total", "and total"))
@@ -31,6 +34,10 @@ def build(wire, p):
     result = Result(shell=p)
     _check(p, result)
     outline = Outline(wire)
+    if p.rim or p.full_height:
+        made = (outline_rim if p.rim else outline_covers).build(outline, p)
+        made.warnings = result.warnings + made.warnings
+        return made
     blanks = Blanks(
         base=outline.prism(p.side, p.bed, p.split_height),
         hollow=outline.prism(0, 0, p.parting + 1),
@@ -53,13 +60,21 @@ def build(wire, p):
     return result
 
 
+def suits(outline, p):
+    """Whether the outline has the sides that this closure needs."""
+    if p.rim:
+        return bool(outline_rim.sides(outline, p))
+    return not p.sideways or bool(outline_covers.exits(outline, p))
+
+
 def _check(p, result):
     need_positive(
         Total_height=p.total_height, Split_height=p.split_height, Nozzle_diameter=p.nozzle, Layer_height=p.layer,
         Tab_width=p.tab_width, Tab_spacing=p.tab_spacing, Snap_engagement=p.engagement,
     )
     check_printing(p)
-    need_total(p.parting + 0.5 - p.total_height, p.total_height, "this split height and gasket")
+    if not p.full_height:
+        need_total(p.parting + 0.5 - p.total_height, p.total_height, "this split height and gasket")
     # Only refuse what cannot exist; a merely weak wall gets a warning.
     solid_wall = not p.snaps
     groove = 0 if solid_wall else p.engagement + p.clearance

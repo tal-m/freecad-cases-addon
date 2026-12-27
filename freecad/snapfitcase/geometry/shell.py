@@ -32,6 +32,14 @@ class Params:
     slots_inside: bool = False  # the same in the wall itself, which is thicker for that; only for a rectangular hollow
     inside_snap: bool = False  # tabs inside the wall opposite the hinge instead of latches; also only for a rectangular one
     inside_spring: bool = False  # the same with spring catches
+    outside_snap: bool = False  # the same with tabs outside
+    hinge_screws: bool = False  # the same with screws
+    slide: bool = False  # a lid that slides off, held by a snap
+    slide_screw: bool = False  # or by a screw
+    cover: bool = False  # the lid goes over all of the base, and lifts off
+    drawer: bool = False  # the same, but the base pulls out sideways
+    lidless: bool = False
+    exit_side: int = 0  # by which a sliding lid or a drawer leaves
     spring: bool = False  # spring catches opposite the hinge instead of latches
     screws: bool = False  # the lid is screwed on
     screw_count: int = 0  # zero to choose one
@@ -58,7 +66,21 @@ class Params:
 
     @property
     def snaps(self):
-        return not (self.hooks or self.clips or self.screws)
+        return not (self.hooks or self.clips or self.screws or self.full_height)
+
+    @property
+    def sideways(self):
+        return self.slide or self.drawer
+
+    @property
+    def full_height(self):
+        """Whether the base is as high as the inside, so that there is no split height to choose."""
+        return self.sideways or self.cover or self.lidless
+
+    @property
+    def rim(self):
+        """Whether the hinged lid is that of a battery case, see outline_rim."""
+        return self.hooks and (self.in_walls or self.outside_snap or self.hinge_screws)
 
     @property
     def in_walls(self):
@@ -92,6 +114,7 @@ class Result:
     tabs: list = field(default_factory=list)
     hooks: list = field(default_factory=list)
     posts: list = field(default_factory=list)  # for the screws of a lid
+    lid_wall: float = 0.0  # how far the lid's outside is from the outline, if not a side wall
     skin: object = None  # Outline that the outside is one side wall from, if it is not the given one
     # How the parts move.  Z is the direction of opening, or the axis it turns about.
     lid_motion: object = field(default_factory=App.Placement)

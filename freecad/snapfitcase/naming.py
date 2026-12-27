@@ -272,7 +272,7 @@ def for_outline(result, p, outline, sources, more=(), skin=None):
 
     more: anchors of other features inside; skin: the outline that the outside is one wall from, if not the same"""
     kind = "Latch" if p.hooks and not p.spring else "Catch" if p.hooks else "Clip" if p.clips else "Tab"
-    fasteners = _posts(result.tabs) if p.screws else _along_walls(kind, result.tabs, HERE, 12)
+    fasteners = _posts(result.tabs) if p.screws or p.hinge_screws else _along_walls(kind, result.tabs, HERE, 12)
     anchors = list(more) + fasteners + _along_walls("Hook", result.hooks, HERE, 4)
     box = outline.face.BoundBox
     pieces, outer = _pieces(outline, sources), _pieces(skin or outline, sources)
@@ -283,12 +283,14 @@ def for_outline(result, p, outline, sources, more=(), skin=None):
             q.level("Top", 1, _at(q.shape.BoundBox.ZMax))
             q.level("Ceiling", -1, _at(p.total_height))
             q.level("Underside", -1, _at(p.parting))
+            if p.cover:
+                q.level("Bottom", -1, _at(q.shape.BoundBox.ZMin))
         else:
             q.level("Bottom", -1, _at(q.shape.BoundBox.ZMin))
         if part == "base":
             q.level("Floor", 1, _at(0))
             q.level("Rim", 1, _at(p.split_height))
-        _walls(q, outer, "Outer", p.side)
+        _walls(q, outer, "Outer", part == "lid" and result.lid_wall or p.side)
         _walls(q, pieces, "Inner", 0.0)
         q.details(anchors, Rect(box.XMin, box.XMax, box.YMin, box.YMax))
         maps[part] = q.map()

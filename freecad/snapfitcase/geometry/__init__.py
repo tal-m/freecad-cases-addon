@@ -13,13 +13,14 @@ The shared parts, from the bottom up:
 
 What is built from them:
 
-- outline_case: a base and lid around an outline
+- outline_case: a base and lid around an outline; outline_rim: the same with a hinged lid like that of a
+  battery case; outline_covers: with one that slides off, a cover over the base, or none
 - battery_case: from batteries (sizes and parameters), battery_layout (where everything is),
   battery_inside (rails, dividers and wires), battery_plan (heights and footprint for each kind of
   closure), and battery_closures and battery_rim (base and lid)
 - board_case: from boards (parameters and screws), tray_place (where the tray goes), tray,
-  board_faces (planes and lines to measure from), board_rim (base and lid: those of an outline case,
-  or of a battery case for snaps or slots inside), and a battery case without lid
+  board_faces (planes and lines to measure from), board_rim (base and lid: those of an outline case),
+  and a battery case without lid
 - rain_cover: a cover that slides over any shape, from hull (the shell around it)
 - cutouts: openings and posts in the walls of any of these
 

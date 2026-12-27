@@ -123,7 +123,7 @@ def check(name, spec):
     expect(abs(low + p.shell.bottom) < 1e-6, f"something is below the bottom: {low:.2f}")
 
     # Printing: nothing hangs in the air that does not in the outline and battery cases themselves
-    plain = board_rim.build(r.inside, r.shell, r.cells)
+    plain = board_rim.build(r.inside, r.shell)
     known = overhang(plain.base, UP)
     if two:
         known += overhang(battery_case.build(r.cells).base, UP)

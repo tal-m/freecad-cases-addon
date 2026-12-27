@@ -59,8 +59,8 @@ def outline_face(wire):
 
 
 class Outline:
-    def __init__(self, wire):
-        self.face = outline_face(wire)
+    def __init__(self, wire, face=None):
+        self.face = face or outline_face(wire)
         self._grown = {}
 
     def at(self, d):
@@ -79,6 +79,66 @@ class Outline:
             )
             self._grown[d] = faces[0]
         return self._grown[d]
+
+    @property
+    def rect(self):
+        """The Rect that this is, or None."""
+        box = rect_around(self.face)
+        return box if abs(box.wide * box.high - self.face.Area) < 1e-4 else None
+
+    @property
+    def bounds(self):
+        return rect_around(self.face)
+
+    def turned(self, placement):
+        """Turned about Z."""
+        rect = self.rect
+        turned = self.face.transformed(placement.toMatrix(), True)
+        if rect:  # exactly upright again, if it was turned that way
+            box = rect_around(turned)
+            if abs(box.wide * box.high - self.face.Area) < 1e-4:
+                return box.outline()
+        return Outline(None, turned)  # its edges are as clean as before
+
+    def flat(self, back):
+        """(first, last x) of the longest straight stretch at the front (-Y) or back end, or None."""
+        box = self.bounds
+        level = box.y1 if back else box.y0
+        found = [
+            (e.BoundBox.XMin, e.BoundBox.XMax) for e in self.face.OuterWire.Edges
+            if e.Curve.TypeId == "Part::GeomLine" and max(abs(v.Y - level) for v in e.Vertexes) < 0.01
+        ]
+        joined = []
+        for a, b in sorted(found):
+            if joined and a - joined[-1][1] < 0.01:
+                joined[-1] = joined[-1][0], b
+            else:
+                joined.append((a, b))
+        return max(joined, key=lambda q: round(q[1] - q[0], 2), default=None)
+
+    def stretched(self, front=0.0, back=0.0):
+        """Longer by this at the front (-Y) and back, around at least the same area."""
+        if front <= 0 and back <= 0:
+            return self
+        if self.rect:
+            return self.rect.grown(front=max(front, 0), back=max(back, 0)).outline()
+        face = self.face
+        for by, sign in ((front, -1), (back, 1)):
+            if by > 0:
+                level = stretching_line(profile(face), sign)
+                need(level is not None, "This outline is too jagged to make room at that side; choose another side or closure.")
+                face = _stretched_at(face, level, sign * by)
+        return Outline(face.OuterWire)
+
+    def squared(self, more=0.0):
+        """(the Outline with its back end filled up to a rectangle of the full width, and longer by this;
+        where the rectangle starts)"""
+        box, start = self.bounds, square_from(profile(self.face))
+        if self.rect:
+            return box.grown(back=more).outline(), start
+        end = Part.Face(Rect(box.x0, box.x1, start, box.y1 + more).wire())
+        rest = self.face.common(_half(box, start, -1))
+        return Outline(_joined([*rest.Faces, end]).OuterWire), start
 
     def prism(self, d, z0, z1):
         face = self.at(d).copy()
@@ -168,6 +228,82 @@ class Rect:
 def rect_around(shape):
     box = shape.BoundBox
     return Rect(box.XMin, box.XMax, box.YMin, box.YMax)
+
+
+# --------------------------------------------------------------------------
+# Making one longer, and moving out of it
+# --------------------------------------------------------------------------
+
+
+def profile(face):
+    """Points all around, close enough together to tell what is in the way of what."""
+    points = []
+    for edge in face.OuterWire.OrderedEdges:
+        along = [(v.x, v.y) for v in edge.discretize(Number=2 if edge.Curve.TypeId == "Part::GeomLine" else 25)]
+        points.append(along if edge.Orientation == "Forward" else along[::-1])
+    return np.array([p for along in points for p in along[:-1]])
+
+
+def is_open(points, level, sign=1):
+    """Whether everything in front of a level (sign 1) can move straight back to it without leaving the
+    outline, or from behind it forward (sign -1)."""
+    x, y = points[:, 0], sign * points[:, 1]
+    after_x, after_y = np.roll(x, -1), np.roll(y, -1)
+    low, high = x.min(), x.max()
+    for column in np.append(np.linspace(low, high, 101)[1:-1] + 1e-4, [v + s for v in np.unique(np.round(x, 4)) for s in (-1e-3, 1e-3)]):
+        hit = (x > column) != (after_x > column)
+        if hit.any():
+            at = y[hit] + (after_y[hit] - y[hit]) * (column - x[hit]) / (after_x[hit] - x[hit])
+            if (at < sign * level - 1e-3).sum() > 1:
+                return False
+    return True
+
+
+def stretching_line(points, sign):
+    """A y at which the outline can be cut to pull its front (sign -1) or back away, or None."""
+    low, high = points[:, 1].min(), points[:, 1].max()
+    shares = sorted(np.arange(1, 40) / 40, key=lambda share: abs(share - 0.5))
+    levels = [low + (high - low) * share for share in shares]
+    clear = [level for level in levels if np.abs(points[:, 1] - level).min() > 0.05]  # of corners
+    return next((float(level) for level in clear or levels if is_open(points, level, -sign)), None)
+
+
+def square_from(points):
+    """The y from which the outline has its full width, but for its corners at the back."""
+    x, y = points.T
+    full = max(y[x < x.min() + 1e-3].min(), y[x > x.max() - 1e-3].min())
+    return float(max(y.min(), min(full, y.max() - LEAST_STRAIGHT)))
+
+
+LEAST_STRAIGHT = 6.0  # of the sides, for a drawer or sliding lid
+
+
+def _half(box, level, sign):
+    """A face that covers what is in front of a level (sign -1), or behind it."""
+    y0, y1 = (box.y0 - 1, level) if sign < 0 else (level, box.y1 + 1)
+    return Part.Face(Rect(box.x0 - 1, box.x1 + 1, y0, y1).wire())
+
+
+def _joined(faces):
+    """One face from several that touch.  Only the faces of solids are merged, so this makes some."""
+    plates = [face.extrude(UP) for face in faces]
+    solid = plates[0].fuse(plates[1:]).removeSplitter() if plates[1:] else plates[0]
+    level = [f for f in solid.Faces if f.BoundBox.ZMax < 1e-6]
+    need(len(level) == 1, "This outline is too jagged for that closure.")
+    return level[0]
+
+
+def _stretched_at(face, level, by):
+    """Cut along a level, and the part on one side moved; what is between is filled."""
+    box = rect_around(face)
+    away, stays = (face.common(_half(box, level, sign)) for sign in ((-1, 1) if by < 0 else (1, -1)))
+    away.translate(V(0, by, 0))
+    pieces = [*away.Faces, *stays.Faces]
+    for edge in stays.Edges:
+        b = edge.BoundBox
+        if max(abs(b.YMin - level), abs(b.YMax - level)) < 1e-6 and b.XLength > 1e-6:
+            pieces.append(Part.Face(Rect(b.XMin, b.XMax, min(level, level + by), max(level, level + by)).wire()))
+    return _joined(pieces)
 
 
 def _stretched(low, high, wanted):

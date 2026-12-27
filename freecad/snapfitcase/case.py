@@ -26,6 +26,10 @@ class Proxy:
     def loads(self, state):
         return None
 
+    def unsuitable(self, obj):
+        """Items of any choice in the panel that cannot be chosen now."""
+        return ()
+
 
 class Case(Proxy):
     """The base class of the case objects."""

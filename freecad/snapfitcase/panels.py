@@ -126,6 +126,11 @@ class CasePanel:
 
     def enable(self):
         proxy = self.case.Proxy
+        unsuitable = proxy.unsuitable(self.case)
+        for widget in self.inputs.values():
+            if isinstance(widget, QtWidgets.QComboBox):
+                for i in range(widget.count()):
+                    widget.model().item(i).setEnabled(widget.itemText(i) not in unsuitable)
         for name, on in proxy.enabled(self.case).items():
             self.inputs[name].setEnabled(on)
         for name, on in proxy.shown(self.case).items():

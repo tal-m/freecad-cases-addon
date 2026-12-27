@@ -140,7 +140,7 @@ class _Search:
         """((outside length, width), the hinge's side if that matters) for a hollow of this size."""
         shell, room = self.p.shell, Rect(0, wide, 0, high)
         shell = replace(shell, contents=None, least_size=(0.0, 0.0))  # nothing is known yet of the space inside
-        whole = board_rim.skin(room, shell, self.p.cells).grown(*(shell.side,) * 4)
+        whole = board_rim.skin(room, shell).grown(*(shell.side,) * 4)
         return (whole.wide, whole.high), board_rim.hinge_angle(room, shell) if shell.in_walls else shell.hinge_angle
 
     def _settle(self, place, step=STEP):

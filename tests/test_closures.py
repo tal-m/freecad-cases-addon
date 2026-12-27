@@ -1,0 +1,236 @@
+# SPDX-License-Identifier: MIT
+"""The closures that outline cases share with battery cases.
+
+Run with freecadcmd; CASES=rect,ell VARIANTS=slide,drawer to limit"""
+
+import math
+import os
+import sys
+import time
+import traceback
+
+import FreeCAD as App
+import Part
+
+os.environ["HELPERS"] = "1"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_geometry import BASE, OUTLINES, common, moved, overhang, pinned, poly
+
+from freecad.snapfitcase.geometry import outline_case
+from freecad.snapfitcase.geometry.outline import Outline
+from freecad.snapfitcase.geometry.shell import Params
+from freecad.snapfitcase.geometry.solids import CaseError
+
+V = App.Vector
+UP = V(0, 0, 1)
+
+
+def turned(name, angle):
+    def make():
+        wire = OUTLINES[name]()
+        wire.rotate(V(), UP, angle)
+        return wire
+    return make
+
+
+SHAPES = {
+    **OUTLINES,
+    "turned": turned("rounded", 23),
+    "dee": lambda: Part.Wire([Part.makeLine(V(0, -20), V(50, -20)), Part.Arc(V(50, -20), V(70, 0), V(50, 20)).toShape(), Part.makeLine(V(50, 20), V(0, 20)), Part.makeLine(V(0, 20), V(0, -20))]),
+    "tee": lambda: poly((0, 0), (80, 0), (80, 25), (55, 25), (55, 60), (25, 60), (25, 25), (0, 25)),
+}
+N06 = dict(nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=2.4)
+VARIANTS = {
+    "in_snap": dict(hooks=True, inside_snap=True),
+    "in_snap_slots": dict(hooks=True, inside_snap=True, slots_inside=True, gasket=0),
+    "in_spring": dict(hooks=True, inside_spring=True, gasket=0),
+    "in_spring_gasket": dict(hooks=True, inside_spring=True),
+    "in_spring_slots": dict(hooks=True, inside_spring=True, slots_inside=True, gasket=0),
+    "in_spring_slots_out": dict(hooks=True, inside_spring=True, slots=True, gasket=0),
+    "in_spring_pins": dict(hooks=True, inside_spring=True, pins=True, teardrop=True, gasket=0),
+    "in_spring_side1": dict(hooks=True, inside_spring=True, hinge_side=1, gasket=0),
+    "in_spring_n06": dict(hooks=True, inside_spring=True, gasket=0, **N06),
+    "out_snap": dict(hooks=True, outside_snap=True),
+    "out_snap_slots": dict(hooks=True, outside_snap=True, slots_inside=True, gasket=0),
+    "out_snap_pins": dict(hooks=True, outside_snap=True, pins=True, teardrop=True),
+    "hinge_screws": dict(hooks=True, hinge_screws=True),
+    "hinge_screws_slots": dict(hooks=True, hinge_screws=True, slots_inside=True, gasket=0),
+    "hinge_screws_pins": dict(hooks=True, hinge_screws=True, pins=True, teardrop=True, nuts=True, gasket=0),
+    "latch_slots": dict(hooks=True, slots_inside=True, gasket=0),
+    "catch_slots": dict(hooks=True, spring=True, slots_inside=True, gasket=0),
+    "slide": dict(slide=True, gasket=0),
+    "slide_side1": dict(slide=True, exit_side=1, gasket=0),
+    "slide_n06": dict(slide=True, gasket=0, **N06),
+    "slide_screw": dict(slide=True, slide_screw=True, gasket=0),
+    "slide_nuts": dict(slide=True, slide_screw=True, nuts=True, socket_head=True, gasket=0),
+    "cover": dict(cover=True),
+    "cover_nogasket": dict(cover=True, gasket=0),
+    "cover_n06": dict(cover=True, **N06),
+    "drawer": dict(cover=True, drawer=True, gasket=0),
+    "drawer_side1": dict(cover=True, drawer=True, exit_side=1, gasket=0),
+    "drawer_n06": dict(cover=True, drawer=True, gasket=0, **N06),
+    "none": dict(lidless=True, gasket=0),
+}
+
+
+def by(shape, motion, step):
+    shape = shape.copy()
+    shape.Placement = motion * step * motion.inverse() * shape.Placement
+    return shape
+
+
+def turn(angle):
+    return App.Placement(V(), App.Rotation(UP, angle))
+
+
+def slide(d):
+    return App.Placement(V(0, 0, d), App.Rotation())
+
+
+def deepest(hit, along):
+    """The largest piece of an overlap, along a direction."""
+    size = 0.0
+    for q in hit.Solids:
+        reach = [v.Point.dot(along) for v in q.Vertexes]
+        size = max(size, max(reach) - min(reach))
+    return size
+
+
+def hinged(r, p, wire, expect):
+    if p.pins:
+        r = pinned(r, p, expect)
+    m = r.lid_motion
+    out = UP.cross(m.Rotation.multVec(UP))  # away from the hinge; a hook near a round corner may be a degree off
+    if out.dot(r.hooks[0].placement.Rotation.multVec(V(0, -1, 0))) < 0:
+        out = out * -1
+    front = min(v.Point.dot(out) for v in r.base.Vertexes)
+    expect(90 <= r.lid_angle <= (180 if p.pins else 110), f"lid angle {r.lid_angle:.0f}")
+    expect(common(r.base, moved(r.lid, UP * 0.6)) > 0.1, "the hinge does not hold the lid")
+    expect(common(r.base, by(r.lid, m, turn(-2))) > 0.3, "lid can turn past closed")
+    if p.spring:  # not always at the foremost wall
+        front = min(t.placement.Base.dot(out) for t in r.tabs)
+    snaps = p.inside_snap or p.outside_snap or p.inside_spring or p.spring
+    for a in (0.5, 1, 2, 4, 7, 11, 16, 22, 30, 45, 70, r.lid_angle):
+        hit = r.base.common(by(r.lid, m, turn(a)))
+        if snaps and hit.Volume > 1e-3:  # only what snaps may touch, and by no more than it can bend
+            expect(max(v.Point.dot(out) for v in hit.Vertexes) < front + p.side + 6, f"lid hits the base at {a} degrees")
+            expect(deepest(hit, out) < r.bend * (1.2 if p.spring else 1) + 0.06, f"tabs bend {deepest(hit, out):.2f}, not {r.bend:.2f}, at {a} degrees")
+        else:
+            expect(hit.Volume < 0.02, f"lid hits the base at {a} degrees: {hit.Volume:.3f}")
+    if snaps:
+        expect(max(common(r.base, by(r.lid, m, turn(a))) for a in (0.2, 0.5, 1, 2, 4)) > 0.05, "snap does not hold")
+        for d in (-1.0, 1.0):
+            expect(common(r.base, moved(r.lid, out * d)) > 0.3, f"lid shifts {d:+.0f} mm off its hinge")
+    if p.hinge_screws:
+        expect(len(r.tabs) == 2 and all(t.placement.Base.dot(out) < front + 30 for t in r.tabs), "screws are not opposite the hinge")
+        screw_way(r, p, expect)
+
+
+def screw_way(r, p, expect):
+    """There are holes for the screws, and something to hold on to."""
+    top = r.lid.BoundBox.ZMax
+    for t in r.tabs:
+        at = t.placement.Base
+        rod = Part.makeCylinder(p.screw / 2, 5, V(at.x, at.y, top - 5))
+        expect(common(rod, r.lid) < 0.01 and common(moved(rod, UP * -3), r.base) < 0.01, "a screw does not fit")
+
+
+def sliding(r, p, wire, expect):
+    way = r.lid_motion.Rotation.multVec(UP)
+    across = way.cross(UP)
+    expect(common(r.base, moved(r.lid, UP * 0.5)) > 1, "lid lifts off")
+    for d in (0.6, -0.6):
+        expect(common(r.base, moved(r.lid, across * d)) > 1, "lid moves sideways")
+    expect(common(r.base, moved(r.lid, way * -0.6)) > 0.5, "lid slides through")
+    size = r.base.BoundBox.DiagonalLength
+    for d in (0.5, 1, 2, 5, 20, 0.5 * size):
+        hit = r.base.common(moved(r.lid, way * d))
+        limit = p.engagement + 0.01 if not p.slide_screw and d < 5 else 0.001
+        expect(deepest(hit, UP) <= limit, f"lid hits {deepest(hit, UP):.2f} deep sliding {d}")
+    if not p.slide_screw:
+        expect(common(r.base, moved(r.lid, way * 0.8)) > 0.1, "snap does not hold")
+    opening = Outline(wire).prism(-0.01, p.total_height - 0.5, p.total_height + 0.01)
+    expect(common(opening, r.base) < 0.01, "the opening is not free")
+
+
+def cover(r, p, wire, expect):
+    way = r.lid_motion.Rotation.multVec(UP)
+    expect(way.isEqual(UP, 1e-6), "cover does not move up")
+    for d in (0.3, 1, 3, 10, 30):
+        hit = r.base.common(moved(r.lid, UP * d))
+        expect(hit.Volume < 1.1 * sum(t.width for t in r.tabs) * p.engagement**2 + 0.02, f"cover jams {hit.Volume:.2f} at {d}")
+    expect(common(r.base, moved(r.lid, UP * 0.6)) > 0.1, "snap does not hold")
+    expect(common(r.base, moved(r.lid, UP * -0.2)) > 1, "cover has no stop")
+
+
+def drawer(r, p, wire, expect):
+    way = r.lid_motion.Rotation.multVec(UP)
+    aside = way.cross(UP)
+    expect(abs(way.z) < 1e-6, "drawer does not move sideways")
+    for d in (0.3, 1, 3, 10, 40):
+        hit = r.base.common(moved(r.lid, way * d))
+        expect(deepest(hit, aside) < p.engagement + 0.02, f"drawer jams {deepest(hit, aside):.2f} at {d}")
+        expect(common(Outline(wire).prism(0, 0, p.total_height), moved(r.lid, way * d)) < 0.01, "the cover hits what is inside")
+    expect(common(r.base, moved(r.lid, way * 0.6)) > 0.1, "snap does not hold")
+    expect(common(r.base, moved(r.lid, way * -0.2)) > 1, "drawer has no stop")
+    for d in (aside * 0.4, aside * -0.4, UP * 0.4, UP * -0.4):
+        expect(common(r.base, moved(r.lid, d)) > 1, "drawer is loose")
+
+
+def check(name, wire, variant):
+    p, bad, t0 = Params(**{**BASE, **variant}), [], time.time()
+
+    def expect(ok, text):
+        if not ok:
+            bad.append(text)
+
+    fits = outline_case.suits(Outline(wire), p)
+    try:
+        r = outline_case.build_high_enough(wire, p)
+    except CaseError as exc:
+        if fits:
+            print(f"FAIL {name} should fit: {exc}")
+        else:
+            print(f"ok   {name} not possible: {exc}")
+        return not fits
+    took = time.time() - t0
+    expect(fits, "fits after all")
+    p = r.shell
+    inner = Outline(wire).prism(0, 0, p.total_height)
+    parts = {"base": (r.base, UP)} if p.lidless else {"base": (r.base, UP), "lid": (r.lid, UP * -1)}
+    if p.drawer:  # stands on its closed end
+        parts["lid"] = (r.lid, r.lid_motion.Rotation.multVec(UP * -1))
+    for n, (s, up) in parts.items():
+        expect(s.isValid() and len(s.Solids) == 1 and s.isClosed(), f"{n} is not a valid solid")
+        roofs = sum(f.Area for f in s.Faces if f.Surface.TypeId == "Part::GeomPlane" and f.normalAt(0, 0).dot(up) < -0.5 and f.Area < 25)
+        most = roofs if p.pins or p.nuts or p.socket_head or p.hooks and not p.snaps and p.slots_inside and n else 0
+        o = overhang(s, up)
+        expect(o - most < 0.05, f"{n} overhang {o - most:.2f} mm2")
+        expect(common(inner, s) < 0.01, f"{n} intrudes {common(inner, s):.3f}")
+    if not p.lidless:
+        expect(common(r.base, r.lid) < 0.02, f"base and lid collide {common(r.base, r.lid):.3f}")
+    if p.gasket > 0:
+        expect(common(r.base, r.gasket) < 0.02 and common(inner, r.gasket) < 0.01, "gasket collides")
+    if p.hooks:
+        hinged(r, p, wire, expect)
+    elif not p.lidless:
+        (sliding if p.slide else drawer if p.drawer else cover)(r, p, wire, expect)
+    print(f"{'FAIL' if bad else 'ok  '} {name} tabs={len(r.tabs)} strain={r.strain:.4f} {took:.1f}+{time.time() - t0 - took:.1f}s {'; '.join(dict.fromkeys(bad))} {r.warnings or ''}")
+    return not bad
+
+
+def main():
+    ok = True
+    for name in os.environ.get("CASES", ",".join(SHAPES)).split(","):
+        for variant in os.environ.get("VARIANTS", ",".join(VARIANTS)).split(","):
+            try:
+                ok &= check(f"{name}/{variant}", SHAPES[name](), VARIANTS[variant])
+            except Exception:
+                ok = False
+                print(f"CRASH {name}/{variant}\n{traceback.format_exc()}")
+            sys.stdout.flush()
+    print("ALL OK" if ok else "SOME FAILED")
+
+
+if "HELPERS_ONLY" not in os.environ:
+    main()

@@ -219,6 +219,55 @@ def closures():
     shot("battery_latch", "viewIsometric")
 
 
+def outline_closures():
+    """All closures of an outline case, and those greyed out where the outline has no sides for them."""
+    from freecad.snapfitcase import outline_case
+    from freecad.snapfitcase.geometry import batteries
+
+    Gui.activateWorkbench("CaseWorkbench")
+    doc = App.newDocument("GuiOutline")
+    doc.UndoMode = 1
+    sk = doc.addObject("Sketcher::SketchObject", "Outline")
+    p = [App.Vector(*q) for q in ((0, 0), (80, 0), (80, 50), (0, 50))]
+    sk.addGeometry([Part.LineSegment(p[i], p[(i + 1) % 4]) for i in range(4)])
+    circle = doc.addObject("Sketcher::SketchObject", "Circle")
+    circle.addGeometry(Part.Circle(App.Vector(120, 0), App.Vector(0, 0, 1), 25))
+    doc.recompute()
+
+    def usable(name):
+        box = field(name)
+        return {box.itemText(i) for i in range(box.count()) if box.model().item(i).isEnabled()}
+
+    select_and_run(sk)
+    case = doc.SnapFitCase
+    settle()
+    expect(usable("Closure") == set(outline_case.OUTLINE_CLOSURES), "everything can be chosen for a rectangle")
+    for closure in outline_case.OUTLINE_CLOSURES:
+        field("Closure").setCurrentText(closure)
+        settle()
+        expect(case.isValid() and case.Closure == closure, closure)
+        shot("outline_" + "".join(c for c in closure if c.isalnum()), "viewIsometric")
+    expect(not doc.Lid.ViewObject.Visibility and not field("SplitHeight").isVisible() and not field("TopThickness").isVisible(), "no lid, and no fields for it")
+    field("Closure").setCurrentText(batteries.COVER)
+    expect(field("BareSide").isVisible() and not field("ExitSide").isVisible(), "a cover can lift off")
+    field("BareSide").setCurrentText(outline_case.SIDE)
+    settle()
+    expect(case.isValid() and field("ExitSide").isVisible() and not field("GasketThickness").isEnabled(), "or the box comes out at a side")
+    field("Closure").setCurrentText(outline_case.INSIDE_SPRING)
+    field("HingeStyle").setCurrentText(outline_case.SLOTS_INSIDE)
+    settle()
+    expect(case.isValid() and not field("LatchCount").isVisible() and field("SplitHeight").isVisible(), "an inside spring catch with slots inside")
+    button(QtWidgets.QDialogButtonBox.Ok)
+
+    select_and_run(circle)
+    settle()
+    case = next(o for o in doc.Objects if o.Name.startswith("SnapFitCase") and o.Source[0] == circle)
+    left = usable("Closure")
+    expect(case.isValid() and not set(outline_case.INSIDE) & left and {outline_case.SNAP, batteries.COVER, batteries.OPEN} <= left, f"for a circle only {sorted(left)}")
+    shot("outline_circle", "viewIsometric")
+    button(QtWidgets.QDialogButtonBox.Ok)
+
+
 def board_cases():
     Gui.getMainWindow().resize(1300, 1150)
     doc = App.newDocument("GuiBoard")
@@ -562,7 +611,7 @@ def rain_covers():
 def main():
     faulthandler.dump_traceback_later(150, file=log)
     try:
-        {"batteries": battery_cases, "closures": closures, "boards": board_cases, "openings": cut_open, "defaults": defaults, "presets": ready_made, "covers": rain_covers}.get(os.environ.get("PART"), run)()
+        {"batteries": battery_cases, "closures": closures, "outline": outline_closures, "boards": board_cases, "openings": cut_open, "defaults": defaults, "presets": ready_made, "covers": rain_covers}.get(os.environ.get("PART"), run)()
     except Exception:
         say("FAIL crashed\n" + traceback.format_exc())
     faulthandler.cancel_dump_traceback_later()
