@@ -155,7 +155,9 @@ must turn freely. A drop of thread locker keeps the nuts in place.
 - **Spring catch:** a spring on the lid clicks into a housing on the outside of the base. It needs no
   screws. Push the pad in to open it. Its spring is a straight one. For the V-shaped one of the battery
   cases, choose *Hinge and inside spring catch*.
-- **Slots inside** the wall make it about 1 mm thicker at the hinge, and nothing sticks out.
+- **Slots inside** the wall make it about 1 mm thicker at the hinge, and nothing sticks out. The back of the lid is
+  flush with that of the base, apart from a gap at each slot for the lid to turn. Turn off *Lid flush with the base at the back* to
+  have the base higher along the whole back instead, with the lid in front of that.
 
 ## Battery cases
 
@@ -440,8 +442,9 @@ cover is the smallest shell around it that can be slid on, and follows its chang
 | Ribs | Thin upright ribs that almost touch the entity, at the fit clearance, so that the cover does not rattle |
 | Snap count, width, depth | In opposite pairs, on the longest sides first. A side needs a flat, or slightly curved, place near the lower edge |
 | Cut slots for the snaps | If the cover does not reach the bottom. See below |
-| Hat | Round disks that slope at 45 degrees. Its height follows from the number of disks, the overhang and the diameter of the flat top |
+| Hat | Round disks that slope at 45 degrees. Its height follows from the number of disks, the overhang and the diameter of the flat top. They are hollow, with walls of two nozzle widths unless you change it |
 | Lip | The lower edge curves outwards |
+| Cover the gaps beside the snaps | With a lip and snaps: a small roof with its own lip over each snap, so that no rain gets in through the gaps beside it. On by default |
 
 With full coverage, snaps go under the bottom of the entity, so the cover reaches about 3 mm lower and the entity cannot stand flat
 on a table with the cover on. With less, they need something to hold on to: **Cut slots** makes a copy of the parts that they reach, with slots. It is
@@ -449,7 +452,8 @@ in the cover's group, as *Parts with slots for the snaps*, and is hidden at firs
 instead of them; the originals do not change. Without it, choose the coverage so that the snaps meet a groove or edge that is there
 already. A warning tells if they do not.
 
-Print the cover standing on its top, or on the flat top of its hat. A hat is solid, so use sparse infill.
+Print the cover standing on its top, or on the flat top of its hat. A hat is open below, so that
+it needs no supports; the entity then rests on two ribs inside the hat instead of on a roof.
 
 ## Open and close it in FreeCAD
 

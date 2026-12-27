@@ -275,6 +275,14 @@ def shared_closures():
         expect(closure == batteries.OPEN or not missing, f"  also on the lid {missing or ''}")
         if closure in outline_case.SCREWED:
             expect("screw" in case.Hardware and case.Proxy.shown(case)[outline_case.LID_SCREWS], "  with screws")
+    case.Closure, case.HingeStyle = outline_case.INSIDE_SPRING, outline_case.SLOTS_INSIDE
+    joints.update(doc)
+    behind = lambda part: part.Shape.BoundBox.YMax
+    expect(case.isValid() and case.FlushBack and near(behind(doc.Lid), behind(doc.Base)), "with slots inside the lid is flush with the base")
+    case.FlushBack = False
+    joints.update(doc)
+    expect(case.isValid() and behind(doc.Lid) < behind(doc.Base) - 1, "unless that is turned off")
+    case.HingeStyle = "Hooks"
     case.Closure, case.BareSide = batteries.COVER, outline_case.SIDE
     case.GasketThickness = 1.6
     joints.update(doc)
@@ -1209,6 +1217,18 @@ def rain_covers():
     box.Width = 50
     doc.recompute()
     expect(all(o.isValid() for o in doc.Objects), f"with a hat, a lip and more features {[o.Name for o in doc.Objects if not o.isValid()]}")
+
+    expect(near(cover.HatWall.Value, 0.8), "hat walls of two nozzle widths")
+    thin = shape(group).Volume
+    cover.HatWall = 1.6
+    cover.setExpression("HatWall", None)
+    cover.HatWall = 1.6
+    doc.recompute()
+    expect(cover.isValid() and shape(group).Volume > thin + 500, "thicker hat walls")
+    hooded = shape(group).Volume
+    cover.SnapHoods = False
+    doc.recompute()
+    expect(cover.isValid() and 20 < hooded - shape(group).Volume < 1000 and cover.Proxy.shown(cover)["SnapHoods"], f"covers over the snaps {hooded - shape(group).Volume:.0f}")
 
     volume = shape(group).Volume
     path = os.path.join(tempfile.mkdtemp(), "cover.FCStd")

@@ -27,6 +27,9 @@ RIM = 1.0  # height of the edge of a disk
 DEEPEST = 3.0  # how far behind the shell a snap may reach for a surface
 LEAST_TAB = 5.0
 LEAST_HAT = 5.0  # radius of its top
+BRIDGE = 8.0  # the widest roof below a hat
+HOOD_LIP = 1.2  # width
+HOOD_DROP = 3.0  # how far it reaches down over the slits
 FLARE = 0.4  # slope of the upper half of the lip; the lower one is at 45 degrees
 
 
@@ -48,7 +51,9 @@ class Params:
     disks: int = 3
     overhang: float = 5.0
     hat_top: float = 0.0  # diameter; 0 for automatic
+    hat_wall: float = 0.8
     lip: float = 0.0  # width
+    hoods: bool = False  # over the slits beside the snaps
     side: float = 1.6
     top: float = 1.2
     nozzle: float = 0.4
@@ -117,7 +122,7 @@ def build(shape, p):
     result.ribs = _place_ribs(hull, result, p)
     if p.fit == FRICTION:
         _check_grip(mesh, result, p)
-    result.cover = _cover(hull, result, p)
+    result.cover = _cover(hull, mesh, result, p)
     if p.snapped and partial and p.cut:
         result.cut = _with_slots(shape, mesh, result, p)
     return result
@@ -126,6 +131,7 @@ def build(shape, p):
 def _check(p):
     need_positive(Side_wall_thickness=p.side, Top_thickness=p.top, Nozzle_diameter=p.nozzle, Rib_spacing=p.rib_spacing)
     need_not_negative(Clearance=p.clearance, Grip=p.grip, Fit_clearance=p.play, Lip_width=p.lip, Hat_overhang=p.overhang, Hat_top_diameter=p.hat_top)
+    need(not p.hat or p.hat_wall >= p.nozzle - 1e-6, "Hat wall thickness must be at least one nozzle width.")
     need(p.side >= 2 * p.nozzle - 1e-6, "Side wall thickness must be at least two nozzle widths.")
     need(p.top >= 2 * p.layer - 1e-6, "Top thickness must be at least two layers.")
     if p.snapped:
@@ -138,7 +144,7 @@ def _check(p):
 # --------------------------------------------------------------------------
 
 
-def _cover(hull, result, p):
+def _cover(hull, mesh, result, p):
     low = result.edge
     outside = hull.outside(p.clearance, p.side, low)
     solids = [polyhedron(outside, low, hull.top + p.top)]
@@ -148,23 +154,36 @@ def _cover(hull, result, p):
         # What is hollow up to the ribs, and all of it between them.
         reach = p.clearance + 5
         ribs = [placed(_rib(tab.width, reach, low, hull.top + 1), tab) for tab in result.ribs]
-        cuts = [hull.solid(-p.grip if p.fit == FRICTION else p.play, low - 1), hollow.cut(ribs)]
+        cuts = [hull.solid(_inside_ribs(p), low - 1), hollow.cut(ribs)]
     else:
         cuts = [hollow]
     if p.lip:
         need(low + p.lip_height < hull.top, "The cover is too low for this rain lip.")
         section = around([(a, offset - slope * low) for a, slope, offset in outside])
-        slope = 1.0 if any(hull.recess(a, low + p.lip_height) > 0.01 for a in hull.angles) else FLARE
-        solids += _flared(section, slope, low, hull.top + p.top, p)
+        # It ends half way in the wall; next to a wall that slopes as well, it goes on to the top.
+        slope, end = FLARE, low + p.lip_height + p.side / 2 / FLARE
+        high = min(end, hull.top)
+        if any(hull.recess(a, high) > 0.01 for a in hull.angles):
+            slope, high = 1.0, hull.top
+        solids += _flared(section, slope, low, high if high == end else hull.top + p.top, p)
         if not p.snapped:  # snaps need the wall behind them
-            cuts += _flared(hull.section(p.clearance, low), slope, low, hull.top, p)
+            cuts += _flared(hull.section(p.clearance, low), slope, low, high, p)
     if p.hat:
-        solids.append(_hat(hull, result, p))
+        column, opening, hat = _hat(hull, mesh, outside, result, p)
+        solids.append(column)
+        cuts += opening
     cover = solids[0].fuse(solids[1:]) if solids[1:] else solids[0]
     cover = cover.cut(cuts)
+    if p.hat:
+        cover = _joined(cover, hat)
     if result.snaps:
         cover = _with_snaps(cover, hull, result, p)
     return finished(cover, "cover")
+
+
+def _inside_ribs(p):
+    """How far the inside of the ribs is from the shell."""
+    return -p.grip if p.fit == FRICTION else p.play
 
 
 def _rib(width, reach, low, high):
@@ -183,8 +202,12 @@ def _flared(section, slope, low, high, p):
     return [upper, lower]
 
 
-def _hat(hull, result, p):
-    """Disks with a slope of 45 degrees, each smaller than the one below, and flat at the top."""
+def _hat(hull, mesh, outside, result, p):
+    """(column on the cover, cuts in both, solids to add after that): thin disks with a slope of 45 degrees, each
+    smaller than the one below, and flat at the top.
+
+    A wall goes up from the end of each disk to the next one, and the cover's walls up to the disks.  The hat is
+    open below, as a roof there would need support; the entity rests on ribs instead."""
     centre, radius = enclosing_circle(hull.section(p.clearance + p.side, result.edge))
     radius += p.overhang
     most = radius - p.overhang - 1
@@ -194,18 +217,82 @@ def _hat(hull, result, p):
             result.warnings.append(f"The top of the hat is only {2 * most:.0f} mm wide, to leave room for its slope.")
         top = most
     run = (radius - top + (p.disks - 1) * p.overhang) / p.disks
-    z = hull.top + p.top
-    profile = [V(0, 0, z)]
-    for _ in range(p.disks):
-        profile += [V(radius, 0, z), V(radius, 0, z + RIM), V(radius - run, 0, z + RIM + run)]
-        z += RIM + run
-        radius += p.overhang - run
-    profile += [V(0, 0, z)]
-    hat = Part.Face(Part.makePolygon(profile + profile[:1])).revolve(V(), V(0, 0, 1), 360)
-    if hat.Volume < 0:
-        hat.reverse()
-    hat.translate(V(*centre, 0))
-    return hat
+    wall = p.hat_wall
+    drop = wall * math.sqrt(2)  # its thickness, measured upright
+    z, inner = hull.top + p.top, 0.0
+    shells = []
+    core = [(0.0, hull.top), (radius - wall / 2, hull.top)]  # what is inside, up to the middle of the wall
+    for i in range(p.disks):
+        end, high = radius - run, z + RIM + run
+        if i:  # the wall from the disk below
+            up = z + RIM + radius - inner - drop / 2
+            shells.append([(inner - wall, z - drop), (inner, z - drop), (inner, up), (inner - wall, up + wall)])
+        bend = z + RIM - drop + wall  # where the inside of the rim ends
+        inside = [(radius - wall, bend), (radius - wall, z)] if bend > z else [(radius - wall + bend - z, z)]
+        shells.append([(radius, z), (radius, z + RIM), (end, high), (end, high - drop), *inside])
+        start = inner or radius
+        core += [(r - wall / 2, z + RIM + radius - r + (wall - drop) / 2) for r in (start, end)]
+        z, inner, radius = high, end, end + p.overhang
+    plate = max(p.top, drop)
+    shells.append([(0, z - plate), (inner + 0.01, z - plate), (inner, z), (0, z)])
+    core[-1] = inner - wall / 2, z - plate / 2
+    core.append((0.0, z - plate / 2))
+    shells, core = [_turned_around(q, centre) for q in shells], _turned_around(core, centre)
+    disks = _joined(shells[0], shells[1:])
+
+    # The walls of the cover go on upwards.
+    upright = lambda sides, low: polyhedron([(a, 0.0, s) for a, s in sides], low, z + 1)
+    column = upright([(a, offset - slope * hull.top) for a, slope, offset in outside], hull.top).common(core)
+    section = hull.section(p.clearance, hull.top)
+    sides = [(a, (section @ direction(a)).max()) for a in side_angles(section)]
+    if min(np.ptp(section @ direction(a)) for a, _s in sides) < BRIDGE:  # a roof is a short bridge then
+        return column, [], [disks]
+    opening = upright(sides, hull.top - 0.5)
+    if result.ribs:  # they go up with the walls
+        columns = [placed(_rib(tab.width, p.clearance + 5, hull.top - 99, z + 2), tab) for tab in result.ribs]
+        middle = hull.section(_inside_ribs(p), hull.top)
+        opening = opening.cut([q.cut(upright([(a, (middle @ direction(a)).max()) for a in side_angles(middle)], hull.top - 1)) for q in columns])
+    into_walls = [(a, s + p.side / 2) for a, s in sides]
+    ribs = [upright(into_walls + between, hull.top) for between in _rests(mesh, max(wall, 2 * p.nozzle))]
+    return column, [opening], [disks, *(rib.common(core) for rib in ribs)]
+
+
+def _joined(solid, others):
+    """All of them together, which should overlap.  One by one if FreeCAD loses some of it otherwise."""
+    least = max(solid.Volume, sum(q.Volume for q in others) * 0.5)
+    result = solid.fuse(others)
+    if result.isValid() and len(result.Solids) == 1 and result.Volume > least:
+        return result
+    for other in others:
+        solid = solid.fuse(other)
+    return solid
+
+
+def _rests(mesh, thick):
+    """[(angle, offset)] of the two sides of each of two parallel ribs, which the top of the entity touches."""
+    lines = mesh.slice(mesh.high - 0.05)
+    points = lines.reshape(-1, 2)
+    across = max((direction(a) for a in range(0, 180, 15)), key=lambda q: round(np.ptp(points @ q), 2))
+    angle = math.degrees(math.atan2(across[1], across[0]))
+    at = lines @ across  # of both ends of each line
+    low, high = at.min(), at.max()
+    result = []
+    for share in (0.2, 0.8):
+        x = low + share * (high - low)
+        if not ((at.min(1) <= x) & (at.max(1) >= x)).any():
+            x = at.flat[np.abs(at - x).argmin()]
+        result.append([(angle, x + thick / 2), (angle + 180, thick / 2 - x)])
+    return result
+
+
+def _turned_around(profile, centre):
+    """The solid of revolution about an upright axis, for [(radius, z)]."""
+    points = [V(r, 0, z) for r, z in profile]
+    solid = Part.Face(Part.makePolygon(points + points[:1])).revolve(V(), V(0, 0, 1), 360)
+    if solid.Volume < 0:
+        solid.reverse()
+    solid.translate(V(*centre, 0))
+    return solid
 
 
 # --------------------------------------------------------------------------
@@ -406,7 +493,10 @@ def _check_hold(mesh, snaps, result):
 def _with_snaps(cover, hull, result, p):
     """Tabs between two slits, with a tooth inside."""
     wanted = length_for(p.side, p.engagement)
-    room = min(hull.shoulder(s.angle) - s.z for s in result.snaps) - 1
+    gap = p.engagement + 0.5  # between a tab and the hood over it
+    thick = 2 * p.nozzle
+    root = 0.2 + thick * math.sqrt(2)  # of a hood, above the slits
+    room = min(hull.shoulder(s.angle) - s.z for s in result.snaps) - (root if p.hoods else 1)
     need(room >= 3, "The cover is too low for snaps.")
     length = min(wanted, room)
     slits, teeth = [], []
@@ -420,7 +510,33 @@ def _with_snaps(cover, hull, result, p):
         profile = [(root, snap.z - tall), (p.clearance, snap.z - tall), (-snap.tip, snap.z), (root, snap.z + tall + 0.5 * p.side)]
         teeth.append(placed(wall_prism(profile, -half, half), snap.tab))
     note_bending(result, p.side, p.engagement, length, advice="A thinner wall, a lower snap depth or a deeper cover helps.")
-    return cover.cut(slits).fuse(teeth)
+    cover = cover.cut(slits).fuse(teeth)
+    if not p.hoods:
+        return cover
+    if min(s.z for s in result.snaps) + length - HOOD_DROP < result.edge + p.lip_height + p.engagement:
+        result.warnings.append("The snaps are too short, or the lip is too high, for covers over the gaps beside the snaps.")
+        return cover
+    roof = hull.top + p.top
+    box = cover.BoundBox
+    beyond = [
+        polyhedron(hull.grown(p.clearance), result.edge - 1, roof + 1),
+        block(box.XMin - 9, box.XMax + 9, box.YMin - 9, box.YMax + 9, roof, roof + 9),
+    ]
+    return cover.fuse([_hood(s, s.z + length, p.clearance + p.side, gap, thick, root).cut(beyond) for s in result.snaps])
+
+
+def _hood(snap, top, face, gap, thick, root):
+    """A small roof over a snap and the slits beside it, with a lip and closed ends.
+
+    top: of the slits; face: outside of the wall; gap: room for the tab to bend"""
+    out, low, deep = face + gap + thick, top - HOOD_DROP, face - 5
+    outer = [
+        (deep, top + root + 5), (face, top + root), (out, top + root - gap - thick), (out, low + HOOD_LIP), (out + HOOD_LIP, low), (deep, low),
+    ]
+    under = top + 0.2
+    inner = [(deep - 1, under), (face, under), (face + gap, under - gap), (face + gap, low - 1), (deep - 1, low - 1)]
+    half = snap.tab.width / 2 + SLIT + 0.5
+    return placed(wall_prism(outer, -half - thick, half + thick).cut(wall_prism(inner, -half, half)), snap.tab)
 
 
 def _with_slots(shape, mesh, result, p):

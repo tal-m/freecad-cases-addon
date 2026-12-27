@@ -313,7 +313,7 @@ def for_cover(result, p):
         out = App.Rotation(UP, angle).multVec(V(1, 0, 0))
         q.plane(f"Outer_{angle:.0f}", out, lambda f: f.at.z < roof)
         q.plane(f"Inner_{angle:.0f}", out * -1, lambda f: f.at.z < roof)
-    anchors = _along_walls("Snap", [s.tab for s in result.snaps], HERE, 1.1) + _along_walls("Rib", result.ribs, HERE, 0.1)
+    anchors = _along_walls("Snap", [s.tab for s in result.snaps], HERE, 3.5 if p.hoods else 1.1) + _along_walls("Rib", result.ribs, HERE, 0.1)
     if p.hat:
         anchors.insert(0, Anchor("Hat", HERE, (-far, -far, roof), (far, far, far)))
     box = q.shape.BoundBox

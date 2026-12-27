@@ -58,6 +58,12 @@ VARIANTS = {
     "hinge_screws_pins": dict(hooks=True, hinge_screws=True, pins=True, teardrop=True, nuts=True, gasket=0),
     "latch_slots": dict(hooks=True, slots_inside=True, gasket=0),
     "catch_slots": dict(hooks=True, spring=True, slots_inside=True, gasket=0),
+    "flush": dict(hooks=True, inside_snap=True, slots_inside=True, flush_back=True, gasket=0),
+    "flush_spring": dict(hooks=True, inside_spring=True, slots_inside=True, flush_back=True),
+    "flush_latch": dict(hooks=True, slots_inside=True, flush_back=True),
+    "flush_screws": dict(hooks=True, hinge_screws=True, slots_inside=True, flush_back=True, gasket=0),
+    "flush_n06": dict(hooks=True, inside_spring=True, slots_inside=True, flush_back=True, gasket=0, **N06),
+    "flush_low": dict(hooks=True, inside_spring=True, slots_inside=True, flush_back=True, gasket=0, total_height=22),
     "slide": dict(slide=True, gasket=0),
     "slide_side1": dict(slide=True, exit_side=1, gasket=0),
     "slide_n06": dict(slide=True, gasket=0, **N06),
@@ -103,6 +109,8 @@ def hinged(r, p, wire, expect):
     out = UP.cross(m.Rotation.multVec(UP))  # away from the hinge; a hook near a round corner may be a degree off
     if out.dot(r.hooks[0].placement.Rotation.multVec(V(0, -1, 0))) < 0:
         out = out * -1
+    if p.slots_inside:
+        back_is_closed(r, p, wire, out, expect)
     front = min(v.Point.dot(out) for v in r.base.Vertexes)
     expect(90 <= r.lid_angle <= (180 if p.pins else 110), f"lid angle {r.lid_angle:.0f}")
     expect(common(r.base, moved(r.lid, UP * 0.6)) > 0.1, "the hinge does not hold the lid")
@@ -124,6 +132,18 @@ def hinged(r, p, wire, expect):
     if p.hinge_screws:
         expect(len(r.tabs) == 2 and all(t.placement.Base.dot(out) < front + 30 for t in r.tabs), "screws are not opposite the hinge")
         screw_way(r, p, expect)
+
+
+def back_is_closed(r, p, wire, out, expect):
+    """Nothing is missing in the walls away from the front, all the way up."""
+    o = Outline(wire)
+    ring = o.prism(0.06, p.parting + 0.1, p.total_height).cut(o.prism(0, 0, 99))
+    middle = r.base.BoundBox.Center.dot(out)
+    gaps = [q for q in ring.cut(r.lid).Solids if q.CenterOfMass.dot(out) > middle]
+    expect(sum(q.Volume for q in gaps) / 0.06 < 1.5, f"holes of {sum(q.Volume for q in gaps) / 0.06:.1f} mm2 in the back of the lid")
+    if p.flush_back:
+        far = lambda shape: max(v.Point.dot(out) for v in shape.Vertexes)
+        expect(abs(far(r.lid) - far(r.base)) < 0.01, f"the lid's back is not flush: {far(r.lid) - far(r.base):.2f}")
 
 
 def screw_way(r, p, expect):

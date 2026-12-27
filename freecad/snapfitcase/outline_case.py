@@ -48,6 +48,11 @@ CLOSING = [
         "Screws: the lid stays on, and turns on a screw and nut in each hinge. "
         "Slots inside: the slots are in the wall, which is a little thicker for them, and nothing sticks out",
     ),
+    Parameter(
+        "FlushBack", HINGE, True, "Lid flush with the base at the back",
+        "With slots inside: the lid's back is level with that of the base, with a gap at each slot for the lid to turn. "
+        "Otherwise the base is higher along the whole back, and the lid stands in front of that",
+    ),
     LATCH_COUNT.but(group=HINGE),
     LATCH_STYLE.but(group=HINGE),
     SCREW_DIAMETER.but(group=HINGE, tip=SCREW_DIAMETER.tip + " Each latch takes two screws and nuts, and each hinge on screws one"),
@@ -119,6 +124,7 @@ def shell(obj, **more):
             nut_clearance="NutClearance", teardrop="TeardropHoles",
         ),
         **kind(obj.Closure, obj.HingeStyle),
+        flush_back=obj.FlushBack,
         flat_latch=obj.LatchStyle == FLAT,
         screws_inside=obj.Closure == SCREWS and obj.LidScrewPlaces == FLUSH,
         lid_screw_length=obj.LidScrewLength.Value,
@@ -152,7 +158,8 @@ class ShellCase(Case):
         pivots = latch or hinged and obj.HingeStyle == PINS
         nuts = obj.LidScrewInto == NUTS
         return {
-            HINGE: hinged, "LatchCount": obj.Closure in (LATCHES, SPRINGS), "LatchStyle": latch, **dict.fromkeys(PIVOT_PARAMETERS, pivots),
+            HINGE: hinged, "FlushBack": obj.HingeStyle == SLOTS_INSIDE,
+            "LatchCount": obj.Closure in (LATCHES, SPRINGS), "LatchStyle": latch, **dict.fromkeys(PIVOT_PARAMETERS, pivots),
             "NutClearance": pivots or self.screwed(obj) and nuts,
             LID_SCREWS: self.screwed(obj), **dict.fromkeys(("LidInsertHole", "LidInsertLength"), not nuts),
             **dict.fromkeys(("TabWidth", "TabSpacing", "SnapEngagement"), obj.Closure != SCREWS),

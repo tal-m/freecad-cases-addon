@@ -7,6 +7,7 @@ Box and frame are those of battery_closures.
 from dataclasses import replace
 
 import FreeCAD as App
+import Part
 
 from . import hinges, latches, lid_screws, screw_posts, springs
 from .batteries import HINGE_IN, HINGE_LATCH, HINGE_SCREW, HINGE_SPRING, SCREWS
@@ -129,8 +130,8 @@ def _slotted(box, hooks):
     """(base, lid, Hinge, Outline of the outside) with a raised wall behind the lid, and slots in it.
 
     The lid's tongues have a sloping top, along which they leave the slots when the front of the
-    lid is lifted.  The lower the axis, the less the front swings outward; the bevels on the wall
-    and the lid make room for that.
+    lid is lifted.  The raised wall is low enough to stay clear of the lid's back wall as that turns
+    over it.  With flush_back it is only raised at the slots, and elsewhere the lid is as deep as the base.
     """
     p, s, lev, result = box.p, box.plan.shell, box.levels, box.result
     c, side, z, top = p.clearance, p.side, lev.parting, lev.top
@@ -145,11 +146,8 @@ def _slotted(box, hooks):
     ]
     whole_length = lambda profile: turned(wall_prism(profile, -FAR, FAR), App.Placement(V(0, edge, z), along))
     crest, height = tongue.crest, top - z
-    low = min(height, crest + hinges.BEVEL)
+    low = min(height, tongue.most)
     wall_bevel = whole_length([(-1, crest - 1), (low - crest, low), (50, low), (50, height + 9), (-1, height + 9)])
-    start = crest - 0.3
-    end, high = start + hinges.BEVEL, max(height, start + hinges.BEVEL) + 9
-    lid_bevel = whole_length([(-c + 1, start - 1), (-c - hinges.BEVEL, end), (-c - hinges.BEVEL, high), (-c + 1, high)])
 
     axis_y, axis_z = tongue.axis(edge)
     result.hooks = hooks
@@ -159,8 +157,16 @@ def _slotted(box, hooks):
     outline = box.outline.stretched(back=rim + wall - side)
     whole = outline.bounds.around(side)
     beyond = lambda y: block(whole.x0 - 1, whole.x1 + 1, y, whole.y1 + 1, lev.split - 2, top + 1)
-    base = outline.prism(side, -p.bottom, lev.split).fuse(outline.prism(side, lev.split - 0.2, top).common(beyond(edge)))
-    lid = outline.prism(side, z, top).cut([beyond(edge - c), lid_bevel])
+    raised, room = beyond(edge), [beyond(edge - c)]
+    if box.shared.flush_back:
+        wide = half + c + 0.1 + 2 * p.nozzle
+        at_slots = lambda reach, y, high: [
+            block(t.placement.Base.x - reach, t.placement.Base.x + reach, y, whole.y1 + 1, lev.split - 2, high) for t in hooks
+        ]
+        raised = Part.makeCompound(at_slots(wide, edge, top + 1))
+        room = [*at_slots(wide + c + 0.3, edge - c, z + tongue.above(wall) + c), whole_length(tongue.heel(wall))]
+    base = outline.prism(side, -p.bottom, lev.split).fuse(outline.prism(side, lev.split - 0.2, top).common(raised))
+    lid = outline.prism(side, z, top).cut(room)
     slots = everywhere(tongue.slot(0), half + c + 0.1) + [wall_bevel]
     return base, lid, hinges.Hinge([], everywhere(tongue.profile(0, c + 0.6), half), slots), outline
 

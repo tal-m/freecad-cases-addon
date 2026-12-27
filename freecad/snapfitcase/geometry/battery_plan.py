@@ -70,7 +70,7 @@ def pocket_depth(p):
 
 def raised_wall(p):
     """(rim below the lid's edge, thickness of the wall with the slots behind it)"""
-    return (p.side if p.gasket > 0 else 2 * p.nozzle), Tongue(p).wall(p.nozzle)
+    return (p.side if p.gasket > 0 else 2 * p.nozzle + p.clearance), Tongue(p).wall(p.nozzle)
 
 
 def sliding_rail(p, head):

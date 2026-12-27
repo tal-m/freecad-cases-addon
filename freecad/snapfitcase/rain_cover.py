@@ -22,6 +22,7 @@ HAT_SIZES = [
         "HatTopDiameter", HAT, 0.0, "Diameter of the flat top (0 = automatic)",
         "The cover is printed standing on it. A smaller one makes the hat higher", step=1.0,
     ),
+    Parameter("HatWall", HAT, 0.8, "Wall thickness", "Of the disks, which are hollow. Twice the nozzle diameter unless you change it"),
 ]
 
 
@@ -60,8 +61,13 @@ class RainCover(Proxy):
         *HAT_SIZES,
         Parameter("RainLip", LIP, False, "Add a lip", "The lower edge curves outwards, so that water drips off away from the entity"),
         Parameter("LipWidth", LIP, 4.0, "Lip width", "How far the lip sticks out", step=0.5),
+        Parameter(
+            "SnapHoods", LIP, True, "Cover the gaps beside the snaps",
+            "A small roof with its own lip over each snap, so that no rain gets in through the gaps beside it",
+        ),
         *PRINTING,
     ]
+    FORMULAS = {"HatWall": "NozzleDiameter * 2"}
 
     def __init__(self, obj):
         super().__init__(obj)
@@ -70,6 +76,8 @@ class RainCover(Proxy):
         add("App::PropertyLinkSubGlobal", "Direction", COVER, "A straight edge or sketch line to slide the cover along; empty for vertical")
         add("App::PropertyBool", "Reversed", COVER, "Slide it on from the other end of the direction")
         parameters.add(obj, self.PARAMETERS)
+        for name, formula in self.FORMULAS.items():
+            obj.setExpression(name, formula)
         add("App::PropertyString", "Size", "Result", "Outside length, width and height of the cover", READ_ONLY)
         add("App::PropertyLength", "EntityHeight", "Result", "Of the entity, along the direction", READ_ONLY)
         add("App::PropertyInteger", "Snaps", "Result", "Number of snaps", READ_ONLY)
@@ -90,10 +98,11 @@ class RainCover(Proxy):
             **parameters.values(
                 obj, coverage="Coverage", percent="CoveragePercent", clearance="Clearance", side="SideWallThickness", top="TopThickness",
                 fit="FitStyle", ribs="Ribs", rib_spacing="RibSpacing", grip="Grip", snaps="SnapCount", snap_width="SnapWidth",
-                engagement="SnapDepth", cut="CutSlots", hat="RainHat", disks="HatDisks", overhang="HatOverhang", hat_top="HatTopDiameter",
+                engagement="SnapDepth", cut="CutSlots", hat="RainHat", disks="HatDisks", overhang="HatOverhang", hat_top="HatTopDiameter", hat_wall="HatWall",
                 nozzle="NozzleDiameter", layer="LayerHeight", play="FitClearance",
             ),
             distance=(obj.CoveredHeight if obj.Coverage == FROM_TOP else obj.OpenHeight).Value,
+            hoods=obj.RainLip and obj.SnapHoods,
             lip=obj.LipWidth.Value if obj.RainLip else 0.0,
         )
         result = rain_cover.build(shape, params)
@@ -128,6 +137,7 @@ class RainCover(Proxy):
             "CutSlots": fit == SNAP and partial,
             **dict.fromkeys((p.name for p in HAT_SIZES), obj.RainHat),
             "LipWidth": obj.RainLip,
+            "SnapHoods": obj.RainLip and fit == SNAP,
         }
 
     def enabled(self, obj):

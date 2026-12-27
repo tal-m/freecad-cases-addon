@@ -32,6 +32,7 @@ class Params:
     slots_inside: bool = False  # the same in the wall itself, which is thicker for that; only for a rectangular hollow
     inside_snap: bool = False  # tabs inside the wall opposite the hinge instead of latches; also only for a rectangular one
     inside_spring: bool = False  # the same with spring catches
+    flush_back: bool = False  # with slots inside: the lid is as deep as the base, except at the slots
     outside_snap: bool = False  # the same with tabs outside
     hinge_screws: bool = False  # the same with screws
     slide: bool = False  # a lid that slides off, held by a snap

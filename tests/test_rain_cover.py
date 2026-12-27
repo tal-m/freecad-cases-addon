@@ -73,20 +73,27 @@ def overhangs(shape):
 def check(name, entity, partial, **options):
     text = f"{name} {options}"
     r = rc.build(entity, rc.Params(**options))
-    cover, inside = r.cover, r.cut or entity
+    cover, inside, box = r.cover, r.cut or entity, entity.BoundBox
     fits = cover.common(inside).Volume
     slides = max(cover.common(raised(entity, -h)).Volume for h in (0.5, 6, 30))
     expect(cover.isValid() and len(cover.Solids) == 1 and not overhangs(cover), f"{text}: one solid, overhangs {overhangs(cover)}")
     if options.get("fit") == rc.FRICTION:
         expect(fits > 0 or r.warnings, f"{text}: ribs touch {fits:.1f} {r.warnings}")
         return r
+    if options.get("hat"):
+        rests = cover.common(raised(entity, 0.1)).Volume
+        expect(rests > 1e-4, f"{text}: the entity rests on something {rests:.4f}")
+        # Seen from above there is no way in: a sheet over the entity's top is covered by the hat.
+        z = cover.BoundBox.ZMax
+        for x, y in ((0.5, 0.5), (0.3, 0.4), (0.72, 0.6), (0.45, 0.2)):
+            at = V(box.XMin + x * box.XLength, box.YMin + y * box.YLength, z - 200)
+            expect(cover.common(Part.makeCylinder(0.05, 300, at)).Volume > 0.004, f"{text}: closed above {x}, {y}")
     expect(fits < 1e-3, f"{text}: does not touch {fits:.4f}")
     if options.get("fit") == rc.SNAP:
         held = cover.common(raised(inside, -1.2)).Volume
         expect(held > 0.05, f"{text}: {len(r.snaps)} snaps hold {held:.2f} {r.warnings}")
     else:
         expect(slides < 1e-3, f"{text}: slides on {slides:.4f}")
-    box = entity.BoundBox
     if not partial and options.get("fit") != rc.SNAP:
         expect(abs(cover.BoundBox.ZMin - box.ZMin) < 0.02, f"{text}: reaches the bottom")
     return r
@@ -103,7 +110,7 @@ def one(name, entity):
     check(name, entity, True, coverage=rc.FROM_TOP, distance=0.75 * height, hat=True, disks=1, hat_top=12.0)
     check(name, entity, False, fit=rc.FRICTION)
     for impossible, options in (
-        (name in NO_SNAP_BELOW, {}), (name in NO_SNAP_BELOW, dict(snaps=4, lip=4.0)), (name in NO_SLOTS, dict(coverage=rc.FROM_BOTTOM, distance=0.4 * height)),
+        (name in NO_SNAP_BELOW, {}), (name in NO_SNAP_BELOW, dict(snaps=4, lip=4.0, hoods=True)), (name in NO_SLOTS, dict(coverage=rc.FROM_BOTTOM, distance=0.4 * height)),
     ):
         try:
             check(name, entity, bool(options.get("coverage")), fit=rc.SNAP, **options)

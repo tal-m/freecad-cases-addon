@@ -308,6 +308,22 @@ class Tongue:
         """(out, z) of the line it turns about; start: where the tongue leaves the slot's wall."""
         return start + 0.8 * self.long, self.thin + self.long + 1.3
 
+    @property
+    def most(self):
+        """How high the wall with the slots may be, so that the lid's back wall can turn over it."""
+        return self.axis(0)[1] + self.axis(0)[0]
+
+    def above(self, wall):
+        """What is higher than this turns past a wall of that thickness, and most high."""
+        out, z = self.axis(0)
+        return z + math.hypot(wall - out, self.most - z)
+
+    def heel(self, wall):
+        """A cut below the back of a lid that reaches over this wall: behind the axis it would dig into the base."""
+        out, z = self.axis(0)
+        high = z - math.sqrt((z - 0.05) ** 2 - (wall - out) ** 2)
+        return [(out - 0.3, 0), (wall, high), (wall + 50, high), (wall + 50, -1), (out - 0.3, -1)]
+
     def profile(self, start, embed):
         long, thin = self.long, self.thin
         return [(-embed, 0), (start, 0), (start + long, 0.2), (start + long, thin), (-embed, thin + long + start + embed)]
