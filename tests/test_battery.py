@@ -14,7 +14,7 @@ os.environ["HELPERS"] = "1"
 
 import FreeCAD as App
 import Part
-from test_geometry import common, moved, overhang, pinned
+from test_geometry import common, holding, moved, overhang, pinned
 
 from freecad.snapfitcase.geometry import batteries as b
 from freecad.snapfitcase.geometry import battery_case, battery_inside, battery_plan, lid_screws, screws
@@ -317,11 +317,11 @@ def check(name, p):
             hit = local(r.base.common(lid)) if d else None
             deep = max([q.BoundBox.XLength for q in hit.Solids] or [0]) if d and hit.Volume > 1e-6 else 0
             expect(deep < p.engagement + 0.02, f"cover jams {deep:.2f} at {d}")
-        expect(common(r.base, moved(r.lid, pull * -0.6)) > 0.1, "snap does not hold")
-        expect(common(r.base, moved(r.lid, pull * 0.2)) > 1, "cover has no stop")
+        expect(holding(r.base, moved(r.lid, pull * -0.6)) > 0.1, "snap does not hold")
+        expect(holding(r.base, moved(r.lid, pull * 0.2)) > 1, "cover has no stop")
         side = V(pull.y, pull.x, 0)
         for d in (side * 0.4, side * -0.4, up * 0.4, up * -0.4):
-            expect(common(r.base, moved(r.lid, d)) > 1, "cover is loose")
+            expect(holding(r.base, moved(r.lid, d)) > 1, "cover is loose")
         expect((m.Rotation.multVec(up) + pull).Length < 1e-6, "joint direction")
     elif p.closure in b.HINGED:
         expect(90 <= r.lid_angle <= (180 if p.pins else 110), f"lid angle {r.lid_angle:.0f}")
@@ -332,8 +332,8 @@ def check(name, p):
             expect(common(held, r.contents) < 0.01, "a hinge's screw is in the batteries")
             r.base = held
             expect(f"x {p.latch_screw_length:g} mm" in r.hardware, "hinge screws: " + r.hardware)
-        expect(common(r.base, moved(r.lid, up * 0.6)) > 0.1, "hooks do not hold the lid")
-        expect(common(r.base, by(r.lid, m, turn(-2))) > 0.3, "lid can turn past closed")
+        expect(holding(r.base, moved(r.lid, up * 0.6)) > 0.1, "hooks do not hold the lid")
+        expect(holding(r.base, by(r.lid, m, turn(-2))) > 0.3, "lid can turn past closed")
         snap = p.closure in b.SNAPPED
         for a in (0.5, 1, 2, 4, 7, 11, 16, 22, 30, 45, 70, r.lid_angle):
             hit = r.base.common(by(r.lid, m, turn(a)))
@@ -354,16 +354,16 @@ def check(name, p):
             stuck = common(r.base, moved(r.lid, ahead * d))
             expect(stuck > 0.3, f"lid shifts {d:+.0f} mm off its hinge: {stuck:.2f}")
     elif p.closure in b.SLIDING:
-        expect(common(r.base, moved(r.lid, up * 0.5)) > 1, "lid lifts off")
-        expect(common(r.base, moved(r.lid, V(0, 0.6, 0))) > 1, "lid moves sideways")
-        expect(common(r.base, moved(r.lid, V(-0.6, 0, 0))) > 0.5, "lid slides through")
+        expect(holding(r.base, moved(r.lid, up * 0.5)) > 1, "lid lifts off")
+        expect(holding(r.base, moved(r.lid, V(0, 0.6, 0))) > 1, "lid moves sideways")
+        expect(holding(r.base, moved(r.lid, V(-0.6, 0, 0))) > 0.5, "lid slides through")
         for d in (0.5, 1, 2, 5, 20, p.length):
             hit = r.base.common(moved(r.lid, V(d, 0, 0)))
             deep = hit.BoundBox.ZLength if hit.Volume > 1e-6 else 0
             limit = p.engagement + 0.01 if p.closure == b.SLIDE_SNAP and d < 5 else 0.001
             expect(deep <= limit, f"lid hits {deep:.2f} deep sliding {d}")
         if p.closure == b.SLIDE_SNAP:
-            expect(common(r.base, moved(r.lid, V(0.8, 0, 0))) > 0.1, "snap does not hold")
+            expect(holding(r.base, moved(r.lid, V(0.8, 0, 0))) > 0.1, "snap does not hold")
     else:
         for d in (0.3, 1, 3, 10, 30):
             hit = r.base.common(moved(r.lid, up * d))
@@ -373,8 +373,8 @@ def check(name, p):
             else:
                 expect(hit.Volume < 0.001, f"lid does not lift off at {d}")
         if p.closure == b.COVER:
-            expect(common(r.base, moved(r.lid, up * 0.6)) > 0.1, "snap does not hold")
-            expect(common(r.base, moved(r.lid, up * -0.2)) > 1, "cover has no stop")
+            expect(holding(r.base, moved(r.lid, up * 0.6)) > 0.1, "snap does not hold")
+            expect(holding(r.base, moved(r.lid, up * -0.2)) > 1, "cover has no stop")
     if p.closure == b.HINGE_LATCH:
         place = r.clip_placements[0]
         clip = r.clip.copy()

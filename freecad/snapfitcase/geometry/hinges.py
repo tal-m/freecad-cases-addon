@@ -318,6 +318,17 @@ class Tongue:
         out, z = self.axis(0)
         return z + math.hypot(wall - out, self.most - z)
 
+    def opening(self, height, wall_top, clearance):
+        """How far a lid turns, in degrees: beyond 90 its upper back edge comes down on the bevelled wall."""
+        out, z = self.axis(0)
+        behind, above = out + clearance, height - z
+        for angle in (110.0, 105.0, 100.0, 95.0) if above < 1.5 else ():
+            cos, sin = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+            edge_out, edge_z = out + above * sin - behind * cos, z + behind * sin + above * cos
+            if edge_z >= min(wall_top, self.crest + edge_out):
+                return angle
+        return 90.0
+
     def heel(self, wall):
         """A cut below the back of a lid that reaches over this wall: behind the axis it would dig into the base."""
         out, z = self.axis(0)

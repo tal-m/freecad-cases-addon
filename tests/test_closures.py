@@ -14,7 +14,7 @@ import Part
 
 os.environ["HELPERS"] = "1"
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_geometry import BASE, OUTLINES, common, moved, overhang, pinned, poly
+from test_geometry import BASE, OUTLINES, common, holding, moved, overhang, pinned, poly
 
 from freecad.snapfitcase.geometry import outline_case
 from freecad.snapfitcase.geometry.outline import Outline
@@ -113,8 +113,8 @@ def hinged(r, p, wire, expect):
         back_is_closed(r, p, wire, out, expect)
     front = min(v.Point.dot(out) for v in r.base.Vertexes)
     expect(90 <= r.lid_angle <= (180 if p.pins else 110), f"lid angle {r.lid_angle:.0f}")
-    expect(common(r.base, moved(r.lid, UP * 0.6)) > 0.1, "the hinge does not hold the lid")
-    expect(common(r.base, by(r.lid, m, turn(-2))) > 0.3, "lid can turn past closed")
+    expect(holding(r.base, moved(r.lid, UP * 0.6)) > 0.1, "the hinge does not hold the lid")
+    expect(holding(r.base, by(r.lid, m, turn(-2))) > 0.3, "lid can turn past closed")
     if p.spring:  # not always at the foremost wall
         front = min(t.placement.Base.dot(out) for t in r.tabs)
     snaps = p.inside_snap or p.outside_snap or p.inside_spring or p.spring
@@ -158,17 +158,17 @@ def screw_way(r, p, expect):
 def sliding(r, p, wire, expect):
     way = r.lid_motion.Rotation.multVec(UP)
     across = way.cross(UP)
-    expect(common(r.base, moved(r.lid, UP * 0.5)) > 1, "lid lifts off")
+    expect(holding(r.base, moved(r.lid, UP * 0.5)) > 1, "lid lifts off")
     for d in (0.6, -0.6):
-        expect(common(r.base, moved(r.lid, across * d)) > 1, "lid moves sideways")
-    expect(common(r.base, moved(r.lid, way * -0.6)) > 0.5, "lid slides through")
+        expect(holding(r.base, moved(r.lid, across * d)) > 1, "lid moves sideways")
+    expect(holding(r.base, moved(r.lid, way * -0.6)) > 0.5, "lid slides through")
     size = r.base.BoundBox.DiagonalLength
     for d in (0.5, 1, 2, 5, 20, 0.5 * size):
         hit = r.base.common(moved(r.lid, way * d))
         limit = p.engagement + 0.01 if not p.slide_screw and d < 5 else 0.001
         expect(deepest(hit, UP) <= limit, f"lid hits {deepest(hit, UP):.2f} deep sliding {d}")
     if not p.slide_screw:
-        expect(common(r.base, moved(r.lid, way * 0.8)) > 0.1, "snap does not hold")
+        expect(holding(r.base, moved(r.lid, way * 0.8)) > 0.1, "snap does not hold")
     opening = Outline(wire).prism(-0.01, p.total_height - 0.5, p.total_height + 0.01)
     expect(common(opening, r.base) < 0.01, "the opening is not free")
 
@@ -179,8 +179,8 @@ def cover(r, p, wire, expect):
     for d in (0.3, 1, 3, 10, 30):
         hit = r.base.common(moved(r.lid, UP * d))
         expect(hit.Volume < 1.1 * sum(t.width for t in r.tabs) * p.engagement**2 + 0.02, f"cover jams {hit.Volume:.2f} at {d}")
-    expect(common(r.base, moved(r.lid, UP * 0.6)) > 0.1, "snap does not hold")
-    expect(common(r.base, moved(r.lid, UP * -0.2)) > 1, "cover has no stop")
+    expect(holding(r.base, moved(r.lid, UP * 0.6)) > 0.1, "snap does not hold")
+    expect(holding(r.base, moved(r.lid, UP * -0.2)) > 1, "cover has no stop")
 
 
 def drawer(r, p, wire, expect):
@@ -191,10 +191,10 @@ def drawer(r, p, wire, expect):
         hit = r.base.common(moved(r.lid, way * d))
         expect(deepest(hit, aside) < p.engagement + 0.02, f"drawer jams {deepest(hit, aside):.2f} at {d}")
         expect(common(Outline(wire).prism(0, 0, p.total_height), moved(r.lid, way * d)) < 0.01, "the cover hits what is inside")
-    expect(common(r.base, moved(r.lid, way * 0.6)) > 0.1, "snap does not hold")
-    expect(common(r.base, moved(r.lid, way * -0.2)) > 1, "drawer has no stop")
+    expect(holding(r.base, moved(r.lid, way * 0.6)) > 0.1, "snap does not hold")
+    expect(holding(r.base, moved(r.lid, way * -0.2)) > 1, "drawer has no stop")
     for d in (aside * 0.4, aside * -0.4, UP * 0.4, UP * -0.4):
-        expect(common(r.base, moved(r.lid, d)) > 1, "drawer is loose")
+        expect(holding(r.base, moved(r.lid, d)) > 1, "drawer is loose")
 
 
 def check(name, wire, variant):

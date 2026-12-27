@@ -152,7 +152,7 @@ def _slotted(box, hooks):
     axis_y, axis_z = tongue.axis(edge)
     result.hooks = hooks
     result.lid_motion = App.Placement(V(hooks[0].placement.Base.x, axis_y, z + axis_z), along * hinges.ALONG_X)
-    result.lid_angle = 110.0 if height - axis_z < 1.5 else 90.0  # a thick lid would then lie on the wall
+    result.lid_angle = tongue.opening(height, low, c)
 
     outline = box.outline.stretched(back=rim + wall - side)
     whole = outline.bounds.around(side)

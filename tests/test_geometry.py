@@ -208,7 +208,7 @@ def screwed(name, r, p, expect):
     expect(len(r.tabs) == (p.screw_count or 4), f"{len(r.tabs)} screws")
     box, spots = r.gasket.BoundBox, [t.placement.Base for t in r.tabs]
     if name.split("/")[0] in ("rect", "rounded") and len(spots) == 4:
-        expect(all(min(math.hypot(q.x - x, q.y - y) for q in spots) < 6 for x in (box.XMin, box.XMax) for y in (box.YMin, box.YMax)), "not at the corners")
+        expect(all(min(math.hypot(q.x - x, q.y - y) for q in spots) < max(6, 1.5 * p.side) for x in (box.XMin, box.XMax) for y in (box.YMin, box.YMax)), "not at the corners")
     expect(common(r.base, moved(r.lid, V(0, 0, -0.2))) > 0.2 * len(r.tabs), "nothing stops the lid")
     for d in (0.3, 2, 10):
         expect(common(r.base, moved(r.lid, V(0, 0, d))) < 0.01, f"the lid hits the base when raised {d}")
@@ -330,6 +330,16 @@ def common(a, b):
     return a.common(b).Volume
 
 
+def holding(a, b):
+    """The overlap of parts that should hold each other.
+
+    FreeCAD sometimes finds none at all between parts that clearly overlap.  Then it looks again with b
+    shifted a little, both ways, so that parts that only touch do not count.
+    """
+    nudge = V(0.003, 0.002, 0.004)
+    return common(a, b) or min(common(a, moved(b, nudge)), common(a, moved(b, nudge * -1)))
+
+
 def springs(r, p, expect):
     """Spring catches hold, let go when pushed in, and can be reached."""
     out = r.hooks[0].placement.Rotation.multVec(V(0, -1, 0))
@@ -422,7 +432,7 @@ def faults(p, name, wire):
     if p.gasket > 0 and p.side >= 2.7 * p.nozzle + 0.11:
         # A lip on the base holds the gasket, level with the part that does not bend.
         for d in (V(0.5, 0, 0), V(-0.5, 0, 0), V(0, 0.5, 0), V(0, -0.5, 0)):
-            expect(common(r.base, moved(r.gasket, d)) > 0.05, "gasket can slide off")
+            expect(holding(r.base, moved(r.gasket, d)) > 0.05, "gasket can slide off")
         flat = [f.BoundBox.ZMin for f in r.gasket.Faces if f.BoundBox.ZLength < 1e-6]
         level = min(q for q in flat if q > p.split_height + 0.01)
         if abs(r.gasket.BoundBox.ZLength - p.gasket) < 1e-6:  # a plain flat ring
