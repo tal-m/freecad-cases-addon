@@ -9,7 +9,7 @@ import traceback
 import FreeCAD as App
 import Part
 import Sketcher
-from freecad.snapfitcase import battery_case, board_case, joints, openings, outline_case, preferences, presets
+from freecad.snapfitcase import battery_case, board_case, joints, openings, outline_case, preferences, presets, rain_cover
 from freecad.snapfitcase.geometry import batteries, boards, cutouts, screws
 from freecad.snapfitcase.parameters import has_formula
 
@@ -1092,9 +1092,103 @@ def ready_made():
         expect(o.isValid() and flat and not o.Notes, f"on {name}: level {flat} {o.Notes}")
 
 
+def rain_covers():
+    doc = App.newDocument()
+    part = doc.addObject("App::Part", "Thing")
+    body = doc.addObject("PartDesign::Body", "Block")
+    part.addObject(body)
+    box = body.newObject("PartDesign::AdditiveBox", "Box")
+    box.Length, box.Width, box.Height = 60, 40, 30
+    part.Placement = App.Placement(V(5, 0, 100), App.Rotation(V(1, 0, 0), 90))  # its height is along -Y
+    doc.recompute()
+    cover = rain_cover.create(doc, part)
+    doc.recompute()
+    group = cover.getParentGeoFeatureGroup()
+    feature = next(o for o in doc.Objects if o.Name == "CoverShell")
+    cut = next(o for o in doc.Objects if o.Name == "PartsWithSlots")
+
+    def shape(obj):
+        return Part.getShape(obj)
+
+    def size(obj):
+        box = shape(obj).BoundBox
+        return [round(v, 1) for v in (box.XLength, box.YLength, box.ZLength)]
+
+    expect(cover.isValid() and feature.isValid(), f"cover {cover.Size} {cover.Notes} {cover.getStatusString()}")
+    expect(size(group) == [65.2, 35.2, 41.2] and near(shape(group).BoundBox.ZMin, 100, 0.02), f"over a part that is turned {size(group)}")
+    expect(shape(group).common(shape(part)).Volume < 1e-3, "around it")
+    names = {name.split(";")[0] for name in feature.Shape.ElementMap}
+    expect({"Top", "Ceiling", "Bottom", "Outer_0", "Inner_90"} <= names, f"names {sorted(names)[:8]}")
+    box.Length = 90
+    doc.recompute()
+    expect(size(group)[0] == 95.2, f"follows a feature inside the part {size(group)}")
+    part.Placement.Base = V(50, 0, 0)
+    doc.recompute()
+    expect(near(shape(group).BoundBox.XMin, 47.4, 0.02), "follows the part's place")
+    cover.setExpression("Clearance", "NozzleDiameter * 5")
+    doc.recompute()
+    expect(size(group)[0] == 97.2, "formula")
+
+    # Along an edge in the part, that is Y in the document
+    edge = next(i for i, e in enumerate(box.Shape.Edges, 1) if abs(e.tangentAt(0).z) > 0.9)
+    cover.Direction = (box, [f"Edge{edge}"])
+    doc.recompute()
+    expect(cover.isValid() and near(cover.EntityHeight.Value, 30) and size(group) == [97.2, 31.2, 47.2], f"along {rain_cover.direction_text(cover)} {size(group)} {cover.getStatusString()}")
+    back = shape(group).BoundBox.YMax
+    cover.Reversed = True
+    doc.recompute()
+    expect(near(back - shape(group).BoundBox.YMax, 1.2, 0.02), f"from the other side {back} {shape(group).BoundBox}")
+    sketch = doc.addObject("Sketcher::SketchObject", "Way")
+    sketch.addGeometry(Part.LineSegment(V(0, 0), V(10, 10)))
+    cover.Reversed, cover.Direction = False, (sketch, [""])
+    doc.recompute()
+    expect(cover.isValid() and cover.Frame.Rotation.multVec(V(0, 0, 1)).isEqual(V(1, 1, 0).normalize(), 1e-6), f"along a sketch line {cover.getStatusString()}")
+    cover.Direction = None
+
+    # Slots
+    cover.FitStyle, cover.CoveragePercent = "Snap", 60
+    doc.recompute()
+    expect(cover.isValid() and cover.Snaps == 2 and 0 < shape(body).Volume - shape(cut).Volume < 200, f"slots {shape(body).Volume - shape(cut).Volume:.1f}")
+    expect(shape(cut).common(shape(feature)).Volume < 1e-3 and shape(cut).cut(shape(part)).Volume < 1e-3, "in a copy, in place")
+    cover.CoveragePercent = 100
+    doc.recompute()
+    expect(cover.isValid() and not cut.Shape.Solids, "none at the bottom")
+    build_on(doc.getObject("Cover"), "Outer_0")
+    doc.recompute()
+    cover.RainHat = cover.RainLip = True
+    box.Width = 50
+    doc.recompute()
+    expect(all(o.isValid() for o in doc.Objects), f"with a hat, a lip and more features {[o.Name for o in doc.Objects if not o.isValid()]}")
+
+    volume = shape(group).Volume
+    path = os.path.join(tempfile.mkdtemp(), "cover.FCStd")
+    doc.saveAs(path)
+    App.closeDocument(doc.Name)
+    doc = App.openDocument(path)
+    doc.Box.Length = 80
+    doc.recompute()
+    doc.Box.Length = 90
+    doc.recompute()
+    expect(near(Part.getShape(doc.RainCover).Volume, volume, 0.5), "the same after saving")
+
+    # A case with its assembly
+    doc = App.newDocument()
+    case = battery_case.create(doc)
+    case.Closure = battery_case.HINGE_LATCH
+    joints.update(doc)
+    cover = rain_cover.create(doc, case.getParentGeoFeatureGroup())
+    cover.FitStyle, cover.CoveragePercent = "Snap", 70
+    joints.update(doc)
+    expect(cover.isValid() and cover.Snaps, f"over a battery case {cover.Size}, {cover.Snaps} snaps {cover.Notes} {cover.getStatusString()}")
+    before = cover.CoverShape.BoundBox.XLength
+    case.BatteryType = "C"
+    joints.update(doc)
+    expect(cover.isValid() and abs(cover.CoverShape.BoundBox.XLength - before) > 1, f"follows its parameters {cover.Size}")
+
+
 try:
-    for name in os.environ.get("PART", "basics,closures,latches,springs,names,recovery,sources,batteries,boards,fastened,inside,defaults,beside,openings,openings_others,presets").split(","):
-        {"basics": basics, "closures": closures, "latches": latches, "springs": springs, "names": names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "openings": cut_open, "openings_others": cut_others, "presets": ready_made}[name]()
+    for name in os.environ.get("PART", "basics,closures,latches,springs,names,recovery,sources,batteries,boards,fastened,inside,defaults,beside,openings,openings_others,presets,covers").split(","):
+        {"basics": basics, "closures": closures, "latches": latches, "springs": springs, "names": names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "openings": cut_open, "openings_others": cut_others, "presets": ready_made, "covers": rain_covers}[name]()
 except Exception:
     failures += 1
     traceback.print_exc()

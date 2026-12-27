@@ -5,9 +5,10 @@ import FreeCAD as App
 import FreeCADGui as Gui
 from PySide import QtCore, QtWidgets
 
-from . import joints, presets
+from . import joints, presets, rain_cover
 from .openings import Openings
 from .parameters import DISTANCE, has_formula, number
+from .rain_cover import RainCover
 
 
 def connect(widget, signal, action):
@@ -34,7 +35,7 @@ def make_field(p):
         return QtWidgets.QCheckBox(), "toggled(bool)", "checked"
     if isinstance(p.default, int):
         widget = Gui.UiLoader().createWidget("Gui::IntSpinBox")
-        widget.setProperty("minimum", p.default)
+        widget.setProperty("minimum", p.default if p.least is None else p.least)
         widget.setProperty("maximum", p.most)
         return widget, "valueChanged(int)", "value"
     step = p.step or (1.0 if p.default >= 5 else 0.1)
@@ -181,6 +182,7 @@ class CasePanel:
         if joints.arrange_all(self.doc):
             self.doc.recompute()
         self.show_changes()
+        self.enable()
         self.report()
 
     def report(self):
@@ -276,9 +278,49 @@ class OpeningsPanel(CasePanel):
         return f"{presets.about(self.sketch.Preset)} {text}" if self.is_preset else text
 
 
+class CoverPanel(CasePanel):
+    """The same for a rain cover, whose direction can be picked in the 3D view."""
+
+    def __init__(self, obj):
+        super().__init__(obj)
+        self.direction = QtWidgets.QLabel()
+        self.direction.setObjectName("Direction")
+        row = QtWidgets.QWidget()
+        layout = QtWidgets.QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.direction, 1)
+        for name, text, tip, action in (
+            ("UseLine", "Use selected line", "Select a straight edge, or a line in a sketch, and click here", self.use_line),
+            ("UseVertical", "Vertical", "Slide the cover on from above", lambda: self.turn(None)),
+        ):
+            button = QtWidgets.QPushButton(text)
+            button.setObjectName(name)
+            button.setToolTip(tip)
+            button.clicked.connect(lambda _checked=False, action=action: action())
+            layout.addWidget(button)
+        self.group(rain_cover.COVER).insertRow(0, "Direction", row)
+        self.direction.setText(rain_cover.direction_text(obj))
+
+    def use_line(self):
+        line = rain_cover.picked_line(Gui.Selection.getSelectionEx())
+        if line and not rain_cover.is_own(self.case, line[0]):
+            self.turn(line)
+        else:
+            self.direction.setText("Select a straight edge or a sketch first")
+
+    def turn(self, line):
+        self.case.Direction = line
+        self.direction.setText(rain_cover.direction_text(self.case))
+        self.timer.start()
+
+
+PANELS = {Openings: OpeningsPanel, RainCover: CoverPanel}
+
+
 def show(obj):
-    """Open the panel for a case or openings, in the document's current transaction."""
-    Gui.Control.showDialog((OpeningsPanel if isinstance(obj.Proxy, Openings) else CasePanel)(obj))
+    """Open the panel for a case, openings or cover, in the document's current transaction."""
+    panel = next((panel for kind, panel in PANELS.items() if isinstance(obj.Proxy, kind)), CasePanel)
+    Gui.Control.showDialog(panel(obj))
 
 
 def edit(obj):

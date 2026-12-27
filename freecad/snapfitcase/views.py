@@ -51,6 +51,11 @@ class ViewProviderBoard(ViewProviderCase):
     ICON = "BoardCase"
 
 
+class ViewProviderCover(ViewProviderCase):
+    ICON = "RainCover"
+    EDIT = "Edit rain cover"
+
+
 class ViewProviderPart(ViewProviderCase):
     def edit(self, vobj):
         return panels.edit(vobj.Object.Case)

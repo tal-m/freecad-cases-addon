@@ -20,6 +20,7 @@ What is built from them:
 - board_case: from boards (parameters and screws), tray_place (where the tray goes), tray,
   board_faces (planes and lines to measure from), board_rim (base and lid: those of an outline case,
   or of a battery case for snaps or slots inside), and a battery case without lid
+- rain_cover: a cover that slides over any shape, from hull (the shell around it)
 - cutouts: openings and posts in the walls of any of these
 
 Conventions: a case is printed and described floor down, with Z from the base to the lid, and all

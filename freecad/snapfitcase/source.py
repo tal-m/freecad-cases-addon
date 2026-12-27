@@ -27,7 +27,7 @@ def read(link, reverse):
     obj = link[0]
     is_sketch = obj.isDerivedFrom("Sketcher::SketchObject")
     subs = [] if is_sketch else [s for s in link[1] if s]  # a sketch is always used whole
-    shape = _in_place(obj)
+    shape = in_place(obj)
     if shape.isNull():
         raise CaseError(f"{obj.Label} has no shape.")
     picked = [shape.getElement(s.split(".")[-1]) for s in subs] or [shape]
@@ -44,7 +44,7 @@ def read(link, reverse):
     return Source(frame, wires[0], wires[1:], named_edges(shape, to_local))
 
 
-def _in_place(obj):
+def in_place(obj):
     """The object's shape, where it is in the document."""
     shape = Part.getShape(obj).copy()
     placement = getattr(obj, "Placement", App.Placement())

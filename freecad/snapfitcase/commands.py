@@ -4,7 +4,7 @@
 import FreeCAD as App
 import FreeCADGui as Gui
 
-from . import battery_case, board_case, openings, outline_case, panels, presets
+from . import battery_case, board_case, openings, outline_case, panels, presets, rain_cover
 from .views import icon
 
 
@@ -109,10 +109,27 @@ class CreatePreset(_Create):
         return picked[0].Object, "".join(picked[0].SubElementNames)
 
 
+class CreateRainCover(_Create):
+    ICON, MENU, WHAT = "RainCover", "Rain cover", "rain cover"
+    TIP = (
+        "Create a cover that slides over the selected part or assembly; select an assembly in the tree. "
+        "It comes from above, or along a straight edge or sketch that is selected as well"
+    )
+
+    def accepts(self, picked):
+        return 1 <= len(picked) <= 2 and rain_cover.can_cover(picked[0].Object)
+
+    def create(self, doc, picked):
+        # One edge alone may just be where the part was clicked.
+        alone = len(picked) == 1 and len(picked[0].SubElementNames) < 2
+        return rain_cover.create(doc, rain_cover.whole(picked[0].Object), None if alone else rain_cover.picked_line(picked[::-1]))
+
+
 COMMANDS = {
     "SnapFitCase_Create": CreateCase,
     "BatteryCase_Create": CreateBatteryCase,
     "BoardCase_Create": CreateBoardCase,
+    "RainCover_Create": CreateRainCover,
     "CaseOpenings_Create": CreateOpenings,
     "CasePreset_Create": CreatePreset,
 }

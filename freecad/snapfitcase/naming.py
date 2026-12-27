@@ -296,6 +296,30 @@ def for_outline(result, p, outline, sources, more=(), skin=None):
 
 
 # --------------------------------------------------------------------------
+# Rain covers
+# --------------------------------------------------------------------------
+
+
+def for_cover(result, p):
+    """The element map for rain_cover.build()'s result.  Walls are named after the direction they face, in degrees."""
+    q, hull, far = Names(result.cover), result.hull, 1e4
+    roof = hull.top + p.top
+    q.level("Top", 1, _at(q.shape.BoundBox.ZMax))
+    q.level("Ceiling", -1, _at(hull.top))
+    q.level("Bottom", -1, _at(result.edge))
+    for angle in hull.angles:
+        out = App.Rotation(UP, angle).multVec(V(1, 0, 0))
+        q.plane(f"Outer_{angle:.0f}", out, lambda f: f.at.z < roof)
+        q.plane(f"Inner_{angle:.0f}", out * -1, lambda f: f.at.z < roof)
+    anchors = _along_walls("Snap", [s.tab for s in result.snaps], HERE, 1.1) + _along_walls("Rib", result.ribs, HERE, 0.1)
+    if p.hat:
+        anchors.insert(0, Anchor("Hat", HERE, (-far, -far, roof), (far, far, far)))
+    box = q.shape.BoundBox
+    q.details(anchors, Rect(box.XMin + 1, box.XMax - 1, box.YMin + 1, box.YMax - 1))
+    return q.map()
+
+
+# --------------------------------------------------------------------------
 # Battery cases
 # --------------------------------------------------------------------------
 

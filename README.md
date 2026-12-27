@@ -2,7 +2,7 @@
 
 A FreeCAD addon for making 3d-printable snap-fit enclosures
 
-The **Case Workbench** has five buttons:
+The **Case Workbench** has six buttons:
 
 - **Case from outline** turns a closed flat outline into a two-part case. The outline is the
   *inside* of the case.
@@ -10,6 +10,7 @@ The **Case Workbench** has five buttons:
   [Battery cases](#battery-cases).
 - **Board case** holds a circuit board and batteries, above it in a tray or beside it. See
   [Board cases](#board-cases).
+- **Rain cover** makes a cover that slides over any part or assembly. See [Rain covers](#rain-covers).
 - **Openings** cuts holes and windows in any of these, and adds mounting posts. See [Openings](#openings).
 - **Connector, light, button, knob or display** makes such openings from a list. See [Presets](#presets).
 
@@ -390,6 +391,38 @@ Similar-looking parts differ, above all displays from other makers, so measure y
 plug* presets when the wall is so thick, or the socket so far inside, that the plug itself has to go into the wall.
 The posts are for self-tapping screws, as there is rarely room for inserts beside a display.
 
+## Rain covers
+
+![A cover that follows its entity; one with a hat, lip and snaps](docs/rain-cover.png)
+
+Select a part or an assembly (in the tree; a click in the 3D view selects a single part) and click **Rain cover**. The
+cover is the smallest shell around it that can be slid on, and follows its changes:
+
+- It never gets narrower towards the open end, and has no hollows on the outside: next to an L-shaped entity there is empty space.
+- Where the entity is narrower higher up, the cover gets narrower too, with slopes of at most 45 degrees.
+- Round entities get a cover with many flat sides.
+- Parts that are hidden in an assembly are left out.
+
+| Rain cover | Meaning |
+|---|---|
+| Direction | From above, or along a line: select a straight edge or a sketch and click *Use selected line*, or select it together with the entity. *Slide on from the other side* turns it around |
+| Coverage | As a percentage of the height along the direction, or the height that is covered from the top, or that stays open at the bottom |
+| Least clearance | Between the walls and the entity. The top rests on the entity |
+| Fit | *Loose:* rests on top. *Friction:* the ribs are too narrow by the *grip* on each side. *Snap:* teeth on springy tabs |
+| Ribs | Thin upright ribs that almost touch the entity, at the fit clearance, so that the cover does not rattle |
+| Snap count, width, depth | In opposite pairs, on the longest sides first. A side needs a flat, or slightly curved, place near the lower edge |
+| Cut slots for the snaps | If the cover does not reach the bottom. See below |
+| Hat | Round disks that slope at 45 degrees. Its height follows from the number of disks, the overhang and the diameter of the flat top |
+| Lip | The lower edge curves outwards |
+
+With full coverage, snaps go under the bottom of the entity, so the cover reaches about 3 mm lower and the entity cannot stand flat
+on a table with the cover on. With less, they need something to hold on to: **Cut slots** makes a copy of the parts that they reach, with slots. It is
+in the cover's group, as *Parts with slots for the snaps*, and is hidden at first because it is in the same place as the originals. Print it
+instead of them; the originals do not change. Without it, choose the coverage so that the snaps meet a groove or edge that is there
+already. A warning tells if they do not.
+
+Print the cover standing on its top, or on the flat top of its hat. A hat is solid, so use sparse infill.
+
 ## Open and close it in FreeCAD
 
 Double-click *Snap-fit case* or *Battery case* (the assembly) in the tree, then drag the parts with the mouse:
@@ -419,6 +452,7 @@ roofs of nut pockets and sunk socket caps in battery cases.
 | Lid | PETG | Top on the bed (flip it); the cover of a drawer stands on its closed end |
 | Clip | PETG | As modelled, standing on its end; print one per position (see *Tab Count*) |
 | Latch | PETG | As modelled, lying on its side; print one per position |
+| Rain cover | PETG | Top, or top of the hat, on the bed (flip it) |
 | Gasket | TPU | As modelled, flat side down |
 
 Print a small test case first to tune **Fit clearance**: raise it if parts bind, lower it if
@@ -443,7 +477,7 @@ flat latch, put a fingertip behind its free end and pull; one with a lip opens b
 ## Code
 
 - `freecad/snapfitcase/geometry/`: numbers and outlines in, solids out, without documents. Its `__init__.py` lists the modules.
-- `outline_case.py`, `battery_case.py`, `board_case.py`, `openings.py`, `presets.py`: the document objects. What they share is in
+- `outline_case.py`, `battery_case.py`, `board_case.py`, `rain_cover.py`, `openings.py`, `presets.py`: the document objects. What they share is in
   `parameters.py`, `case.py`, `assembly.py` (bodies), `joints.py` (moving parts), `source.py` (reading sketches) and `naming.py` (stable
   names for faces and edges).
 - `commands.py`, `panels.py`, `views.py`: the buttons, the panels and the tree.
@@ -457,7 +491,8 @@ flat latch, put a fingertip behind its free end and pull; one with a lip opens b
     freecadcmd tests/test_board.py       # VARIANTS=usual,hooks to limit
     freecadcmd tests/test_beside.py      # VARIANTS=one,two to limit
     freecadcmd tests/test_openings.py    # PART=walls,grills,posts to limit
-    freecad tests/test_gui.py            # drives the real panel, then exits; PART=batteries, closures, boards, openings, presets or defaults
+    freecadcmd tests/test_rain_cover.py  # ENTITIES=box,sphere to limit
+    freecad tests/test_gui.py            # drives the real panel, then exits; PART=batteries, closures, boards, openings, presets, covers or defaults
     freecad tests/test_drag.py           # drags parts; WHICH=snap, clips, latch, spring, slide, hinge, slots, pins, beside or below
 
 ## License

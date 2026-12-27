@@ -22,7 +22,8 @@ class Parameter:
     label: str
     tip: str
     kind: str = ""  # of property; empty to go by the default value
-    most: int = 99  # for a whole number, whose default is also its least value
+    least: int = None  # for a whole number; empty if it is the default
+    most: int = 99
     step: float = 0.0  # of the arrows in the panel; zero to go by the default value
     setting: str = ""  # which of the user's own defaults it takes; empty for the one with its name
 
