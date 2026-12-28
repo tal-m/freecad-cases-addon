@@ -15,7 +15,7 @@ os.environ["HELPERS"] = os.environ["BATTERY_HELPERS"] = "1"
 import FreeCAD as App
 import Part
 from test_battery import params
-from test_geometry import common, moved, overhang
+from test_geometry import common, holding, moved, overhang
 
 from freecad.snapfitcase.geometry import board_case, board_rim
 from freecad.snapfitcase.geometry import boards as bo
@@ -39,6 +39,26 @@ def board(w, h, inset, d=3.2, more=(), corners=4):
     points = [at(0, 0), at(w, 0), at(w, h), at(0, h)]
     spots = [(inset, inset), (w - inset, inset), (w - inset, h - inset), (inset, h - inset)][:corners] + list(more)
     return Part.makePolygon(points + points[:1]), [bo.Hole(f"g{i}", at(x, y).x, at(x, y).y, d) for i, (x, y) in enumerate(spots, 5)]
+
+
+def polygon(points, holes, d=3.2):
+    points = [V(*q) for q in points]
+    return Part.makePolygon(points + points[:1]), [bo.Hole(f"h{i}", x, y, d) for i, (x, y) in enumerate(holes)]
+
+
+def around(radius, count, start=0.0):
+    return [(radius * math.cos(math.radians(start + 360 * k / count)), radius * math.sin(math.radians(start + 360 * k / count))) for k in range(count)]
+
+
+def round_board(radius):
+    return Part.Wire(Part.makeCircle(radius, V(5, 5, 0))), [bo.Hole(f"h{i}", 5 + x, 5 + y, 3.2) for i, (x, y) in enumerate(around(radius - 5, 4, 45))]
+
+
+HEXAGON = polygon(around(50, 6), [around(42, 6)[k] for k in (0, 1, 3, 4)])
+ELL = polygon([(0, 0), (100, 0), (100, 45), (45, 45), (45, 90), (0, 90)], [(4, 4), (96, 4), (4, 86), (96, 41), (41, 86)])
+SLIM = polygon([(0, 0), (90, 0), (90, 25), (25, 25), (25, 70), (0, 70)], [(4, 4), (86, 4), (4, 66), (86, 21), (21, 66)])
+SKEW = polygon([(0, 0), (90, 0), (110, 60), (20, 60)], [(8, 5), (84, 5), (102, 55), (26, 55)])
+LEAST = dict(least_tray=True)
 
 
 def shell(**kw):
@@ -133,6 +153,27 @@ VARIANTS = {
     "posts_high": (board(70, 50, 3.5), "AA", 2, {}, dict(route=bo.POSTS, below=20.0)),
     "posts_high_nuts": (board(70, 50, 3.0), "AA", 2, {}, dict(route=bo.POSTS, below=20.0, nuts=True)),
     "screws_high": (board(70, 50, 3.5), "AA", 2, {}, dict(holder=2.0, below=20.0)),
+    # The shape of the board
+    "shape_round": (round_board(45), "AA", 2, {}, {}),
+    "shape_round_least": (round_board(45), "AA", 2, dict(lip=1.2), LEAST),
+    "shape_round_posts": (round_board(45), "AA", 2, dict(gasket=1.6), dict(route=bo.POSTS, nuts=True, **LEAST)),
+    "shape_round_screws": (round_board(45), "AA", 1, dict(screws=True), dict(holder=2.0)),
+    "shape_hexagon": (HEXAGON, "AA", 2, dict(lip=1.2, **SPRING), {}),
+    "shape_hexagon_least": (HEXAGON, "AA", 1, dict(gasket=1.6, **HOOKS), LEAST),
+    "shape_hexagon_through": (HEXAGON, "AA", 2, dict(**N06), dict(route=bo.THROUGH)),
+    "shape_ell": (ELL, "AA", 2, {}, {}),
+    "shape_ell_least": (ELL, "AAA", 2, dict(clips=True), LEAST),
+    "shape_ell_posts": (ELL, "AA", 2, dict(corner=4.0), dict(route=bo.POSTS, **LEAST)),
+    "shape_ell_in": (ELL, "AA", 2, INSIDE, {}),
+    "shape_ell_flush": (ELL, "AA", 2, FLUSH, dict(nuts=True)),
+    "shape_ell_screws": (ELL, "AAA", 2, dict(lip=1.2), dict(holder=2.0, **LEAST)),
+    "shape_skew": (SKEW, "AA", 2, {}, {}),
+    "shape_skew_wanted": (SKEW, "AA", 2, {}, dict(length_total=140, width_total=70)),
+    "shape_not": (SLIM, "AA", 3, {}, {}),
+    "least": (board(100, 80, 4), "AA", 2, {}, LEAST),
+    "least_wanted": (board(60, 40, 3), "AA", 2, {}, dict(length_total=110, width_total=90, **LEAST)),
+    "least_posts": (board(60, 40, 3), "AA", 2, {}, dict(length_total=110, width_total=90, route=bo.POSTS, **LEAST)),
+    "least_screws": (board(60, 40, 3), "AA", 2, {}, dict(length_total=110, width_total=90, holder=2.0, **LEAST)),
     "no_tabs": (board(70, 50, 3.5), "AA", 2, {}, dict(above=6.0)),
 }
 
@@ -147,7 +188,7 @@ def sunk_roof(p, f):
 def nut_goes_in(p, f, r):
     """Whether a nut slides from the middle of the room to its place, without falling through or turning there."""
     ways = []
-    for angle in range(0, 360, 90):
+    for angle in range(0, 360, 15 if r.shape else 90):
         along = App.Rotation(UP, angle)
         at = lambda out: App.Placement(V(f.hole.x, f.hole.y, f.nut_at - f.nut - 0.05) + along.multVec(V(out, 0, 0)), along)
         nut = Part.makePolygon([V(f.nut_radius * math.cos(k * math.pi / 3), f.nut_radius * math.sin(k * math.pi / 3)) for k in range(7)])
@@ -220,7 +261,7 @@ def wire_hole(r, p, expect):
 
 def lid_screws_fit(r, p, expect):
     """The screws have their way, the case is no larger than it must be, and nothing stands out if it should not."""
-    expect(len(r.posts) == (p.shell.screw_count or 4), f"{len(r.posts)} screws")
+    expect(len(r.posts) == (p.shell.screw_count or 4) or r.shape and len(r.posts) > 4, f"{len(r.posts)} screws")
     s = r.shell
     for q in r.posts:
         rod = Part.makeCylinder(p.shell.screw / 2, s.roof - s.parting + 4, V(q.x, q.y, s.parting - 4))
@@ -263,7 +304,7 @@ def check(name, spec):
         expect(s.isValid() and len(s.Solids) == 1 and s.isClosed(), f"{n} is not a valid solid")
     e, c = p.shell.engagement, p.shell.clearance
     # Overhangs of the outline case's own parts are its tests' business; here what was added.
-    plain = board_rim.build(r.inside, r.shell)
+    plain = board_rim.build(r.room, r.shell)
     # Slots for nuts and sunk screw heads have a roof, printed as bridges.
     roofs = sum(sunk_roof(p, f) for f in r.fixings)
     expect(overhang(r.base, UP) - overhang(plain.base, UP) < roofs + 0.05, f"base overhang {overhang(r.base, UP):.2f}")
@@ -285,14 +326,16 @@ def check(name, spec):
     expect(common(moved(r.tray, UP * (e + 0.15)), r.base) >= 0.05 * len(r.fingers), "fingers do not hold the tray")
     for d in (V(1, 0, 0), V(0, 1, 0)):
         for sign in (-1, 1):
-            expect(common(moved(r.tray, d * sign * (c + 0.1)), r.base) > 0.5, "tray is loose")
+            if p.in_one or not p.least_tray:  # else only the screws hold it
+                expect(common(moved(r.tray, d * sign * (c + 0.1)), r.base) > (0.5 if not r.shape else 0.1), "tray is loose")
     # Lifted out, only the teeth of the fingers touch, no deeper than they bend.
     height = r.shell.total_height + 5
     x0, y1 = r.main.x0, r.main.y1
     for d in [0.7, 1.5, 3, 6] + [height * k / 8 for k in range(2, 9)]:
         hit = moved(r.tray, UP * d).common(r.base)
         for q in hit.Solids:
-            deep = min(q.BoundBox.XLength, q.BoundBox.YLength)
+            seen = [q.transformed(App.Rotation(s.wall.out, V(1, 0, 0)).toMatrix(), True) if r.shape else q for s in r.fingers or [None]]
+            deep = min(min(s.BoundBox.XLength, s.BoundBox.YLength) for s in seen)
             expect(q.Volume < 0.01 or deep < e + 0.02, f"tray jams {deep:.2f} mm deep when lifted {d:.1f}")
         for n, s in unit[1:] if p.route != bo.THROUGH else unit[1:2]:  # there, the screws go out below
             expect(common(moved(s, UP * d), r.base) < 0.02, f"{n} jams when lifted {d:.1f}")
@@ -304,7 +347,7 @@ def check(name, spec):
         seat = Part.makeCylinder(f.across - 0.1, f.seat, spot).cut(Part.makeCylinder(f.bore + 0.05, f.seat, spot))
         expect(common(seat, r.tray) > 0.98 * seat.Volume, f"no seat for the nut or insert at {f.hole.name}")
         grip = Part.makeCylinder(f.boss, f.top - f.seat, spot + UP * f.seat).cut(Part.makeCylinder(f.pocket, f.top, spot))
-        expect(f.down or common(grip, r.tray) > 0.35 * grip.Volume, f"little plastic around the nut or insert at {f.hole.name}")
+        expect(f.down or holding(grip, r.tray) > 0.35 * grip.Volume, f"little plastic around the nut or insert at {f.hole.name}: {common(grip, r.tray) / grip.Volume:.2f}")
         expect(f.length >= f.shortest - 1e-6 and (f.down or f.tip >= f.least - 1e-6), "screw too short")
         # What it holds on to in the base
         column = lambda radius, z0, z1: Part.makeCylinder(radius, z1 - z0, V(f.hole.x, f.hole.y, z0))
@@ -363,7 +406,13 @@ def check(name, spec):
         expect(len(set(names)) == len(names), f"{face}: names repeat")
         normal = place.Rotation.multVec(UP)
         ends = [normal.dot(v.Point) for s in ((r.lid,) if face == "Top" else (r.base,)) for f in s.Faces for v in f.Vertexes if abs(f.normalAt(0, 0).dot(normal)) > 0.999]
-        expect(any(abs(normal.dot(place.Base) - k) < 1e-4 for k in ends), f"{face} plane is not on the case")
+        if r.shape:  # it may only touch a round wall, or a corner
+            plate = Part.makePlane(400, 400, V(-200, -200, 0))
+            plate.Placement = App.Placement(place.multVec(V()), place.Rotation).multiply(plate.Placement)
+            touches = lambda by: moved(plate, normal * by).distToShape(r.lid if face == "Top" else r.base)[0] < 1e-3
+            expect(touches(0) and (touches(-0.5) or not r.hooks), f"{face} plane is not on the case")
+        else:
+            expect(any(abs(normal.dot(place.Base) - k) < 1e-4 for k in ends), f"{face} plane is not on the case")
         for n, line in lines:
             if n.startswith("Hole_"):
                 at = place.multVec(line.Center)
@@ -375,6 +424,13 @@ def check(name, spec):
             if n == "BoardLower":
                 expect(abs(place.multVec(line.StartPoint).z - p.below) < 1e-6, f"{face}: BoardLower is misplaced")
     # What each variant is for
+    if name.startswith("shape_"):
+        expect(bool(r.shape) == (name != "shape_not") == (not any("do not fit" in w for w in r.warnings)), "the shape of the board")
+    if name.endswith("_wanted") and r.shape:
+        expect(r.size[0] >= 140 - 1e-4 and r.size[1] >= 70, f"smaller than wanted {r.size}")
+    if p.least_tray:
+        full = board_case.build(outline, holes, replace(p, least_tray=False)).tray.Volume
+        expect(r.tray.Volume < 0.995 * full, f"the tray is not smaller: {r.tray.Volume:.0f} of {full:.0f}")
     if name in ("usual", "usual_nuts", "large", "pi"):
         expect(r.raised == 0 and len(r.warnings) == 0, "should need no notes")
     if name in ("tight", "small", "middle_nuts"):

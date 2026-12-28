@@ -16,16 +16,16 @@ from dataclasses import dataclass, replace
 import FreeCAD as App
 import Part
 
-from . import board_alone, board_beside, board_faces, board_rim, tray, tray_place
+from . import board_alone, board_beside, board_faces, board_rim, board_shape, tray, tray_place, tray_shape
 from .batteries import OPEN
 from .battery_layout import Layout
 from .battery_plan import levels as battery_levels
 from .board_parts import base_and_lid, beneath_note, contents, edge_notes, hardware, length_notes, post, post_holes
-from .boards import ALONE, THROUGH, BoardResult, Fixing, Wall
+from .boards import ALONE, THROUGH, BoardResult, Fixing
 from .outline import Rect, rect_around
 from .screws import LENGTHS, SHELF, counted
 from .snaps import tooth
-from .solids import UP, V, cylinder, finished, fused, need, need_not_negative, need_positive, on_slope, round_up, without
+from .solids import UP, V, CaseError, cylinder, finished, fused, need, need_not_negative, need_positive, on_slope, round_up, without
 
 
 @dataclass
@@ -42,7 +42,7 @@ class Levels:
 def build(outline, holes, p, named=()):
     """Build all parts.  outline: the board's edge in the XY plane, with the free space beside it.
     named: [(name, edge)] of it, for the lines to refer to."""
-    result = BoardResult(below=p.below)
+    result = BoardResult(below=p.below, named=named)
     _check(p, holes, result)
     if p.layout == ALONE:
         return board_alone.build(outline, holes, p, named, result)
@@ -61,9 +61,9 @@ def build(outline, holes, p, named=()):
     result.cells, result.layout, result.fixings = p.cells, lay, fixings
 
     sizes = tray_place.Sizes(p)
-    place, result.ribs, held = tray_place.choose(p, sizes, lay, fixings, outline.BoundBox, result)
+    place, result.ribs, held = _in_shape(outline, p, sizes, lay, fixings, result) or tray_place.choose(p, sizes, lay, fixings, outline.BoundBox, result)
     if sizes.holder:
-        result.holders = [sizes.holder.at(spot, place.inside) for spot in held]
+        result.holders = [sizes.holder.at(spot) for spot in held]
     else:
         result.fingers = held
     _note_position(p, place, result)
@@ -74,9 +74,13 @@ def build(outline, holes, p, named=()):
     result.turn = App.Placement(V(centre.x + place.x, centre.y + place.y, result.levels.floor) - turn.multVec(lay.inside.centre), turn)
 
     shell = replace(shell, hinge_angle=place.hinge, contents=_contents(p, sizes, board, result), least_size=(p.length_total, p.width_total))
-    result.main = board_rim.skin(place.inside, shell)
-    result.outer = result.main.grown(*(shell.side,) * 4)
-    for_latches = base_and_lid(lambda q: board_rim.build(place.inside, q), shell, *heights, p, result)
+    if result.shape:
+        shell = replace(p.shell, contents=None)
+    else:
+        result.main = board_rim.skin(place.inside, shell)
+    for_latches = base_and_lid(lambda q: board_rim.build(result.room, q), shell, *heights, p, result)
+    result.main = result.main or (result.skin or result.shape).bounds
+    result.outer = result.main.around(shell.side)
     adds, cuts = _in_base(p, sizes, result)
     result.base = finished(without(fused(result.base, adds), cuts), "base")
     screws = fixings + result.holders
@@ -114,10 +118,28 @@ def _contents(p, sizes, board, result):
     for f in result.fixings:
         taken.append(Rect(f.hole.x, f.hole.x, f.hole.y, f.hole.y).around(max(f.boss, f.outer, f.post)))
     for spot in [*result.ribs, *result.fingers, *(h.spot for h in result.holders)]:
-        wall, half = Wall(spot.side, result.inside), spot.width / 2 + 0.6
+        wall, half = spot.wall, spot.width / 2 + 0.6
         a, b = wall.point(spot.middle - half, 0, 0), wall.point(spot.middle + half, zone, 0)
         taken.append(Rect(min(a.x, b.x), max(a.x, b.x), min(a.y, b.y), max(a.y, b.y)))
     return taken
+
+
+def _in_shape(outline, p, sizes, lay, fixings, result):
+    """tray_shape.choose() in a hollow with the board's shape, or None if that is a rectangle or the batteries do not fit."""
+    board = board_shape.shape_of(outline)
+    if not board:
+        return None
+    found = None
+    try:
+        hollow = board_shape.around(board, sizes.beside + (tray_shape.MAX_SAG if p.in_one and board.curved else 0.0), p, (p.length_total, p.width_total))
+        found = tray_shape.choose(p, sizes, lay, fixings, hollow, outline.BoundBox.Center)
+    except CaseError:
+        pass  # too narrow somewhere
+    if found:
+        result.shape = hollow
+    else:
+        result.warnings.append("The batteries do not fit inside the board's shape, so the case is a rectangle around both.")
+    return found
 
 
 def _note_position(p, place, result):
@@ -155,25 +177,26 @@ def _heights(p, sizes, lay, result):
 
 def _in_base(p, sizes, result):
     """(ribs, ridges and posts to add to the base, holes to cut into them)"""
-    inside, lev, adds, cuts = result.inside, result.levels, [], []
+    room, lev, adds, cuts = result.room, result.levels, [], []
     for spot in result.ribs:
         half = spot.width / 2 + 0.1
-        profile = [(-0.2, -0.2), (sizes.rib, -0.2), (sizes.rib, lev.tray), (-0.2, lev.tray)]
-        adds.append(Wall(spot.side, inside).prism(profile, spot.middle - half, spot.middle + half))
+        root = spot.wall.root
+        profile = [(root, -0.2), (sizes.rib, -0.2), (sizes.rib, lev.tray), (root, lev.tray)]
+        adds.append(spot.wall.prism(profile, spot.middle - half, spot.middle + half))
     for spot in result.fingers:
         half = spot.width / 2 - 0.3
-        profile = tooth(-0.2, p.shell.clearance + p.shell.engagement, lev.ridge)
-        adds.append(Wall(spot.side, inside).prism(profile, spot.middle - half, spot.middle + half))
+        profile = tooth(spot.wall.root, p.shell.clearance + p.shell.engagement, lev.ridge)
+        adds.append(spot.wall.prism(profile, spot.middle - half, spot.middle + half))
     root = p.shell.bed / 2  # inside the bottom, so that the posts merge with it
     for f in result.fixings:
         if f.post:
-            adds.append(post(p, f, inside))
-            cuts += post_holes(p, f, inside)
+            adds.append(post(p, f, room))
+            cuts += post_holes(p, f, room)
     for h in result.holders:
         front, x, y = h.off + h.half, h.hole.x, h.hole.y
-        wall, ends = Wall(h.spot.side, inside), (h.spot.middle - h.half, h.spot.middle + h.half)
-        column = wall.prism([(-0.2, root), (front, root), (front, lev.tray), (-0.2, lev.tray)], *ends)
-        adds.append(column.common(wall.prism(on_slope(-0.2, front, lev.tray - h.insert_length - 1 - SHELF, lev.tray), *ends)))
+        wall, ends = h.spot.wall, (h.spot.middle - h.half, h.spot.middle + h.half)
+        column = wall.prism([(wall.root, root), (front, root), (front, lev.tray), (wall.root, lev.tray)], *ends)
+        adds.append(column.common(wall.prism(on_slope(wall.root, front, lev.tray - h.insert_length - 1 - SHELF, lev.tray), *ends)))
         cuts.append(cylinder(x, y, lev.tray - h.insert_length - 1, lev.tray + 1, h.insert_hole / 2))
         cuts.append(cylinder(x, y, lev.tray - h.deep, lev.tray + 1, h.bore))
     return adds, cuts
@@ -199,7 +222,7 @@ def _advise(p, outline, place, result):
         _raised_note(p, place, result.raised),
         *length_notes(p, result.fixings),
         beneath_note(p, result.fixings),
-        *edge_notes(p, outline, result.fixings, result.inside),
+        *edge_notes(p, outline, result.fixings, result.room),
         _tab_note(p, result),
     ]
     result.warnings += [note for note in notes if note]

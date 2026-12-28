@@ -42,18 +42,27 @@ def _rectangle(prefix, names, r):
 
 def _level(place, from_below, outer, named, holes, p, result):
     lay = result.layout
-    rects = [("Outer", outer), ("Inner", result.inside)]
+    back = place.inverse()
+    rects = [("Outer", outer), ("Inner", result.inside)] if not result.shape else []
     if p.beside:
         rects.append(("Batteries", lay.inside.turned(result.turn)))
     elif not p.trayless:
-        rects.append(("Tray", lay.inside.around(p.cells.side).turned(result.turn)))
+        tray = lay.inside.around(p.cells.side)
+        if not result.rotation % 90:
+            rects.append(("Tray", tray.turned(result.turn)))
     lines = []
+    if result.shape:
+        skin = result.skin or result.shape
+        for prefix, face in (("Outer", skin.at(p.shell.side)), ("Inner", result.shape.face)):
+            lines += [(f"{prefix}{i}", _flat(edge, back)) for i, edge in enumerate(face.OuterWire.OrderedEdges, 1)]
     for prefix, r in rects:
         names = ("Left", "Right", "Front", "Back")
         if from_below:
             r, names = Rect(r.x0, r.x1, -r.y1, -r.y0), ("Left", "Right", "Back", "Front")
         lines += _rectangle(prefix, names, r)
-    back = place.inverse()
+    if not p.trayless and result.rotation % 90:
+        edges = tray.wire().transformed(result.turn.toMatrix(), True).Edges
+        lines += [(f"Tray{name}", _flat(edge, back)) for name, edge in zip(("Front", "Right", "Back", "Left"), edges)]
     lines += [(f"Board_{key}", _flat(edge, back)) for key, edge in named]
     lines += [(f"Hole_{h.name}", Part.Circle(back.multVec(V(h.x, h.y, place.Base.z)), UP, h.diameter / 2)) for h in holes]
     return place, lines

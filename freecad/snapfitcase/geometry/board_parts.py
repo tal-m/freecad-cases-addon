@@ -1,16 +1,19 @@
 # SPDX-License-Identifier: MIT
 """What a board case consists of in every layout: base and lid, posts for the board, what to look at, and notes."""
 
+import math
 from collections import Counter
 from dataclasses import replace
 
 import Part
 
 from . import clips, hinges, latches, screw_posts
+from .board_shape import to_edge
 from .boards import NUT_BELOW, POSTS, SIDES, THROUGH, Wall
+from .outline import Outline
 from .screws import LENGTHS, bridged_hole, counted, nut_from_side
 from .shell import fitted
-from .solids import UP, cylinder, on_slope, round_up, shifted, solid_on
+from .solids import UP, V, cylinder, on_slope, round_up, shifted, solid_on
 
 
 def with_lid(shell, split, room):
@@ -63,9 +66,27 @@ BESIDE = 3.0  # a post this close to a wall can hang on it
 
 
 def _walls(f, room):
-    """[(distance, side, Wall)], the nearest first.  room: Rect of the room for the board"""
-    found = [(Wall(side, room).spot(f.hole)[1], side, Wall(side, room)) for side in SIDES]
-    return sorted(found, key=lambda w: round(w[0], 3))
+    """[(distance, Wall)] of the straight ones, the nearest first.  room: Rect or Outline of the room for the board"""
+    if isinstance(room, Outline):
+        walls = [wall for wall in map(_straight, room.lines()) if f.post <= wall.spot(f.hole)[0] <= wall.length - f.post]
+    else:
+        walls = [Wall.of(side, room) for side in SIDES]
+    return sorted(((wall.spot(f.hole)[1], wall) for wall in walls), key=lambda w: round(w[0], 3))
+
+
+def _straight(line):
+    """The Wall at a side of an outline, given by its ends."""
+    a, b = line
+    along = (b - a).normalize()
+    return Wall("", V(along.y, -along.x), (b - a).Length, a, along)
+
+
+def _inward(f, room):
+    """The direction away from the nearest wall, in degrees."""
+    if isinstance(room, Outline):
+        near = Part.Vertex(f.hole.x, f.hole.y, 0).distToShape(room.face.OuterWire)[1][0][1]
+        return math.degrees(math.atan2(f.hole.y - near.y, f.hole.x - near.x))
+    return _walls(f, room)[0][1].inward
 
 
 def post(p, f, room, carries=lambda side, bracket: True):
@@ -76,13 +97,13 @@ def post(p, f, room, carries=lambda side, bracket: True):
     column = cylinder(x, y, root, p.below, r)
     if p.route != POSTS:  # the screw comes from below
         return column
-    for off, side, wall in _walls(f, room):
+    for off, wall in _walls(f, room):
         if off > r + BESIDE:
             break
         s, _off = wall.spot(f.hole)
         solid = column.fuse(wall.prism([(-0.2, root), (off, root), (off, p.below), (-0.2, p.below)], s - r, s + r))
         bracket = solid.common(wall.prism(on_slope(-0.2, off + r, f.post_low, p.below), s - r - 1, s + r + 1))
-        if carries(side, bracket):
+        if carries(wall.side, bracket):
             return min((column, bracket), key=lambda q: q.Volume)
     return column
 
@@ -91,7 +112,7 @@ def post_holes(p, f, room):
     """For an insert in the top of the post, a nut from the side, or a screw head from below."""
     x, y, top = f.hole.x, f.hole.y, p.below + 1
     if p.route == POSTS and p.nuts:
-        away = _walls(f, room)[0][2].inward
+        away = _inward(f, room)
         blind = cylinder(x, y, max(f.blind, f.tip_at - 0.5), f.nut_at, f.bore)
         return [blind, *nut_from_side(x, y, away, f.d, p.shell.nut_clearance, f.nut_at, top, f.bore, p.shell.layer, f.post + 1)]
     if p.route == POSTS:
@@ -166,17 +187,16 @@ def beneath_note(p, fixings):
     return f"The {what}, too much for the {p.below:g} mm between the board and the bottom."
 
 
-def edge_notes(p, outline, fixings, inside):
-    """inside: Rect of the room for the board."""
+def edge_notes(p, outline, fixings, room):
+    """room: Rect or Outline of the room for the board."""
     if p.shell.gasket > 0 and p.route == THROUGH:
         yield "The screw holes in the bottom are not sealed."
     for f in fixings:
         if Part.Vertex(f.hole.x, f.hole.y, 0).distToShape(outline)[0] < max(f.head / 2, f.outer) - 1e-6:
             yield f"The screw head or spacer at {f.hole} reaches beyond the board's outline."
             break
-    r = inside
     for f in fixings:
-        near = min(f.hole.x - r.x0, r.x1 - f.hole.x, f.hole.y - r.y0, r.y1 - f.hole.y) - p.shell.clearance
+        near = to_edge(f.hole, room) - p.shell.clearance
         if near < f.across + (0.0 if f.down else p.shell.nozzle):
             trouble = "the screw head does not fit beside it" if f.down else f"the {f.held} has little plastic around it"
             yield f"The mounting hole at {f.hole} is so close to the wall that {trouble}."

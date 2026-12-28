@@ -18,7 +18,7 @@ import FreeCAD as App
 import Part
 
 from .geometry.battery_layout import ENDS
-from .geometry.boards import SIDES, Wall
+from .geometry.boards import SIDES
 from .geometry.outline import Rect
 from .geometry.solids import UP, V
 
@@ -385,11 +385,11 @@ def _round_corners(names, inside, reach):
 # --------------------------------------------------------------------------
 
 
-def _at_wall(kind, spots, inside):
+def _at_wall(kind, spots):
     """Anchors for what stands at an inside wall."""
     anchors = []
     for i, spot in enumerate(spots, 1):
-        wall, reach = Wall(spot.side, inside), spot.width / 2 + 0.6
+        wall, reach = spot.wall, spot.width / 2 + 0.6
         ends = wall.point(spot.middle - reach, -0.1, -99), wall.point(spot.middle + reach, 3.5, 199)
         anchors.append(Anchor(f"{kind}{i}", HERE, tuple(map(min, *ends)), tuple(map(max, *ends))))
     return anchors
@@ -402,7 +402,7 @@ def _post(screw, radius, top, low=-99):
 
 def for_board(result, p):
     """{part: element map} for board_case.build()'s result."""
-    ribs, fingers = _at_wall("Rib", result.ribs, result.inside), _at_wall("Finger", result.fingers, result.inside)
+    ribs, fingers = _at_wall("Rib", result.ribs), _at_wall("Finger", result.fingers)
     if p.foot == "lid":
         posts = [_post(f, f.post, 99, result.shell.total_height - p.above - 0.1) for f in result.fixings]
     else:
@@ -411,8 +411,11 @@ def for_board(result, p):
     more = posts + ribs + fingers
     if p.beside:
         more += _in_cells(result.cells, result.layout, result.turn, 99) + _beside(result)
-    ring, skin = result.inside.outline(), result.main.outline(p.shell.rounding)
-    sides = list(zip(("Front", "Right", "Back", "Left"), result.inside.wire().Edges))
+    if result.shape:
+        ring, skin, sides = result.shape, result.skin or result.shape, result.named
+    else:
+        ring, skin = result.inside.outline(), result.main.outline(p.shell.rounding)
+        sides = list(zip(("Front", "Right", "Back", "Left"), result.inside.wire().Edges))
     maps = for_outline(result, result.shell, ring, sides, more, skin)
     maps["tray"] = alone(result.tray) if p.trayless else _for_tray(result, p, fingers)
     box = result.battery_box
@@ -438,10 +441,11 @@ def _for_tray(result, p, fingers):
     q.level("Plate", 1, _at(lev.tray + p.floor))
     q.level("Floor", 1, _at(lev.floor + max(0.0, lay.lift)))
     q.level("Rim", 1, lambda z: z > lev.floor + lay.seat)
-    box = lay.inside.around(result.cells.side).turned(result.turn)
-    c = p.shell.clearance
+    edges = [("Edge", inside.around(-p.shell.clearance))]
+    if not result.rotation % 90:
+        edges.append(("Outer", lay.inside.around(result.cells.side).turned(result.turn)))
     for name in ("Front", "Back", "Left", "Right"):
-        for prefix, r in (("Edge", inside.grown(-c, -c, -c, -c)), ("Outer", box)):
+        for prefix, r in edges:
             far = {"Front": -r.y0, "Back": r.y1, "Left": -r.x0, "Right": r.x1}[name]
             q.give(prefix + name, q.free(lambda f: f.faces(SIDES[name]) and abs(f.offset - far) < NEAR))
     posts = [_post(screw, screw.boss, 199) for screw in result.fixings + result.holders]

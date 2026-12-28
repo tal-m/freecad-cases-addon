@@ -364,6 +364,7 @@ def board_cases():
     expect(case.isValid() and field("BoardFixedTo").isVisible() and not doc.BatteryLid.ViewObject.Visibility, f"no batteries: {case.Size}")
     expect(not any(field(n).isVisible() for n in ("BatteryType", "Connections", "BatterySide", "TrayPlacing")), "and no fields for them")
     shot("board_alone", "viewIsometric")
+    expect(not field("TraySize").isVisible(), "nor for the tray")
     field("Closure").setCurrentText("Hinge and spring catch")
     field("Layout").setCurrentText("Stacked")
     settle()

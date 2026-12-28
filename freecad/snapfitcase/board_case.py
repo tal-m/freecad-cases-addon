@@ -7,14 +7,14 @@ import Part
 from . import assembly, naming, parameters, source
 from .battery_case import CASE_LENGTH, CASE_WIDTH, CELL_FORMULAS, CELLS, CHANNELS, UNWIRED, WIRES, CellCase, cells, is_loading
 from .case import Proxy
-from .geometry import board_case
+from .geometry import board_case, board_shape
 from .geometry.batteries import CLOSURES, COVER, HINGE_LATCH, HINGED, LIDLESS, SCREWED, SLIDE_SNAP, BatteryParams
 from .geometry.boards import ALONE, LAYOUTS, NUT_BELOW, ROUTES, STACKED, TWO_LIDS, UNIT, BoardParams, Hole
 from .geometry.cutouts import is_circle
 from .geometry.solids import V
 from .outline_case import SCREWS as MAIN_SCREWS
 from .outline_case import (
-    CLOSING, HINGE, INSIDE, LATCHES, PIVOT_PARAMETERS, SPLIT_HEIGHT, ShellCase, lid_screws, shell,
+    CLOSING, HINGE, INSIDE, LATCHES, PIVOT_PARAMETERS, SPLIT_HEIGHT, ShellCase, lid_screws, shell, unsuitable,
 )
 from .outline_case import CLOSURES as SHELL_CLOSURES
 from .parameters import (
@@ -23,6 +23,7 @@ from .parameters import (
 
 SNAPS, SCREWS = HOLDING = ["Snaps", "Screws"]
 AUTOMATIC, MANUAL = PLACING = ["Automatic", "Manual"]
+FILLS, LEAST = TRAY_SIZES = ["Fills the case", "As small as possible"]
 PLACES = {"Bottom": "Base", "Front": "Base", "Back": "Base", "Left": "Base", "Right": "Base", "Top": "Lid"}
 ON_LID, ON_BASE = STANDS = ["Lid (batteries below)", "Base (board below)"]
 IN_BASE, IN_LID = MOUNTS = ["Base", "Lid"]
@@ -101,13 +102,19 @@ TRAY = [
     ),
     Parameter(
         "TrayPlacing", "Tray", PLACING, "Position",
-        "Automatic: where the case is smallest, and then where the batteries are lowest. Manual: use the values below",
+        "Automatic: where the case is smallest, and then where the batteries are lowest. "
+        "In a case with the shape of the board, also at other angles. Manual: use the values below",
     ),
     Parameter(
         "TrayRotation", "Tray", ["0", "90", "180", "270"], "Rotation (degrees)", "Direction of the batteries; 0 is along the sketch's X"
     ),
     Parameter("TrayX", "Tray", 0.0, "Offset in X", "Centre of the tray from the centre of the board", DISTANCE),
     Parameter("TrayY", "Tray", 0.0, "Offset in Y", "Centre of the tray from the centre of the board", DISTANCE),
+    Parameter(
+        "TraySize", "Tray", TRAY_SIZES, "Size",
+        "Fills the case: its floor covers the electronics. As small as possible: only around the batteries and the board's screws, "
+        "with arms to the walls if the tray is held there",
+    ),
     Parameter("TrayThickness", "Tray", 1.2, "Tray thickness", "Thickness of the tray's floor"),
 ]
 
@@ -177,6 +184,10 @@ class BoardCase(CellCase, ShellCase):
         add("App::PropertyString", "TrayAt", "Result", "Where the batteries are: their rotation, and the centre's distance from the board's", READ_ONLY)
         for name in ("Frame", *(face + "Plane" for face in PLACES)):
             add("App::PropertyPlacement", name, "Internal", "", HIDDEN)
+        add("App::PropertyStringList", "Unsuitable", "Internal", "Choices that the board's shape has no sides for", HIDDEN)
+
+    def unsuitable(self, obj):
+        return obj.Unsuitable
 
     def uses(self, obj, part):
         if part == "Tray":
@@ -266,6 +277,7 @@ class BoardCase(CellCase, ShellCase):
             nuts=obj.FastenWith == NUTS,
             holder=obj.HoldingScrewDiameter.Value if shown["HoldingScrewDiameter"] else 0.0,
             rotation=int(obj.TrayRotation) if shown["TrayRotation"] else None,
+            least_tray=obj.TraySize == LEAST,
             layout=obj.Layout,
             on_lid=obj.BoardFixedTo == IN_LID,
             battery_side="" if obj.BatterySide == ANY else obj.BatterySide,
@@ -275,6 +287,11 @@ class BoardCase(CellCase, ShellCase):
     def compute(self, obj):
         """(Source, parameters, result); self.lines are those for the outline sketches."""
         found = source.read(obj.Source, obj.Reversed)
+        turn = board_shape.upright(found.outer)
+        if not turn.isIdentity():  # a board drawn at an angle; its origin stays where it is
+            found.frame = found.frame * turn.inverse()
+            for shape in (found.outer, *found.inner, *(edge for _name, edge in found.edges)):
+                shape.Placement = turn * shape.Placement
         circles = [wire for wire in found.inner if is_circle(wire)]
         if len(circles) < len(found.inner):
             found.warnings.append("Shapes inside the board's outline that are not circles are ignored.")
@@ -294,9 +311,10 @@ class BoardCase(CellCase, ShellCase):
         found, params, result = self.compute(obj)
         # The sketch is on the side of the board that faces the bottom.
         obj.Frame = found.frame * App.Placement(V(0, 0, -result.below), App.Rotation())
+        obj.Unsuitable = unsuitable(result.shape, params.shell, obj.Closure) if result.shape else []
         x, y = result.offset
         beside = f"{result.battery_side} of the board, " if result.battery_side else ""
-        obj.TrayAt = "" if params.layout == ALONE else beside + f"{result.rotation} degrees, X {x:.2f} mm, Y {y:.2f} mm"
+        obj.TrayAt = "" if params.layout == ALONE else beside + f"{result.rotation:g} degrees, X {x:.2f} mm, Y {y:.2f} mm"
         for face, (placement, _lines) in result.faces.items():
             setattr(obj, face + "Plane", placement)
         self.store(obj, result, found.warnings, naming.for_board(result, params))

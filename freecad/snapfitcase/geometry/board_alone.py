@@ -9,10 +9,11 @@ from dataclasses import replace
 import FreeCAD as App
 import Part
 
-from . import board_faces, board_rim
+from . import board_faces, board_rim, board_shape
 from .board_parts import BESIDE_BOARD, base_and_lid, contents, edge_notes, hardware, length_notes, post, post_holes
+from .board_shape import to_edge
 from .boards import POSTS, Fixing
-from .outline import rect_around
+from .outline import Outline, rect_around
 from .solids import FAR, UP, V, block, finished, placeholder, turned
 
 ABOVE_LIP = 0.3  # from the lip on the base's rim to a post on the lid's wall
@@ -24,22 +25,29 @@ def build(outline, holes, p, named, result):
     p = replace(p, route=POSTS, holder=0.0)
     seen = _from_the_lid(p) if p.on_lid else p  # as the posts see it
     result.fixings = [Fixing(hole, seen) for hole in holes]
-    result.inside, shell = _room(outline, p)
-    result.main = board_rim.skin(result.inside, shell)
-    result.outer = result.main.grown(*(shell.side,) * 4)
+    board = board_shape.shape_of(outline)
+    if board:
+        wanted = p.length_total, p.width_total
+        result.shape, shell = board_shape.around(board, p.shell.clearance + BESIDE_BOARD, p, wanted), p.shell
+        result.inside = result.shape.bounds
+    else:
+        result.inside, shell = _room(outline, p)
+        result.main = board_rim.skin(result.inside, shell)
 
     room = max(p.under, p.height_total - shell.bottom - shell.top)
     low = room - p.above - p.thickness if p.on_lid else p.below  # of the board
     # When a hinged lid turns, a board on it must not hang into the base, nor one in the base stand up into the lid.
     heads = _heads_at_walls(result) if shell.hooks else 0.0
     split = p.split or (low - heads if p.on_lid and shell.hooks else low + p.thickness + heads)
-    for_lid = base_and_lid(lambda q: board_rim.build(result.inside, q), shell, split, room, p, result)
+    for_lid = base_and_lid(lambda q: board_rim.build(result.room, q), shell, split, room, p, result)
     made = result.shell
+    result.main = result.main or (result.skin or result.shape).bounds
+    result.outer = result.main.around(shell.side)
 
     wall = made.total_height - made.parting - made.lip - ABOVE_LIP if p.on_lid else made.parting
-    space = _space(result.inside, shell, wall)
-    posts = [post(seen, f, result.inside, lambda _side, bracket: bracket.BoundBox.ZMax <= wall + 1e-6).common(space) for f in result.fixings]
-    cuts = [cut for f in result.fixings for cut in post_holes(seen, f, result.inside)]
+    space = _space(result.room, shell, wall)
+    posts = [post(seen, f, result.room, lambda _side, bracket: bracket.BoundBox.ZMax <= wall + 1e-6).common(space) for f in result.fixings]
+    cuts = [cut for f in result.fixings for cut in post_holes(seen, f, result.room)]
     result.contents = contents(seen, outline, None, result.fixings, result)
     if p.on_lid:
         over = lambda shape: shape.mirror(V(0, 0, made.total_height / 2), UP)
@@ -53,7 +61,7 @@ def build(outline, holes, p, named, result):
     result.tray, result.spacers = placeholder(), Part.makeCompound([])
     result.size = result.outer.wide, result.outer.high, made.roof - made.bed
     result.hardware = hardware(result.fixings, for_lid)
-    result.warnings += [*length_notes(seen, result.fixings), *edge_notes(seen, outline, result.fixings, result.inside), *_notes(p, result)]
+    result.warnings += [*length_notes(seen, result.fixings), *edge_notes(seen, outline, result.fixings, result.room), *_notes(p, result)]
     result.faces = board_faces.faces(outline, named, holes, p, result)
     return result
 
@@ -75,14 +83,15 @@ def _room(outline, p):
 
 def _heads_at_walls(result):
     """Height of the screw heads that are close to a wall."""
-    r = result.inside
-    gaps = [min(f.hole.x - r.x0, r.x1 - f.hole.x, f.hole.y - r.y0, r.y1 - f.hole.y) - f.head / 2 for f in result.fixings]
+    gaps = [to_edge(f.hole, result.room) - f.head / 2 for f in result.fixings]
     return max((f.head_height for f, gap in zip(result.fixings, gaps) if gap < BESIDE_HEAD), default=0.0)
 
 
-def _space(inside, shell, wall):
+def _space(room, shell, wall):
     """Where posts may be: a little into the wall, up to this height, and clear of the other part above it."""
-    a, b = inside.around(shell.side / 3), inside.around(-shell.clearance)
+    if isinstance(room, Outline):
+        return room.prism(shell.side / 3, -FAR, wall).fuse(room.prism(-shell.clearance, wall - 1, FAR))
+    a, b = room.around(shell.side / 3), room.around(-shell.clearance)
     return block(a.x0, a.x1, a.y0, a.y1, -FAR, wall).fuse(block(b.x0, b.x1, b.y0, b.y1, wall - 1, FAR))
 
 

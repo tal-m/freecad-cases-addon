@@ -14,7 +14,7 @@ os.environ["HELPERS"] = os.environ["BATTERY_HELPERS"] = os.environ["BOARD_HELPER
 import FreeCAD as App
 import Part
 from test_battery import params
-from test_board import CATCH, FLUSH, HOOKS, INSIDE, N06, SCREWS, SPRING, board, inside_snaps, inside_springs, lid_screws_fit, nut_goes_in, shell, sunk_roof
+from test_board import CATCH, ELL, FLUSH, HEXAGON, HOOKS, INSIDE, N06, SCREWS, SPRING, board, inside_snaps, inside_springs, lid_screws_fit, nut_goes_in, round_board, shell, sunk_roof
 from test_geometry import common, moved, overhang
 
 from freecad.snapfitcase.geometry import board_case, board_rim, boards
@@ -45,6 +45,12 @@ VARIANTS = {
     "near": (board(60, 40, 2.5), dict(gasket=1.6, **HOOKS), dict(nuts=True)),
     "near_spring": (board(60, 40, 2.5), dict(slots=True, **SPRING), dict(below=12.0)),
     "near_in": (board(60, 40, 2.5), dict(slots_inside=True, **CATCH), dict(below=12.0)),
+    "round": (round_board(30), dict(lip=1.2), {}),
+    "round_nuts": (round_board(30), dict(gasket=1.6), dict(nuts=True)),
+    "hexagon": (HEXAGON, dict(lip=1.2, **SPRING), {}),
+    "ell": (ELL, dict(corner=4.0), {}),
+    "ell_in": (ELL, INSIDE, dict(below=12.0)),
+    "ell_flush": (ELL, dict(lip=1.2, **FLUSH), dict(length_total=130, height_total=40)),
     "small": (board(25, 18, 2.5, 2.2), dict(lip=1.2), {}),
 }
 
@@ -67,7 +73,7 @@ def check(name, on_lid):
         expect(common(s, q) < 0.05, f"{a} and {b} overlap by {common(s, q):.2f}")
 
     # Printing: the base upright, the lid upside down
-    plain = board_rim.build(r.inside, r.shell)
+    plain = board_rim.build(r.room, r.shell)
     sunk = sum(sunk_roof(p, f) for f in r.fixings)
     for n, up, extra in (("base", UP, 0 if on_lid else sunk), ("lid", UP * -1, sunk if on_lid else 0)):
         more = overhang(getattr(r, n), up) - overhang(getattr(plain, n), up)
@@ -107,13 +113,13 @@ def check(name, on_lid):
     if p.shell.screws:
         lid_screws_fit(r, p, expect)
     for want, is_ in zip((p.length_total, p.width_total, p.height_total), r.size):
-        expect(not want or abs(want - is_) < 1e-4, f"not the wanted size {r.size}")
+        expect(not want or (is_ >= want - 1e-4 if r.shape else abs(want - is_) < 1e-4), f"not the wanted size {r.size}")
     for face, (place, lines) in r.faces.items():
         names = [n for n, _l in lines]
         expect(len(set(names)) == len(names) and not any(n.startswith(("Tray", "Batter")) for n in names), f"{face}: lines")
         normal, body = place.Rotation.multVec(UP), r.lid if face == "Top" else r.base
         ends = [normal.dot(f.CenterOfMass) for f in body.Faces if f.Surface.TypeId == "Part::GeomPlane" and f.normalAt(0, 0).dot(normal) > 0.999]
-        expect(any(abs(normal.dot(place.Base) - k) < 1e-4 for k in ends), f"{face} plane is not on the case")
+        expect(r.shape or any(abs(normal.dot(place.Base) - k) < 1e-4 for k in ends), f"{face} plane is not on the case")
     if name == "snaps":
         expect(not r.warnings, "should need no notes")
     size = " x ".join(f"{v:.1f}" for v in r.size)

@@ -44,6 +44,7 @@ class BoardParams:
     below: float = 8.0  # from the board to the floor
     above: float = 13.0  # from the board to the tray
     floor: float = 1.2  # of the tray
+    least_tray: bool = False  # it is only around the batteries and screws, instead of filling the case
     route: str = UNIT  # of the board's screws
     nuts: bool = False  # instead of heat-set inserts
     holder: float = 0.0  # diameter of screws that hold the unit in the case; zero for snaps
@@ -110,7 +111,9 @@ class BoardResult(Result):
     rotation: int = 0
     offset: tuple = (0.0, 0.0)
     raised: float = 0.0  # by how much the batteries are, to make room for nuts or inserts
-    inside: object = None  # Rect of the hollow, or of the part under the main lid
+    shape: object = None  # Outline of the hollow, if that follows a board that is not a rectangle
+    named: list = ()  # [(name, edge)] of the board's outline
+    inside: object = None  # Rect around the hollow, or of the part under the main lid
     main: object = None  # Rect one side wall inside the outside of that; the hollow itself unless the closure is inside
     outer: object = None  # Rect of the whole case, without hinges and the like
     fixings: list = field(default_factory=list)
@@ -123,15 +126,30 @@ class BoardResult(Result):
     cells: BatteryParams = None  # as used
     faces: dict = field(default_factory=dict)  # {name: (placement, [(line's name, geometry)])}
 
+    @property
+    def room(self):
+        """The hollow: an Outline or a Rect."""
+        return self.shape or self.inside
+
 
 class Wall:
     """Coordinates along an inside wall: along it, inward from it, and up."""
 
-    def __init__(self, side, inside):
-        self.out = SIDES[side]
-        self.length = inside.high if self.out.x else inside.wide
-        self.corner = V(inside.x1 if self.out.x > 0 else inside.x0, inside.y1 if self.out.y > 0 else inside.y0)
-        self.along = V(0, 1, 0) if self.out.x else V(1, 0, 0)
+    def __init__(self, side, out, length, corner, along, sag=0.0):
+        """side: one of SIDES, or the one it is nearest to; sag: how far a curved wall falls back behind its line"""
+        self.side, self.out, self.length, self.corner, self.along, self.sag = side, out, length, corner, along, sag
+
+    @classmethod
+    def of(cls, side, inside):
+        """That of a Rect."""
+        out = SIDES[side]
+        corner = V(inside.x1 if out.x > 0 else inside.x0, inside.y1 if out.y > 0 else inside.y0)
+        return cls(side, out, inside.high if out.x else inside.wide, corner, V(0, 1, 0) if out.x else V(1, 0, 0))
+
+    @property
+    def root(self):
+        """How far inward, so less than zero, something must start to merge with the wall."""
+        return -0.2 - self.sag
 
     def point(self, s, inward, z):
         return self.corner + self.along * s - self.out * inward + UP * z
@@ -310,10 +328,10 @@ class Holder(_Screw):
         self.deep = max(self.insert_length + 1, self.length - self.seat + 0.5)
         self.head_at = p.under + self.seat
 
-    def at(self, spot, inside):
+    def at(self, spot):
         placed = copy.copy(self)
         placed.spot = spot
-        point = Wall(spot.side, inside).point(spot.middle, self.off, 0)
+        point = spot.wall.point(spot.middle, self.off, 0)
         placed.hole = Hole(f"{spot.side}Holder", point.x, point.y, self.d)
         return placed
 
@@ -325,3 +343,4 @@ class Spot:
     side: str
     middle: float  # along the wall
     width: float
+    wall: Wall = None

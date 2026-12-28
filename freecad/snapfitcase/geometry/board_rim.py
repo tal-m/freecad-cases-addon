@@ -6,6 +6,7 @@ from dataclasses import replace
 import FreeCAD as App
 
 from . import outline_case, outline_rim, screw_posts
+from .outline import Outline
 from .solids import UP, V
 
 
@@ -29,7 +30,9 @@ def skin(room, shell):
 
 
 def build(room, shell):
-    """The Result for a Rect of the hollow."""
+    """The Result for a Rect or Outline of the hollow."""
+    if isinstance(room, Outline):
+        return outline_case.build(room.face.OuterWire, shell)
     if not shell.in_walls:
         return outline_case.build(room.wire(), shell)
     return outline_rim.build(room.outline(shell.rounding), replace(shell, hinge_angle=hinge_angle(room, shell)))

@@ -1,0 +1,135 @@
+# SPDX-License-Identifier: MIT
+"""The plate of the battery tray: as large as the hollow, or only around the batteries and screws.
+
+A small one has arms to what holds it at the walls, and to walls that keep it from sliding."""
+
+import math
+
+import numpy as np
+
+from .outline import Outline, Sampled
+from .solids import V, fused, z_prism
+
+CUT = 0.6  # of the corners, as those of the base may be a little round
+AROUND = 1.5  # an arm, beside what is on it
+DEEP = 2.5  # from the wall, for what is on an arm
+INTO = 3.0  # an arm goes into the rest of the plate
+BUMPER = 8.0  # width of an arm that only touches the wall
+TOUCHES = 0.3  # more than the clearance
+
+
+def limits(p, result):
+    """prism(low, high) of all that the tray may take."""
+    c = p.shell.clearance
+    if result.shape:
+        inner = Outline(result.shape.at(-c - CUT).OuterWire)
+        return lambda low, high: inner.prism(CUT, low, high)
+    r, m = result.inside.around(-c), CUT
+    edge = [
+        (r.x0 + m, r.y0), (r.x1 - m, r.y0), (r.x1, r.y0 + m), (r.x1, r.y1 - m),
+        (r.x1 - m, r.y1), (r.x0 + m, r.y1), (r.x0, r.y1 - m), (r.x0, r.y0 + m),
+    ]
+    return lambda low, high: z_prism(edge, low, high)
+
+
+def build(p, sizes, lay, screws, result, whole, low, high):
+    """The plate between two heights.  whole: limits()"""
+    if not p.least_tray:
+        return whole(low, high)
+    core = _core(p, lay, screws, result)
+    arms = []
+    if p.in_one:
+        held = [(spot, max(DEEP, sizes.zone if spot in result.fingers else 0.0)) for spot in [*result.ribs, *result.fingers]]
+        held += [(h.spot, h.off + h.half) for h in result.holders]
+        arms = [_arm(core, *_patch(spot, deep)) for spot, deep in held]
+        arms += _bumpers(p, result, core, [spot for spot, _deep in held])
+    plate = fused(z_prism(core.tolist(), low, high), [z_prism(arm.tolist(), low, high) for arm in arms])
+    return plate.common(whole(low, high))
+
+
+def _core(p, lay, screws, result):
+    """The smallest convex polygon around the batteries and the board's screws."""
+    r = lay.inside.around(p.cells.side)
+    points = [result.turn.multVec(V(x, y)) for x in (r.x0, r.x1) for y in (r.y0, r.y1)]
+    points = [(q.x, q.y) for q in points]
+    for f in screws:
+        if f not in result.holders:
+            radius = max(f.boss, f.outer) / math.cos(math.pi / 24)
+            points += [(f.hole.x + radius * math.cos(k * math.pi / 12), f.hole.y + radius * math.sin(k * math.pi / 12)) for k in range(24)]
+    return _hull(points)
+
+
+def _patch(spot, deep):
+    """(corners, middle) of the place at a wall for something."""
+    half = spot.width / 2 + AROUND
+    ends = [spot.wall.point(spot.middle + s, off, 0) for s in (-half, half) for off in (-1.0 - spot.wall.sag, deep)]
+    middle = spot.wall.point(spot.middle, deep / 2, 0)
+    return np.array([(q.x, q.y) for q in ends]), np.array((middle.x, middle.y))
+
+
+def _arm(core, patch, middle):
+    """From a place at the wall to the nearest part of the core."""
+    if _inside(core, middle):
+        return _hull(patch)
+    at = _nearest(core, middle)
+    way = at - middle
+    return _hull(np.concatenate((patch, patch + way + way / np.hypot(*way) * INTO)))
+
+
+def _bumpers(p, result, core, spots):
+    """Arms toward the sides where nothing else touches the wall."""
+    edge, found = _boundary(result), []
+    for out in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        if any(spot.wall.out.x * out[0] + spot.wall.out.y * out[1] > 0.9 for spot in spots):
+            continue
+        out, along = np.array(out), np.array((-out[1], out[0]))
+        far = (core @ out).max()
+        at = float(np.mean((core @ along)[core @ out > far - 1.0]))
+        ahead = edge[(np.abs(edge @ along - at) < BUMPER / 2) & (edge @ out > far - 0.5)] @ out
+        if not len(ahead) or ahead.min() - far < p.shell.clearance + TOUCHES:
+            continue
+        wall = ahead.min()
+        patch = np.array([along * (at + s) + out * (wall + off) for s in (-BUMPER / 2, BUMPER / 2) for off in (-DEEP, 2.0)])
+        found.append(_arm(core, patch, along * at + out * (wall - DEEP / 2)))
+    return found
+
+
+def _boundary(result):
+    """Points on the edge of the hollow."""
+    return Sampled((result.shape or result.inside.outline()).face).points
+
+
+# --------------------------------------------------------------------------
+# Convex polygons, counter-clockwise
+# --------------------------------------------------------------------------
+
+
+def _hull(points):
+    points = sorted({(round(float(x), 6), round(float(y), 6)) for x, y in points})
+
+    def half(ordered):
+        chain = []
+        for q in ordered:
+            while len(chain) > 1 and _turn(chain[-2], chain[-1], q) <= 1e-9:
+                chain.pop()
+            chain.append(q)
+        return chain[:-1]
+
+    return np.array(half(points) + half(points[::-1]))
+
+
+def _turn(a, b, c):
+    return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+
+def _inside(core, point):
+    return all(_turn(a, b, point) > 0 for a, b in zip(core, np.roll(core, -1, axis=0)))
+
+
+def _nearest(core, point):
+    """The point on the edge that is nearest to one outside."""
+    found = []
+    for a, b in zip(core, np.roll(core, -1, axis=0)):
+        share = np.clip((point - a) @ (b - a) / ((b - a) @ (b - a)), 0, 1)
+        found.append(a + share * (b - a))
+    return min(found, key=lambda q: np.hypot(*(q - point)))

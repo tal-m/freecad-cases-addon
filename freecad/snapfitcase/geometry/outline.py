@@ -190,6 +190,17 @@ class Outline:
         )
 
     @property
+    def curved(self):
+        return any(e.Curve.TypeId != "Part::GeomLine" for e in self.face.OuterWire.Edges)
+
+    def lines(self):
+        """[(start, end)] of the straight sides, counter-clockwise."""
+        sides = [(*_ends(e), e.Curve.TypeId == "Part::GeomLine") for e in self.face.OuterWire.OrderedEdges]
+        if sum(a.x * b.y - b.x * a.y for a, b, _line in sides) < 0:
+            sides = [(b, a, line) for a, b, line in reversed(sides)]
+        return [(a, b) for a, b, line in sides if line]
+
+    @property
     def rect(self):
         """The Rect that this is, or None."""
         box = rect_around(self.face)

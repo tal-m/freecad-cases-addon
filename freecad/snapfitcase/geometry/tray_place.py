@@ -155,7 +155,7 @@ class _Search:
         u = np.array([[f.hole.x - centre[0]] for f in self.fixings]) - dx
         v = np.array([[f.hole.y - centre[1]] for f in self.fixings]) - dy
         x, y = u * math.cos(angle) + v * math.sin(angle) + own.x, v * math.cos(angle) - u * math.sin(angle) + own.y
-        each = _needed(p, self.lay, self.fixings, x, y)
+        each = needed_at(p, self.lay, self.fixings, x, y)
         needed, layer = each.max(axis=0), p.shell.layer
         layers = np.where(np.isfinite(needed), np.ceil(np.maximum(0, needed / layer - 1e-6)), np.inf)
         # The lowest, and then the one nearest to the middle
@@ -181,7 +181,7 @@ class _Search:
 # --------------------------------------------------------------------------
 
 
-def _needed(p, lay, fixings, x, y):
+def needed_at(p, lay, fixings, x, y):
     """How far to raise the batteries for a nut or insert at each (x, y) in the tray's frame.
 
     x and y have one row per fixing.  Infinite where a contact is in the way."""
@@ -225,7 +225,7 @@ def _edges(p, sizes, place, fixings):
     ribs, held = [], []
     if p.in_one:
         for side in ("Left", "Right") if place.pair == "x" else ("Front", "Back"):
-            wall = Wall(side, place.inside)
+            wall = Wall.of(side, place.inside)
             near = [(f, *wall.spot(f.hole)) for f in fixings]
             here = _ribs(sizes, side, wall, near)
             ribs += here
@@ -243,7 +243,7 @@ def _ribs(sizes, side, wall, near):
             starts = [k for k in np.arange(0, wall.length / 2 - size - 1, 0.5) if all(b <= k or a >= k + size for a, b in taken)]
             if starts:
                 middle = float(starts[0]) + size / 2
-                ribs.append(Spot(side, wall.length - middle if from_end else middle, size))
+                ribs.append(Spot(side, wall.length - middle if from_end else middle, size, wall))
                 break
         else:
             raise CaseError(f"There is no room for a rib under the tray at the {side.lower()} wall.")
@@ -260,7 +260,7 @@ def _held(p, sizes, side, wall, near, ribs):
     for width in widths:
         found = _free(wall.length, taken, width, count)
         if found:
-            return [Spot(side, s, width) for s in found]
+            return [Spot(side, s, width, wall) for s in found]
     raise CaseError(f"There is no room for a {'holding screw' if sizes.holder else 'snap'} of the tray at the {side.lower()} wall.")
 
 

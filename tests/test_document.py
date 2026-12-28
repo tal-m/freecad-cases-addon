@@ -991,6 +991,75 @@ def alone():
     expect(doc.Tray.Tip.InUse and case.Contacts and doc.Spacers.Shape.Solids, "and back to a tray")
 
 
+def shaped():
+    """Boards that are not upright rectangles"""
+    doc = App.newDocument("Shaped")
+    sk = doc.addObject("Sketcher::SketchObject", "Outline")
+    sk.addGeometry(Part.Circle(V(0, 0, 0), V(0, 0, 1), 45))
+    for x, y in ((28, 28), (-28, 28), (-28, -28), (28, -28)):
+        sk.addGeometry(Part.Circle(V(x, y, 0), V(0, 0, 1), 1.6))
+    doc.recompute()
+    case = board_case.create(doc, sk)
+    joints.update(doc)
+    marks = []
+
+    def become(notes=(), **values):
+        for name, value in values.items():
+            setattr(case, name, value)
+        joints.update(doc)
+        lost = [o.Name for o in doc.Objects if not o.isValid()]
+        lost += [q.Label for first, q, _pad in marks if named(first.Shape, q.Label.split("#")[0].removeprefix("On ")) != q.AttachmentSupport[0][1][0]]
+        used = [b for b in (doc.Base, doc.Lid, doc.Tray) if case.Proxy.uses(case, b.Name)]
+        shapes = [b.Shape.copy() for b in used] + [case.ContentsShape.copy()]
+        for q in shapes:
+            q.Placement = App.Placement()
+        clash = max(a.common(b).Volume for i, a in enumerate(shapes) for b in shapes[i + 1 :])
+        expect(not lost and clash < 8.1 and all(n in case.Notes for n in notes), f"{values}: {lost or ''} {clash:.2f} {case.Size} {case.TrayAt} {case.Notes}")
+        expect(doc.BoardAssembly.solve() == 0 and all(b.Placement.isSame(case.Frame, 1e-6) for b in used), "  joints agree")
+
+    become()
+    expect(near(case.ActualLength.Value, case.ActualWidth.Value) and doc.Base.Shape.Volume < 0.9 * case.ActualLength.Value**2 * 41, "a round case")
+    greyed = case.Proxy.unsuitable(case)
+    expect(outline_case.INSIDE_SNAP in greyed and outline_case.SNAP not in greyed and outline_case.CLIPS not in greyed, f"nothing on a round case that needs straight walls: {greyed}")
+    marks += [build_on(doc.Base, "Floor"), build_on(doc.Tray, "Bottom")]
+    whole = doc.Tray.Shape.Volume
+    become(TraySize="As small as possible")
+    expect(doc.Tray.Shape.Volume < 0.9 * whole, f"a smaller tray {doc.Tray.Shape.Volume:.0f} of {whole:.0f}")
+    become(BoardScrews=boards.POSTS, FastenWith="Nuts")
+    become(["do not fit"], BatteryCount=6)
+    expect(not case.Proxy.unsuitable(case), "then a rectangle, for which everything is possible")
+    become(BatteryCount=1, BoardScrews=boards.UNIT, FastenWith="Heat-set inserts")
+    become(TraySize="Fills the case", CaseLength=120)
+    expect(case.ActualLength.Value > 119.99, "as long as asked for")
+    doc.removeObject(marks[1][2].Name), doc.removeObject(marks[1][1].Name)  # there will be no tray
+    marks.pop()
+    become(CaseLength=0, Layout=boards.ALONE)
+    become(BoardFixedTo="Lid")
+    become(Layout=boards.ONE_LID)
+    App.closeDocument(doc.Name)
+
+    # A rectangle drawn at an angle has the same case as an upright one
+    doc = App.newDocument("Angle")
+    sizes = []
+    for angle in (0, 25):
+        sk = doc.addObject("Sketcher::SketchObject", f"Board{angle}")
+        put = lambda x, y: App.Rotation(V(0, 0, 1), angle).multVec(V(x, y))
+        ends = [put(*q) for q in ((0, 0), (70, 0), (70, 50), (0, 50))]
+        for a, b in zip(ends, ends[1:] + ends[:1]):
+            sk.addGeometry(Part.LineSegment(a, b))
+        for x, y in ((3.5, 3.5), (66.5, 3.5), (66.5, 46.5), (3.5, 46.5)):
+            sk.addGeometry(Part.Circle(put(x, y), V(0, 0, 1), 1.6))
+        doc.recompute()
+        case = board_case.create(doc, sk)
+        joints.update(doc)
+        expect(case.isValid(), f"{angle} degrees: {case.Size} {case.TrayAt}")
+        sizes.append(case.Size)
+    expect(sizes[0] == sizes[1] and near(case.Frame.Rotation.getYawPitchRoll()[0], 25), f"turned with the board: {sizes} {case.Frame}")
+    board, drawn_ = case.ContentsShape.Solids[0].copy(), Part.Face(Part.Wire(Part.sortEdges(sk.Shape.Edges[:4])[0]))
+    board.Placement = case.Frame * board.Placement
+    expect((board.CenterOfMass - drawn_.CenterOfMass - V(0, 0, 0.8)).Length < 0.05, "and the board is where it was drawn")
+
+
 def drawn(body, face, shapes):
     """A sketch on the plane of a face of a board case, with circles (x, y, radius) and rectangles (x, y, w, h)"""
     sk = body.newObject("Sketcher::SketchObject", face + "Sketch")
@@ -1399,8 +1468,8 @@ def rain_covers():
 
 
 try:
-    for name in os.environ.get("PART", "basics,closures,latches,springs,shared,names,recovery,sources,batteries,boards,fastened,inside,defaults,beside,alone,openings,openings_others,held,presets,covers").split(","):
-        {"basics": basics, "closures": closures, "latches": latches, "springs": springs, "shared": shared_closures, "names": names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "alone": alone, "openings": cut_open, "openings_others": cut_others, "held": held_down, "presets": ready_made, "covers": rain_covers}[name]()
+    for name in os.environ.get("PART", "basics,closures,latches,springs,shared,names,recovery,sources,batteries,boards,fastened,inside,defaults,beside,alone,shaped,openings,openings_others,held,presets,covers").split(","):
+        {"basics": basics, "closures": closures, "latches": latches, "springs": springs, "shared": shared_closures, "names": names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "alone": alone, "shaped": shaped, "openings": cut_open, "openings_others": cut_others, "held": held_down, "presets": ready_made, "covers": rain_covers}[name]()
 except Exception:
     failures += 1
     traceback.print_exc()

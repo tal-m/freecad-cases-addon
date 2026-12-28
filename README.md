@@ -267,7 +267,7 @@ as in the FusedFilamentDesign add-on. It needs *Layer height* to match your slic
 ![Board and tray lifted out, the tray, the base, and a section](docs/board-case.png)
 
 One box for a circuit board and its batteries. Opening the lid shows only the batteries: the tray's
-floor fills the case and hides the electronics.
+floor usually fills the case and hides the electronics.
 
 1. Draw a sketch with the board's outline, including any free space it needs beside it, and a circle
    for each mounting hole.
@@ -313,6 +313,24 @@ case about 10 mm longer or wider, so if you want no snaps, first consider screws
 where the nuts, inserts or screw heads need no extra height; otherwise the batteries are raised, and a note says
 which hole is the reason and by how much. Holes under the battery contacts cannot work at all, so then
 the case grows a little, also with a note.
+
+### The shape of the case
+
+![A round case, an L-shaped one, and the same round case with the smallest tray](docs/board-shapes.png)
+
+If the batteries fit inside the board's shape, or there are none, the case has that shape: round, L-shaped or anything else that
+an outline case can be. The batteries are turned to fit, also at other angles than those of the walls. The tray stands on
+ribs and clicks in where the walls are straight, or curve only slightly.
+
+If they do not fit, a note says so, and the case is the smallest rectangle around board and batteries. It is also a
+rectangle with the batteries beside the board. A board that is drawn at an angle gets a case at that angle.
+
+In a case with another shape than a rectangle, *Total length* and *Total width* make it larger by the same amount all around.
+Closures that need straight walls are greyed out if the shape has none.
+
+**Tray size:** the tray usually fills the case and hides the electronics. *As small as possible* makes its floor only as large
+as the batteries and the mounting holes need, which saves plastic and time if the case is much larger than that. A tray that
+is held at the walls keeps arms to its ribs and snaps, and to the walls that keep it from sliding.
 
 ### Which way up, and closures
 
@@ -368,8 +386,7 @@ Set **Layout** to *No batteries* for a case around only the board, which is scre
 
 *Board to tray or lid* starts at 13 mm, to leave room for a tray's solder tabs. Lower it for a flatter case.
 
-The case is always a rectangle around the board, and the board needs mounting holes. For another shape, a board without holes, a
-sliding lid, a cover over the box or no lid at all, use a case from an outline.
+The case has the shape of the board, which needs mounting holes. For a board without holes, a sliding lid, a cover over the box or no lid at all, use a case from an outline.
 
 ### Sketching on a board case
 
