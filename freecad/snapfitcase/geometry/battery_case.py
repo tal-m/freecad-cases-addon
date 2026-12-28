@@ -68,9 +68,9 @@ def _build(p):
     base = without(base.fuse(turned(solid, to)), [turned(mark, to) for mark in marks])
     if lay.channels and p.wire_hole > 0:
         base, lid = _let_wires_out(box, base, lid, full, to, sideways)
-    result.base = base
+    result.base, result.lid = base, lid
     gasket.build(battery_rim.gasket_ring(p, plan, inner).outline(p.rounding), box.shared, result)
-    result.base, result.lid = finished(result.base, "base"), finished(lid, "lid")
+    result.base, result.lid = finished(result.base, "base"), finished(result.lid, "lid")
     if result.clip is None:
         result.clip, result.clip_placements = placeholder(), [App.Placement()]
 

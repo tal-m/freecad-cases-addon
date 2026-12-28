@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """The gasket, and the lip on the base's rim that keeps it in place."""
 
+from . import rim_lip
 from .solids import finished, round_up
 
 
@@ -38,6 +39,7 @@ def build(outline, p, result):
         # Starts inside the wall so that the two really merge.
         retainer = outline.prism(stop, z - 0.2, z + height).cut(outline.prism(0, z - 1, z + height + 1))
         result.base = result.base.fuse(retainer)
+    rim_lip.build(outline, p, result)
 
 
 MARGIN = 0.3  # beside the sealing lip, which spreads when bent

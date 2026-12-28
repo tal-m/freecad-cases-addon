@@ -9,7 +9,7 @@ from dataclasses import replace
 
 import FreeCAD as App
 
-from . import battery_rim, gasket
+from . import battery_rim, gasket, rim_lip
 from .batteries import HINGE_IN, HINGE_LATCH, HINGE_OUT, HINGE_SCREW, HINGE_SPRING, BatteryParams
 from .battery_case import turn_back
 from .battery_closures import Box
@@ -17,7 +17,7 @@ from .battery_plan import BESIDE, Levels, Plan, pocket_depth, raised_wall
 from .hinges import Tongue, straight_sides
 from .outline import Sampled, profile, stretching_line
 from .shell import Result, check_printing, note_rounding
-from .solids import UP, V, finished, need, need_total, placeholder
+from .solids import UP, V, finished, need, need_total, placeholder, x_prism
 
 
 def as_batteries(p, closure=None):
@@ -93,11 +93,32 @@ def build(outline, p):
         hollow=hollow, outline=main, front=main.flat(back=False) or (), back=main.flat(back=True) or (),
     )
     result.base, result.lid = battery_rim.build(box)
+    if p.outside_snap and p.slots and not rim_lip.size(p)[0]:
+        result.lid = result.lid.fuse(_stops(box))
     ring = hollow if p.inside_spring or p.hinge_screws else main
     gasket.build(ring, box.shared, result)
     result.skin = main.stretched(back=rooms(p)[1]) if result.skin is None or p.slots_inside else result.skin
     finish(result, to)
     return result
+
+
+def _stops(box):
+    """Two small ribs on the lid, inside the front wall, that keep it from being pulled forward off its slots.
+
+    With a lip on the base there is no need for them."""
+    p, front, parting = box.shared, box.plan.shell.y0, box.levels.parting
+    motion = box.result.lid_motion.Base
+    deep, thick = p.gasket + 3 * p.nozzle, 3 * p.nozzle
+    # The front of the lid swings out a little as it rises, so they lean back.
+    lean = min(0.5, (motion.z - parting + deep / 2) / (motion.y - front))
+    y = front + p.clearance
+    ribs = [
+        (front - 0.3, 0), (y, 0), (y + lean * deep, -deep), (y + lean * deep + thick, -deep), (y + lean * deep + thick, 0),
+        (front - 0.3, y + lean * deep + thick - front + 0.3),
+    ]
+    a, b = box.front
+    wide = min(battery_rim.STOP, (b - a) / 4)
+    return [x_prism([(y, parting + z) for y, z in ribs], x, x + wide) for x in (a + 0.5, b - 0.5 - wide)]
 
 
 def finish(result, to):

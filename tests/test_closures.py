@@ -74,6 +74,19 @@ VARIANTS = {
     "open_curved_n06": dict(hooks=True, inside_spring=True, slots_inside=True, flush_back=True, gasket=0, curved_tabs=True, open_slots=True, **N06),
     "open_wide": dict(hooks=True, inside_snap=True, slots_inside=True, gasket=0, open_slots=True, tab_width=20, **{**N06, "clearance": 0.15}),
     "open_thick": dict(hooks=True, inside_snap=True, slots_inside=True, flush_back=True, gasket=0, open_slots=True, curved_tabs=True, side=4),
+    "slots_out": dict(hooks=True, outside_snap=True, slots=True),
+    "slots_out_nolip": dict(hooks=True, outside_snap=True, slots=True, gasket=0),
+    "slots_out_lip": dict(hooks=True, outside_snap=True, slots=True, gasket=0, lip=1.2),
+    "slots_out_lip_n06": dict(hooks=True, outside_snap=True, slots=True, gasket=0, lip=1.2, **{**N06, "side": 2, "clearance": 0.15}),
+    "lip_high": dict(hooks=True, outside_snap=True, slots=True, gasket=0, lip=3, lip_width=1.2),
+    "lip_hooks": dict(hooks=True, outside_snap=True, gasket=0, lip=1.2),
+    "lip_pins": dict(hooks=True, outside_snap=True, pins=True, teardrop=True, gasket=0, lip=1.2),
+    "lip_in_snap": dict(hooks=True, inside_snap=True, gasket=0, lip=1.2),
+    "lip_in_slots": dict(hooks=True, inside_snap=True, slots_inside=True, flush_back=True, gasket=0, lip=1.2),
+    "lip_spring": dict(hooks=True, inside_spring=True, slots_inside=True, flush_back=True, curved_tabs=True, open_slots=True, gasket=0, lip=1.2),
+    "lip_spring_out": dict(hooks=True, inside_spring=True, slots=True, gasket=0, lip=1.2),
+    "lip_screws": dict(hooks=True, hinge_screws=True, gasket=0, lip=1.2),
+    "lip_corner": dict(hooks=True, outside_snap=True, slots=True, gasket=0, lip=1.2, corner=4),
     "corner": dict(hooks=True, inside_spring=True, slots_inside=True, flush_back=True, gasket=0, corner=4),
     "corner_sharp": dict(hooks=True, inside_snap=True, corner=0.1),
     "corner_out": dict(hooks=True, outside_snap=True, corner=3.5),
@@ -164,6 +177,21 @@ def back_is_closed(r, p, wire, out, expect):
     if p.flush_back:
         far = lambda shape: max(v.Point.dot(out) for v in shape.Vertexes)
         expect(abs(far(r.lid) - far(r.base)) < 0.01, f"the lid's back is not flush: {far(r.lid) - far(r.base):.2f}")
+
+
+def lip_fits(r, p, wire, expect):
+    """There is a lip as large as asked for, and a gap around it in the lid."""
+    above = r.base.common(Outline(wire).prism(9 if p.in_walls else p.side - 0.05, p.parting + 0.05, p.parting + p.lip + 1))
+    m = r.lid_motion
+    out = UP.cross(m.Rotation.multVec(UP))
+    if out.dot(r.hooks[0].placement.Rotation.multVec(V(0, -1, 0))) < 0:
+        out = out * -1
+    lips = [q for q in above.Solids if q.CenterOfMass.dot(out) < m.Base.dot(out) - 11]
+    expect(lips and abs(max(q.BoundBox.ZMax for q in lips) - p.parting - p.lip) < 1e-3, "no lip of the height asked for")
+    around = Outline(wire).face.OuterWire.Length
+    expect(sum(q.Volume for q in lips) > 0.35 * around * (p.lip - 0.05) * p.nozzle, f"little of a lip: {sum(q.Volume for q in lips):.1f} mm3")
+    gap = r.lid.distToShape(Part.makeCompound([q.common(Part.makeBox(999, 999, p.lip - 0.1, V(-500, -500, p.parting + 0.1))) for q in lips]))[0]
+    expect(0.08 < gap < p.clearance + 0.05, f"{gap:.2f} mm between the lip and the lid")
 
 
 def rounded_as_asked(r, p, wire, expect):
@@ -280,11 +308,14 @@ def check(name, wire, variant):
         most = roofs if p.pins or p.nuts or p.socket_head or p.open_slots and n == "base" or p.hooks and not p.snaps and p.slots_inside and n else 0
         o = overhang(s, up)
         expect(o - most < 0.05, f"{n} overhang {o - most:.2f} mm2")
-        expect(common(inner, s) < 0.01, f"{n} intrudes {common(inner, s):.3f}")
+        stops = 35 if n == "lid" and p.outside_snap and p.slots and not p.lip else 0.01  # two small ribs
+        expect(common(inner, s) < stops, f"{n} intrudes {common(inner, s):.3f}")
     if not p.lidless:
         expect(common(r.base, r.lid) < 0.02, f"base and lid collide {common(r.base, r.lid):.3f}")
     if p.gasket > 0:
         expect(common(r.base, r.gasket) < 0.02 and common(inner, r.gasket) < 0.01, "gasket collides")
+    if p.lip:
+        lip_fits(r, p, wire, expect)
     if p.corner:
         rounded_as_asked(r, p, wire, expect)
     if p.hooks:

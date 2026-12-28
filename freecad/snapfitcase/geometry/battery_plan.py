@@ -36,6 +36,7 @@ def shared(p, split=0.0, ceiling=0.0, drop=0.0):
         top=p.top, gasket=p.gasket, clearance=p.clearance, engagement=p.engagement, tab_width=p.tab_width,
         tab_spacing=p.tab_spacing, hooks=True, pins=p.pins, latch_count=p.latch_count, flat_latch=p.flat_latch, screw_diameter=p.screw,
         screw_length=p.latch_screw_length, nut_clearance=p.nut_clearance, teardrop=True, hinge_angle=90.0,
+        lip=p.lip if p.hinged or p.closure == SCREWS else 0.0, lip_width=p.lip_width,
     )
 
 

@@ -11,8 +11,8 @@ from .geometry.outline import Outline
 from .geometry.screws import counted, usual_insert
 from .geometry.shell import Params
 from .parameters import (
-    FASTENERS, FLAT, HIDDEN, HOOKS, INSERT, LATCH_COUNT, LATCH_STYLE, NUT_CLEARANCE, NUTS, PINS, PRINTING, READ_ONLY, SCREW_DIAMETER, SCREW_HEAD,
-    SCREW_LENGTH, SLOTS, SLOTTED, SNAP_ENGAGEMENT, SOCKET, TABS, USUAL_INSERT, WALLS, Parameter,
+    FASTENERS, FLAT, HIDDEN, HOOKS, INSERT, LATCH_COUNT, LATCH_STYLE, LIP_PARAMETERS, NUT_CLEARANCE, NUTS, PINS, PRINTING, READ_ONLY, SCREW_DIAMETER,
+    SCREW_HEAD, SCREW_LENGTH, SLOTS, SLOTTED, SNAP_ENGAGEMENT, SOCKET, TABS, USUAL_INSERT, WALLS, Parameter,
 )
 
 SNAP, CLIPS, LATCHES, SPRINGS, SCREWS = CLOSURES = ["Snap tabs", "Separate clips", "Hooks and latches", "Hinge and spring catch", "Screws"]
@@ -121,7 +121,8 @@ def shell(obj, **more):
         **parameters.values(
             obj, nozzle="NozzleDiameter", layer="LayerHeight", clearance="FitClearance",
             side="SideWallThickness", corner="CornerRadius", bottom="BottomThickness",
-            top="TopThickness", gasket="GasketThickness", engagement="SnapEngagement", tab_width="TabWidth", tab_spacing="TabSpacing",
+            top="TopThickness", gasket="GasketThickness", lip="LipHeight", lip_width="LipWidth",
+            engagement="SnapEngagement", tab_width="TabWidth", tab_spacing="TabSpacing",
             hinge_side="HingeSide", screw_count="LidScrewCount", latch_count="LatchCount", screw_diameter="ScrewDiameter", screw_length="ScrewLength",
             nut_clearance="NutClearance", teardrop="TeardropHoles",
         ),
@@ -179,7 +180,7 @@ class ShellCase(Case):
         return obj.Closure in SCREWED
 
     def enabled(self, obj):
-        return {"SnapEngagement": obj.Closure != CLIPS}
+        return {"SnapEngagement": obj.Closure != CLIPS, **dict.fromkeys(LIP_PARAMETERS, obj.GasketThickness.Value <= 0)}
 
 
 class OutlineCase(ShellCase):
@@ -242,6 +243,7 @@ class OutlineCase(ShellCase):
             **shown,
             "SplitHeight": closure not in (COVER, OPEN, *SLIDING),
             **dict.fromkeys(("TopThickness", "GasketThickness"), closure != OPEN),
+            **dict.fromkeys(LIP_PARAMETERS, closure not in (COVER, OPEN, *SLIDING)),
             "BareSide": closure == COVER,
             "ExitSide": self.sideways(obj),
             "TabWidth": tabs,

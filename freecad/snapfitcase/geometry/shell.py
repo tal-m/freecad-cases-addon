@@ -27,6 +27,8 @@ class Params:
     tab_width: float
     tab_spacing: float
     corner: float = 0.0  # radius of the upright edges outside, zero for as round as the wall is thick
+    lip: float = 0.0  # height of the one on the base's rim, if there is no gasket
+    lip_width: float = 0.0  # zero for the usual one
     clips: bool = False
     hooks: bool = False  # a hinge along one side, latches opposite
     slots: bool = False  # hinge: tongues on the lid in slots behind it, instead of hooks
@@ -179,7 +181,7 @@ def note_rounding(outline, result):
 
 def check_printing(p):
     """What every kind of case needs to be printable."""
-    need_not_negative(Gasket_thickness=p.gasket, Fit_clearance=p.clearance, Corner_radius=p.corner)
+    need_not_negative(Gasket_thickness=p.gasket, Fit_clearance=p.clearance, Lip_height=p.lip, Lip_width=p.lip_width, Corner_radius=p.corner)
     need(p.layer <= 0.8 * p.nozzle + 1e-6, "Layer height should be at most 80% of the nozzle diameter.")
     for name, value in (("Bottom", p.bottom), ("Top", p.top)):
         need(value >= 2 * p.layer - 1e-6, f"{name} thickness must be at least two layers.")

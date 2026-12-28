@@ -5,12 +5,13 @@ from . import assembly, naming, parameters
 from .case import Case, size_text
 from .geometry import battery_case
 from .geometry.batteries import (
-    BARE, BATTERIES, CLOSURES, COVER, CURVED, EDGES, HINGE_LATCH, HINGED, LIDLESS, NUBS, SCREWED, SNAPPED, BatteryParams, contact_defaults, is_sealable,
+    BARE, BATTERIES, CLOSURES, COVER, CURVED, EDGES, HINGE_LATCH, HINGED, LIDLESS, NUBS, SCREWED, SCREWS, SNAPPED, BatteryParams,
+    contact_defaults, is_sealable,
 )
 from .geometry.screws import usual_insert
 from .parameters import (
-    FASTENERS, FLAT, INSERT, INSERTS, LATCH_COUNT, LATCH_STYLE, NUT_CLEARANCE, NUTS, PRINTING, READ_ONLY, SCREW_DIAMETER, SCREW_HEAD, SCREW_LENGTH,
-    SLOTTED, SNAP_ENGAGEMENT, SOCKET, TABS, WALLS, Parameter,
+    FASTENERS, FLAT, INSERT, INSERTS, LATCH_COUNT, LATCH_STYLE, LIP_PARAMETERS, NUT_CLEARANCE, NUTS, PRINTING, READ_ONLY, SCREW_DIAMETER, SCREW_HEAD,
+    SCREW_LENGTH, SLOTTED, SNAP_ENGAGEMENT, SOCKET, TABS, WALLS, Parameter,
 )
 
 CUSTOM = "Custom"
@@ -270,7 +271,10 @@ class BatteryCase(CellCase):
         return super().uses(obj, part) and (part != "Gasket" or is_sealable(obj.Closure, obj.CoverOpening))
 
     def enabled(self, obj):
-        return {"GasketThickness": is_sealable(obj.Closure, obj.CoverOpening)}
+        return {
+            "GasketThickness": is_sealable(obj.Closure, obj.CoverOpening),
+            **dict.fromkeys(LIP_PARAMETERS, obj.GasketThickness.Value <= 0),
+        }
 
     def shown(self, obj):
         closure = obj.Closure
@@ -284,6 +288,7 @@ class BatteryCase(CellCase):
             "DividerHeight": cell["DividerHeight"] and closure != CURVED,
             **dict.fromkeys(("WireDiameter", "WireHole"), wires),
             **dict.fromkeys(("TopThickness", "GasketThickness"), lid),
+            **dict.fromkeys(LIP_PARAMETERS, hinged or closure == SCREWS),
             "CoverOpening": cover,
             **dict.fromkeys(("HingeEdge", "HingeStyle"), hinged),
             **dict.fromkeys(("CurvedTabs", "OpenSlots"), hinged and obj.HingeStyle == SLOTS),
@@ -304,7 +309,7 @@ class BatteryCase(CellCase):
             **parameters.values(
                 obj, length_total="CaseLength", width_total="CaseWidth", height_total="CaseHeight", wire="WireDiameter", wire_hole="WireHole",
                 side="SideWallThickness", corner="CornerRadius", bottom="BottomThickness", top="TopThickness", gasket="GasketThickness",
-                nozzle="NozzleDiameter",
+                lip="LipHeight", lip_width="LipWidth", nozzle="NozzleDiameter",
                 layer="LayerHeight", clearance="FitClearance", closure="Closure", edge="HingeEdge", bare="CoverOpening",
                 engagement="SnapEngagement", tab_width="TabWidth", tab_spacing="TabSpacing", screw="ScrewDiameter", screw_length="ScrewLength",
                 insert_hole="InsertHole", insert_length="InsertLength", nut_clearance="NutClearance", latch_count="LatchCount",

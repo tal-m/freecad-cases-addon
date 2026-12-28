@@ -79,7 +79,8 @@ def build(outline, holes, p, named, result):
         p.cells, side=shell.side, bottom=shell.bottom, floor=shell.bottom, top=shell.top, gasket=0.0, tab_length=0.0, wire_hole=0.0,
         nozzle=n, layer=shell.layer, clearance=shell.clearance, engagement=shell.engagement, tab_width=shell.tab_width,
         tab_spacing=shell.tab_spacing, slots=shell.slots or shell.slots_inside, pins=shell.pins,
-        corner=shell.corner, curved_tabs=shell.curved_tabs, open_slots=shell.open_slots, latch_screw_length=shell.screw_length,
+        corner=shell.corner, lip=shell.lip, lip_width=shell.lip_width,
+        curved_tabs=shell.curved_tabs, open_slots=shell.open_slots, latch_screw_length=shell.screw_length,
         nut_clearance=shell.nut_clearance,
     )
     p = replace(p, route=POSTS, holder=0.0, cells=replace(cells, closure=OPEN, side=max(1.2, 3 * n)) if p.layout == ONE_LID else cells)

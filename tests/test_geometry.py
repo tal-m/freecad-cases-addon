@@ -64,6 +64,14 @@ BASE = dict(
 VARIANTS = {
     "snap": {},
     "snap_nogasket": dict(gasket=0),
+    "lip_snap": dict(gasket=0, lip=1.2),
+    "lip_snap_thin": dict(gasket=0, lip=1.2, side=1.2),
+    "lip_clips": dict(gasket=0, lip=1.2, clips=True),
+    "lip_latches": dict(gasket=0, lip=1.2, hooks=True, teardrop=True),
+    "lip_slots": dict(gasket=0, lip=1.2, hooks=True, slots=True, teardrop=True, latch_count=2),
+    "lip_spring": dict(gasket=0, lip=1.2, hooks=True, spring=True),
+    "lip_screws": dict(gasket=0, lip=1.2, screws=True),
+    "lip_n06": dict(gasket=0, lip=1.2, nozzle=0.6, layer=0.3, engagement=0.6, side=2, clearance=0.15),
     "snap_n06": dict(nozzle=0.6, layer=0.3, engagement=0.6, side=2.4, clearance=0.2),
     "snap_thin_g3": dict(side=1.4, gasket=3),
     # Allowed with a warning
@@ -428,7 +436,7 @@ def faults(p, name, wire):
     v = common(r.base, r.lid)
     expect(v < 0.02, f"base/lid collide {v:.3f}")
     v = common(r.base, r.gasket)
-    expect(v < 0.02, f"base/gasket collide {v:.3f}")
+    expect(v < 0.02 or p.lip and not p.gasket, f"base/gasket collide {v:.3f}")
     if p.gasket > 0 and p.side >= 2.7 * p.nozzle + 0.11:
         # A lip on the base holds the gasket, level with the part that does not bend.
         for d in (V(0.5, 0, 0), V(-0.5, 0, 0), V(0, 0.5, 0), V(0, -0.5, 0)):

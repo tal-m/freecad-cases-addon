@@ -95,7 +95,14 @@ WALLS = [
     Parameter("BottomThickness", "Case", 1.2, "Bottom thickness", "Bottom thickness"),
     Parameter("TopThickness", "Case", 1.2, "Top thickness", "Top thickness"),
     Parameter("GasketThickness", "Case", 0.0, "Gasket thickness", "Thickness of the closed gasket; zero for no gasket"),
+    Parameter(
+        "LipHeight", "Case", 1.2, "Lip height",
+        "Without a gasket: height of a lip on the inner edge of the base's rim, which goes into a recess in the lid; 0 for none. "
+        "In a thin lid it is lower",
+    ),
+    Parameter("LipWidth", "Case", 0.0, "Lip width (0 = usual)", "Thickness of that lip; 0 for two lines, or less in a thin side wall"),
 ]
+LIP_PARAMETERS = "LipHeight", "LipWidth"
 PRINTING = [
     Parameter("NozzleDiameter", "Printing", 0.4, "Nozzle diameter", "Nozzle diameter"),
     Parameter("LayerHeight", "Printing", 0.2, "Layer height", "Layer height"),

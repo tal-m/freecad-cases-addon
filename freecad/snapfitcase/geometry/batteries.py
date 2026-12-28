@@ -139,6 +139,8 @@ class BatteryParams:
     layer: float = 0.2
     clearance: float = 0.15
     corner: float = 0.0  # radius of the upright edges outside, zero for as round as the wall is thick
+    lip: float = 0.0  # height of the one on the base's rim, if there is no gasket
+    lip_width: float = 0.0
     floor: float = 0.0  # set by build(): the bottom thickness before raising the floor
     # Closure
     closure: str = SCREWS

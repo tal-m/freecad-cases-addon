@@ -66,7 +66,7 @@ def basics():
     expect(all(o.isValid() for o in doc.Objects), "everything recomputes cleanly")
     expect(len(doc.TopologicalSortedObjects) == len(doc.Objects), "no dependency cycles")
     expect(near(base.Shape.BoundBox.XLength, 64), "base is outline plus walls")
-    expect(near(base.Shape.BoundBox.ZMin, -1.2) and near(base.Shape.BoundBox.ZMax, 15), "base heights")
+    expect(near(base.Shape.BoundBox.ZMin, -1.2) and near(base.Shape.BoundBox.ZMax, 15 + 1.2), "base heights, with the lip")
     expect(all(b.TypeId == "PartDesign::Body" and b in asm.Group for b in (base, lid, gasket, clip)), "bodies in assembly")
 
     sk.setDatum("Length", App.Units.Quantity("90 mm"))
@@ -77,10 +77,10 @@ def basics():
     case.setExpression("TotalHeight", "Outline.Constraints.Width / 2 + 15 mm")
     case.setExpression("SplitHeight", "TotalHeight * 0.5")
     doc.recompute()
-    expect(near(case.TotalHeight.Value, 35) and near(base.Shape.BoundBox.ZMax, 17.5), "formulas drive heights")
+    expect(near(case.TotalHeight.Value, 35) and near(base.Shape.BoundBox.ZMax, 17.5 + 1.2), "formulas drive heights")
     sk.setDatum("Width", App.Units.Quantity("50 mm"))
     doc.recompute()
-    expect(near(base.Shape.BoundBox.ZMax, 20), "formulas follow the sketch")
+    expect(near(base.Shape.BoundBox.ZMax, 20 + 1.2), "formulas follow the sketch")
     case.NozzleDiameter = 0.6
     case.LayerHeight = 0.3
     expect(doc.recompute() and near(case.SnapEngagement.Value, 0.6), "default formula: engagement follows nozzle")

@@ -62,6 +62,7 @@ face disappears, for example because a sketch line is deleted, FreeCAD marks the
 | Side wall, bottom, top thickness | Wall thicknesses, added outside the enclosed volume |
 | Corner radius | *Every kind of case:* of the outside corners between straight sides. 0 for the usual rounding, which follows from the wall thickness. The inside stays as it is, so the radius is limited to what the wall allows, about twice its thickness at a right angle; a note says when it is |
 | Gasket thickness | Thickness when closed; 0 means no gasket |
+| Lip height, width | *Without a gasket, where the lid lies on the rim; every kind of case:* a [lip](#lip) on the inner edge of the base's rim that goes into a recess in the lid. Height 1.2 mm by default, 0 for none; width 0 is two lines, or less in a thin wall |
 | Nozzle diameter, layer height | Used to size walls, tabs and the gasket lip |
 | Fit clearance | Gap per side between mating parts |
 | Closure type | See [Closures](#closures). Those that the outline has no suitable sides for are greyed out |
@@ -512,6 +513,20 @@ they are loose. If the snap is too weak or strong, change **Snap engagement**.
 Snap tabs open by pushing up on the skirt's lower edge, one side at a time. Clips slide on
 along the wall and wedge tight; push them back the same way to release. Push the pad of a spring catch in to open it. To open a
 flat latch, put a fingertip behind its free end and pull; one with a lip opens by pulling the lip outward.
+
+## Lip
+
+Without a gasket, a lip on the inner edge of the base's rim goes into a recess in the lid's wall. It
+centres the lid and covers the gap, and takes no room inside the case.
+
+![The base with its lip, the lid with the recess, and both closed](docs/lip.png)
+
+- The lip and what is left of the lid's wall beside it are each at least one line wide, so it needs a side
+  wall of two lines plus the fit clearance. A thin lid makes it lower.
+- Under a hinged lid it ends about 12 mm before the hinge, or the lid could not turn. It also leaves room for snaps inside the wall. The recess ends there too,
+  which keeps the lid from being pulled forward off its hinge.
+- With a gasket there is no room for it. Then a lid with the hinge style *Slots* and an outside snap has two small ribs
+  inside the front wall instead, which reach about 3 lines plus the gasket's thickness into the base.
 
 ## Limits
 

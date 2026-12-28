@@ -101,6 +101,10 @@ VARIANTS = {
     "middle_nuts": (board(100, 80, 4, more=[(35, 47)]), "AA", 4, {}, dict(nuts=True)),
     "two_holes": (board(80, 50, 4, 4.3, corners=2), "C", 1, {}, {}),
     "d_cells": (board(120, 80, 5, 4.3), "D", 2, {}, dict(nuts=True)),
+    "lip": (board(70, 50, 3.5), "AA", 2, dict(lip=1.2), {}),
+    "lip_slots": (board(70, 50, 3.5), "AA", 2, dict(lip=1.2, hooks=True, outside_snap=True, slots=True), {}),
+    "slots_stops": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, hooks=True, outside_snap=True, slots=True), {}),
+    "lip_in": (board(70, 50, 3.5), "AA", 2, dict(lip=1.2, slots_inside=True, **INSIDE), {}),
     "corner": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, corner=4.0), {}),
     "corner_small": (board(70, 50, 3.5), "AA", 2, dict(corner=0.5, **HOOKS), {}),
     "corner_in": (board(70, 50, 3.5), "AA", 2, dict(corner=4.0, slots_inside=True, **INSIDE), {}),
@@ -339,8 +343,12 @@ def check(name, spec):
             q.translate(UP * step)
         for n, s in unit:
             expect(common(q, s) < 0.02, f"lid hits {n} when opened by {step}: {common(q, s):.2f}")
-    if p.shell.hooks and not (p.shell.spring or p.shell.inside_snap or p.shell.inside_spring):
+    if p.shell.hooks and not (p.shell.spring or p.shell.inside_snap or p.shell.inside_spring or p.shell.outside_snap):
         latch_works(r, p, expect)
+    if p.shell.outside_snap:
+        out = r.hooks[0].placement.Rotation.multVec(V(0, -1, 0))
+        for d in (-1.0, 1.0):
+            expect(common(r.base, moved(r.lid, out * d)) > 0.3, f"the lid shifts {d:+.0f} mm off its hinge")
     if p.shell.inside_snap:
         inside_snaps(r, p, expect)
     if p.shell.inside_spring:
