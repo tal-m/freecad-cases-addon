@@ -143,6 +143,8 @@ class BatteryParams:
     edge: str = "Back"  # with the hinge
     bare: str = "Bottom"  # side of the box that the cover leaves bare, and leaves by
     slots: bool = False  # tongues on the lid in slots in the wall, instead of hooks outside
+    curved_tabs: bool = False  # the tabs and slots are bent around the line that the lid turns about
+    open_slots: bool = False  # they go through the wall, which is thinner for that
     pins: bool = False  # hinge on screws instead
     engagement: float = 0.4
     tab_width: float = 12.0

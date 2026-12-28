@@ -8,7 +8,7 @@ always at the back (+Y).
 import math
 from dataclasses import dataclass, replace
 
-from . import latches, pivots
+from . import latches, lid_screws, pivots
 from .batteries import (
     COVER, CURVED, HINGE_IN, HINGE_LATCH, HINGE_OUT, HINGE_SCREW, HINGE_SPRING, LIDLESS, OPEN, SCREWS, SLIDING,
 )
@@ -70,7 +70,8 @@ def pocket_depth(p):
 
 def raised_wall(p):
     """(rim below the lid's edge, thickness of the wall with the slots behind it)"""
-    return (p.side if p.gasket > 0 else 2 * p.nozzle + p.clearance), Tongue(p).wall(p.nozzle)
+    wall = Tongue(p).wall
+    return max(p.side if p.gasket > 0 else 2 * p.nozzle + p.clearance, p.side - wall), wall
 
 
 def sliding_rail(p, head):
@@ -178,11 +179,11 @@ def plans(p, lay, inner, head, exit_beside):
     around = (wall,) * 4
     if p.closure in SLIDING:
         wide = max(wall, sliding_rail(p, head)[1] + c * math.sqrt(2) + 2 * p.nozzle)
-        zone = 2 * head.radius if head else 0.0
-        found = [Plan(inner.grown(right=zone), (wide,) * 4)]
-        if head:
-            found.append(Plan(inner.grown(front=zone, back=zone), (wide,) * 4, True))
-        return found
+        if not head:
+            return [Plan(inner, (wide,) * 4)]
+        # The screw is in the end wall, or in a corner beside the batteries.
+        thicker = max(0.0, 2 * lid_screws.end_radius(p, head) - wide)
+        return [Plan(inner.grown(right=thicker), (wide,) * 4), Plan(inner.grown(back=2 * head.radius), (wide,) * 4, True)]
     if p.closure == OPEN:
         return [Plan(inner, around)]
     if p.closure == CURVED:

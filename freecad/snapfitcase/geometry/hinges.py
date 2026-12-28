@@ -20,6 +20,7 @@ from .shell import gasket_room
 from .solids import UP, V, need, need_split, placed, upside_down, wall_prism
 
 BEVEL = 1.5  # of the wall at a slot hinge
+ARC_STEPS = 6  # straight pieces of a curved tongue
 ALONG_X = App.Rotation(V(0, 1, 0), 90)  # turns the axis of a motion, Z, along the wall
 
 
@@ -285,7 +286,10 @@ def _knuckle(p, z, edge, embed):
 
 @dataclass
 class Tongue:
-    """Its sloping top is what it leaves the slot along when the front of the lid is raised."""
+    """Its sloping top is what it leaves the slot along when the front of the lid is raised.
+
+    If curved, its underside and the slot's floor are arcs around the axis.  Both face up when printed.
+    """
 
     long: float
     thin: float  # at its end
@@ -293,6 +297,7 @@ class Tongue:
 
     def __init__(self, p):
         self.long, self.thin, self.play = 3 * p.nozzle, 2 * p.layer, math.sqrt(2) * p.clearance
+        self.curved, self.open, self.gap, self.nozzle = p.curved_tabs, p.open_slots, p.clearance, p.nozzle
 
     @property
     def crest(self):
@@ -311,7 +316,8 @@ class Tongue:
     @property
     def most(self):
         """How high the wall with the slots may be, so that the lid's back wall can turn over it."""
-        return self.axis(0)[1] + self.axis(0)[0]
+        most = sum(self.axis(0))
+        return min(most, self.crest + self.wall - 2 * self.nozzle) if self.open else most  # a thin wall's edge would be sharp
 
     def above(self, wall):
         """What is higher than this turns past a wall of that thickness, and most high."""
@@ -335,17 +341,32 @@ class Tongue:
         high = z - math.sqrt((z - 0.05) ** 2 - (wall - out) ** 2)
         return [(out - 0.3, 0), (wall, high), (wall + 50, high), (wall + 50, -1), (out - 0.3, -1)]
 
+    def _arc(self, start, below, first, last):
+        """Points from first to last (out from the slot's wall), this far below the way of the tongue's underside."""
+        out, z = self.axis(0)
+        steps = [first + (last - first) * i / ARC_STEPS for i in range(ARC_STEPS + 1)]
+        return [(start + x, z - math.sqrt((z + below) ** 2 - (x - out) ** 2)) for x in steps]
+
     def profile(self, start, embed):
         long, thin = self.long, self.thin
+        if self.curved:
+            arc = self._arc(start, 0.0, -self.gap, long)
+            return [(-embed, arc[0][1]), *arc, (start + long, thin), (-embed, thin + long + start + embed)]
         return [(-embed, 0), (start, 0), (start + long, 0.2), (start + long, thin), (-embed, thin + long + start + embed)]
 
     def slot(self, start):
-        end = start + self.long + 0.3
-        return [(start - 0.01, -0.3), (end, -0.3), (end, self.thin + self.play - 0.3), (start - 0.01, self.lip + 0.01)]
+        end, roof = start + self.long + 0.3, self.thin + self.play - 0.3
+        far = end + 1 if self.open else end
+        floor = self._arc(start, self.gap, -0.01, far - start) if self.curved else [(start - 0.01, -0.3), (far, -0.3)]
+        # What is above an opening starts with a bridge one line wide, rather than with an edge in the air.
+        line = self.nozzle
+        above = [(far, roof + line), (end - line, roof + line)] if self.open else [(end, roof)]
+        return [*floor, *above, (start - 0.01, self.lip + 0.01)]
 
-    def wall(self, nozzle):
+    @property
+    def wall(self):
         """Thickness of a wall with the slots in it."""
-        return max(self.long + 0.3 + 2 * nozzle, BEVEL + 2 * nozzle)
+        return self.long + 0.3 if self.open else max(self.long + 0.3, BEVEL) + 2 * self.nozzle
 
 
 def _slots(p, result, hooks):
@@ -356,7 +377,7 @@ def _slots(p, result, hooks):
     space = half + c + 0.1
     wide = space + 2 * n
     embed = max(t.sag for t in hooks) * (wide / half) ** 2 + 0.4
-    outer = c + tongue.wall(n)
+    outer = c + tongue.wall
     crest = tongue.crest
     high = max(crest, min(crest + BEVEL, p.roof - p.parting))
     low = -max(0.3, g) - 2 * n

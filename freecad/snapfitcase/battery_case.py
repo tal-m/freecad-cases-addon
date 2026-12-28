@@ -10,7 +10,7 @@ from .geometry.batteries import (
 from .geometry.screws import usual_insert
 from .parameters import (
     FASTENERS, FLAT, INSERT, INSERTS, LATCH_COUNT, LATCH_STYLE, NUT_CLEARANCE, NUTS, PRINTING, READ_ONLY, SCREW_DIAMETER, SCREW_HEAD, SCREW_LENGTH,
-    SNAP_ENGAGEMENT, SOCKET, TABS, WALLS, Parameter,
+    SLOTTED, SNAP_ENGAGEMENT, SOCKET, TABS, WALLS, Parameter,
 )
 
 CUSTOM = "Custom"
@@ -106,6 +106,7 @@ CLOSING = [
         "Hooks outside: on the lid, under ledges on the outside. Slots inside: tabs on the lid go into slots "
         "in the wall, and nothing sticks out. Screws outside: the lid stays on, and turns on a screw and nut in each hinge",
     ),
+    *SLOTTED,
     SCREW_DIAMETER.but(tip=SCREW_DIAMETER.tip + " It fills in the usual insert size"),
     SCREW_LENGTH.but(setting="LidScrewLength"),
     SCREW_HEAD.but(setting="LidScrewHead"),
@@ -285,6 +286,7 @@ class BatteryCase(CellCase):
             **dict.fromkeys(("TopThickness", "GasketThickness"), lid),
             "CoverOpening": cover,
             **dict.fromkeys(("HingeEdge", "HingeStyle"), hinged),
+            **dict.fromkeys(("CurvedTabs", "OpenSlots"), hinged and obj.HingeStyle == SLOTS),
             "ScrewDiameter": screwed or pivots,
             **dict.fromkeys(("ScrewLength", "ScrewHead", "ScrewInto"), screwed),
             **dict.fromkeys(("InsertHole", "InsertLength"), screwed and obj.ScrewInto == INSERTS),
@@ -309,6 +311,8 @@ class BatteryCase(CellCase):
             ),
             channels=obj.Connections == CHANNELS,
             slots=obj.HingeStyle == SLOTS,
+            curved_tabs=obj.CurvedTabs,
+            open_slots=obj.OpenSlots,
             pins=obj.HingeStyle == PINS,
             socket_head=obj.ScrewHead == SOCKET,
             nuts=obj.ScrewInto == NUTS,

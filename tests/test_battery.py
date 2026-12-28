@@ -69,6 +69,9 @@ VARIANTS = {
     "left": dict(kind="AAA", count=3, edge="Left end", **WIRES),
     "right_slots": dict(count=2, edge="Right end", slots=True, gasket=1.6, **WIRES),
     "slots_n06": dict(kind="C", count=1, slots=True, **N06),
+    "slots_curved": dict(count=2, slots=True, curved_tabs=True, open_slots=True),
+    "slots_curved_n06": dict(kind="C", count=1, slots=True, curved_tabs=True, **N06),
+    "slots_open_n06": dict(kind="C", count=1, slots=True, open_slots=True, edge="Right end", gasket=1.8, **N06, **WIRES),
     # Wanted outside sizes
     "big": dict(count=2, length_total=125, width_total=85, height_total=45, gasket=1.6),
     "long": dict(count=1, length_total=130, slots=True, **WIRES),
@@ -98,7 +101,7 @@ def turn(a):
 
 
 def lay_split(p, lay):
-    return battery_plan.levels(p if p.sealable else replace(p, gasket=0.0), lay, lid_screws.head(p)).split
+    return battery_plan.levels(p if p.sealable else replace(p, gasket=0.0), lay, lid_screws.head(p) if p.closure in b.SCREWED else None).split
 
 
 def lay_side(p, lay):
@@ -137,6 +140,9 @@ def check(name, p):
     for n, s, u in (("base", r.base, up), ("lid", r.lid, pull or up * -1), ("gasket", r.gasket, up), ("clip", r.clip, up)):
         expect(s.isValid() and len(s.Solids) == 1 and s.isClosed(), f"{n} not a valid solid")
         o = overhang(s, u)
+        if p.open_slots and n == "base":  # bridges one line wide over the slots
+            lines = [f for f in s.Faces if f.normalAt(0, 0).z < -0.99 and p.nozzle * 4 < f.Area < p.nozzle * (p.tab_width + 2)]
+            o -= sum(f.Area for f in lines if min(f.BoundBox.XLength, f.BoundBox.YLength) < p.nozzle + 0.01)
         # Short roofs: over nut pockets and sunk screw heads.
         roofs = 0
         for f in s.Faces:
@@ -391,7 +397,7 @@ def check(name, p):
         tip = top - head.recess - p.screw_length
         R = head.radius
         near_base, near_lid = local(r.base), local(r.lid)
-        x1 = near_base.BoundBox.XMax - R
+        x1 = near_base.BoundBox.XMax - (lid_screws.end_radius(p, head) if p.closure == b.SLIDE_SCREW else R)
         side = [near_base.BoundBox.YMin + R]
         if p.closure == b.SLIDE_SCREW:
             side = screw_place(near_lid, x1, top)

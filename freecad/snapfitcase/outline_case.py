@@ -12,7 +12,7 @@ from .geometry.screws import counted, usual_insert
 from .geometry.shell import Params
 from .parameters import (
     FASTENERS, FLAT, HIDDEN, HOOKS, INSERT, LATCH_COUNT, LATCH_STYLE, NUT_CLEARANCE, NUTS, PINS, PRINTING, READ_ONLY, SCREW_DIAMETER, SCREW_HEAD,
-    SCREW_LENGTH, SLOTS, SNAP_ENGAGEMENT, SOCKET, TABS, USUAL_INSERT, WALLS, Parameter,
+    SCREW_LENGTH, SLOTS, SLOTTED, SNAP_ENGAGEMENT, SOCKET, TABS, USUAL_INSERT, WALLS, Parameter,
 )
 
 SNAP, CLIPS, LATCHES, SPRINGS, SCREWS = CLOSURES = ["Snap tabs", "Separate clips", "Hooks and latches", "Hinge and spring catch", "Screws"]
@@ -53,6 +53,7 @@ CLOSING = [
         "With slots inside: the lid's back is level with that of the base, with a gap at each slot for the lid to turn. "
         "Otherwise the base is higher along the whole back, and the lid stands in front of that",
     ),
+    *(p.but(group=HINGE) for p in SLOTTED),
     LATCH_COUNT.but(group=HINGE),
     LATCH_STYLE.but(group=HINGE),
     SCREW_DIAMETER.but(group=HINGE, tip=SCREW_DIAMETER.tip + " Each latch takes two screws and nuts, and each hinge on screws one"),
@@ -125,11 +126,17 @@ def shell(obj, **more):
         ),
         **kind(obj.Closure, obj.HingeStyle),
         flush_back=obj.FlushBack,
+        **slotted(obj, obj.HingeStyle == SLOTS_INSIDE),
         flat_latch=obj.LatchStyle == FLAT,
         screws_inside=obj.Closure == SCREWS and obj.LidScrewPlaces == FLUSH,
         lid_screw_length=obj.LidScrewLength.Value,
         **lid_screws(obj),
     )
+
+
+def slotted(obj, inside):
+    """The fields for slots inside a wall."""
+    return dict(curved_tabs=inside and obj.CurvedTabs, open_slots=inside and obj.OpenSlots)
 
 
 def lid_screws(obj):
@@ -158,7 +165,7 @@ class ShellCase(Case):
         pivots = latch or hinged and obj.HingeStyle == PINS
         nuts = obj.LidScrewInto == NUTS
         return {
-            HINGE: hinged, "FlushBack": obj.HingeStyle == SLOTS_INSIDE,
+            HINGE: hinged, **dict.fromkeys(("FlushBack", "CurvedTabs", "OpenSlots"), obj.HingeStyle == SLOTS_INSIDE),
             "LatchCount": obj.Closure in (LATCHES, SPRINGS), "LatchStyle": latch, **dict.fromkeys(PIVOT_PARAMETERS, pivots),
             "NutClearance": pivots or self.screwed(obj) and nuts,
             LID_SCREWS: self.screwed(obj), **dict.fromkeys(("LidInsertHole", "LidInsertLength"), not nuts),

@@ -279,6 +279,11 @@ def shared_closures():
     joints.update(doc)
     behind = lambda part: part.Shape.BoundBox.YMax
     expect(case.isValid() and case.FlushBack and near(behind(doc.Lid), behind(doc.Base)), "with slots inside the lid is flush with the base")
+    thick = behind(doc.Base)
+    case.CurvedTabs = case.OpenSlots = True
+    joints.update(doc)
+    expect(case.isValid() and behind(doc.Base) < thick - 0.7, "slots through the wall make it thinner")
+    case.CurvedTabs = case.OpenSlots = False
     case.FlushBack = False
     joints.update(doc)
     expect(case.isValid() and behind(doc.Lid) < behind(doc.Base) - 1, "unless that is turned off")

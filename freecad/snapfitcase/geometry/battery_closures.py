@@ -127,10 +127,11 @@ def _sliding(box):
     lid = slab(0.0, 0.0).common(outer)
     result.lid_motion = App.Placement(V(), hinges.ALONG_X)
     if head:
-        at = end - head.radius, s.y1 - head.radius if box.plan.beside else middle
-        base_cuts, lid_cuts = lid_screws.cuts(p, head, [at], split, top, result)
+        radius = lid_screws.end_radius(p, head)
+        at = end - radius, s.y1 - head.radius if box.plan.beside else middle
+        base_cuts, lid_cuts = lid_screws.cuts(p, head, [at], split, top, result, nut_turn=math.pi / 2)
         base, lid = base.cut(base_cuts), lid.cut(lid_cuts)
-        grip = s.x1 - 6 - 2 * head.radius
+        grip = end - 2 * radius - 6
     else:
         base, lid, root = _end_snap(box, base, lid, thick, top, end - side / 2, middle, min(12.0, 1.2 * half) / 2)
         grip = root - 4

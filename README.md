@@ -155,9 +155,13 @@ must turn freely. A drop of thread locker keeps the nuts in place.
 - **Spring catch:** a spring on the lid clicks into a housing on the outside of the base. It needs no
   screws. Push the pad in to open it. Its spring is a straight one. For the V-shaped one of the battery
   cases, choose *Hinge and inside spring catch*.
-- **Slots inside** the wall make it about 1 mm thicker at the hinge, and nothing sticks out. The back of the lid is
+- **Slots inside** the wall make it 1 to 2.5 mm thicker at the hinge, and nothing sticks out. The back of the lid is
   flush with that of the base, apart from a gap at each slot for the lid to turn. Turn off *Lid flush with the base at the back* to
   have the base higher along the whole back instead, with the lid in front of that.
+  - *Slots go through the wall* makes the back thinner: without a gasket 2.5 instead of 3.3 mm with a 0.4 mm nozzle, and 3.5 instead of 4.7 mm with
+    a 0.6 mm one. Small openings show at the back. The wall above each starts with a bridge as long as the tab is wide.
+  - *Curved hinge tabs* bends the tabs and the floors of the slots around the line that the lid turns about, to lead it along that line.
+    The curve is only one layer high with a 0.6 mm nozzle and 0.3 mm layers.
 
 ## Battery cases
 
@@ -203,7 +207,7 @@ There are three ways to connect the case:
 | Wire diameter, wire hole | *Wire channels:* for the trenches, and the hole in the end wall |
 | Total length, width, height | Outside size, with latches and everything else except the solder tabs. 0 for the smallest; the panel shows the actual size beside the field |
 | Hinge edge | Back or front (along the batteries), or the left or right end |
-| Hinge style | Hooks outside, tabs on the lid that go into slots in the wall, or screws outside |
+| Hinge style | Hooks outside, tabs on the lid that go into slots in the wall, or screws outside. For curved tabs, and slots through the wall, see [Hinge styles](#hinge-styles-and-spring-catch) |
 | Top thickness | The lid gets thicker where a screw head needs it |
 | Screw length | Without the head for a socket cap, with it for a countersunk screw |
 | Insert hole, length | Follow the screw diameter; check your inserts' data sheet |
@@ -320,7 +324,7 @@ A board case can have snap tabs, clips, latches, spring catches or screws like a
 - **Hinge and inside spring catch:** the V-shaped spring of the battery cases, in a pocket in that wall; push its pad in to
   open. The wall is about 5 mm thicker.
 - **Slots inside**, a hinge style for all of these: the slots are in the wall, which is
-  about 1 mm thicker. With inside snaps, prefer another hinge style if you open the case often: the lid swings forward on
+  1 to 2.5 mm thicker. With inside snaps, prefer another hinge style if you open the case often: the lid swings forward on
   its slots, so the snaps bend more. A note gives the strain.
 
 ### Batteries beside the board

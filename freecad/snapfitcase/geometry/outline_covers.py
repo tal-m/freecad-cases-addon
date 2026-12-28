@@ -108,17 +108,18 @@ def _sideways(outline, p, result):
     head = lid_screws.head(cells) if p.slide_screw else None
     total, wall = p.total_height, p.side
     to_back = _to(90, angle)
-    outside, start = outline.turned(to_back).squared(2 * head.radius if head else 0.0)
     if p.drawer:
         to = to_back
+        outside, start = outline.turned(to_back).squared()
         cover = wall + p.clearance + sleeve(cells)
         reach = (cover + DRAWER_GRIP, cover + DRAWER_GRIP, cover, wall + DRAWER_PLATE)
         level = Levels(total, total, total, total + p.clearance + p.top, under=p.clearance + sleeve(cells))
     else:
         to = _to(0, angle)  # a lid slides along X
-        outside = outside.turned(_to(0, 90))
         thick, rail = sliding_rail(cells, head)
         wall = max(wall, rail + p.clearance * math.sqrt(2) + 2 * p.nozzle)
+        outside, start = outline.turned(to_back).squared(max(0.0, 2 * lid_screws.end_radius(cells, head) - wall) if head else 0.0)
+        outside = outside.turned(_to(0, 90))
         reach = (wall,) * 4
         level = Levels(total, total, total, total + thick)
         result.shell = replace(p, side=wall, top=thick)

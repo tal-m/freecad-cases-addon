@@ -25,6 +25,7 @@ def as_batteries(p, closure=None):
     kinds = {HINGE_IN: p.inside_snap, HINGE_SPRING: p.inside_spring, HINGE_OUT: p.outside_snap, HINGE_SCREW: p.hinge_screws, HINGE_LATCH: True}
     return BatteryParams(
         diameter=0.0, length=0.0, closure=closure or next(kind for kind, on in kinds.items() if on), slots=p.slots_inside, pins=p.pins,
+        curved_tabs=p.curved_tabs, open_slots=p.open_slots,
         side=p.side, bottom=p.bottom, floor=p.bottom, top=p.top, gasket=p.gasket, nozzle=p.nozzle, layer=p.layer, clearance=p.clearance,
         engagement=p.engagement, tab_width=p.tab_width, tab_spacing=p.tab_spacing, screw=p.screw, screw_length=p.lid_screw_length,
         socket_head=p.socket_head, nuts=p.nuts, insert_hole=p.insert_hole, insert_length=p.insert_length, nut_clearance=p.nut_clearance,

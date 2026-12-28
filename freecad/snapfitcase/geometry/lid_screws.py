@@ -42,6 +42,12 @@ def head(p):
     return Head(diameter, max(grip, diameter / 2 + 0.2 + wall), recess, lid)
 
 
+def end_radius(p, head):
+    """Half the thickness of an end wall with a screw in it: a nut from below lies flat along the wall."""
+    grip = nut_size(p.screw)[0] / 2 + p.nut_clearance + 2 * p.nozzle if p.nuts else head.radius
+    return max(grip, head.diameter / 2 + 0.2 + 2 * p.nozzle)
+
+
 def _nut_corner(p):
     return corner_radius(nut_size(p.screw)[0] + 2 * p.nut_clearance)
 
@@ -64,12 +70,13 @@ def post_low(p, head, parting, top):
     return (_nut_seat(p, _tip(p, head, top)) - nut_slot(p.screw) if p.nuts else _below_insert(p, parting)) - SHELF
 
 
-def cuts(p, head, centres, parting, top, result, sides=None):
+def cuts(p, head, centres, parting, top, result, sides=None, nut_turn=0.0):
     """(cuts in the base, cuts in the lid) for screws at these places.
 
-    sides: the direction, in degrees, from which each nut goes in; from below if not given"""
+    sides: the direction, in degrees, from which each nut goes in; from below if not given, and
+    then nut_turn is the direction, in radians, of a corner of the nuts"""
     tip = _tip(p, head, top)
-    in_base = _nut_cuts(p, head, tip, parting) if p.nuts else _insert_cuts(p, tip, parting, result)
+    in_base = _nut_cuts(p, head, tip, parting, nut_turn) if p.nuts else _insert_cuts(p, tip, parting, result)
     base = [cut for (x, y), side in zip(centres, sides or [None] * len(centres)) for cut in in_base(x, y, side)]
     lid = [cut for x, y in centres for cut in _head_cuts(p, head, x, y, parting, top)]
     count, size = len(centres), f"M{p.screw:g} x "
@@ -94,7 +101,7 @@ def _lowest(p):
     return -p.bottom + max(0.8, 2 * p.layer)
 
 
-def _nut_cuts(p, head, tip, parting):
+def _nut_cuts(p, head, tip, parting, turn):
     """The nuts go into pockets that are open below, or into slots."""
     bed, radius = -p.bottom, clearance_radius(p.screw, p.clearance)
     seat = _nut_seat(p, tip)
@@ -107,7 +114,7 @@ def _nut_cuts(p, head, tip, parting):
             _need_tip(p, tip - 0.5, _lowest(p))
             blind = cylinder(x, y, tip - 0.5, seat, radius)
             return [blind, *nut_from_side(x, y, side, p.screw, p.nut_clearance, seat, parting + 1, radius, p.layer, head.radius + 1)]
-        return bridged_hole(hexagon(x, y, _nut_corner(p), bed - 1, seat), x, y, seat, parting + 1, radius, p.layer)
+        return bridged_hole(hexagon(x, y, _nut_corner(p), bed - 1, seat, turn), x, y, seat, parting + 1, radius, p.layer)
 
     return at
 

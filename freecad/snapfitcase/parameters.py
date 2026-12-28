@@ -112,6 +112,19 @@ LATCH_STYLE = Parameter(
     "Flat: level with its mounts, opened with a finger behind its end. Pull lip: a lip that sticks out",
 )
 LATCH_COUNT = Parameter("LatchCount", "Closure", 1, "Number of latches or catches", "Number of latches or spring catches opposite the hinge")
+# For hinge slots inside a wall
+SLOTTED = [
+    Parameter(
+        "CurvedTabs", "Closure", False, "Curved hinge tabs",
+        "The tabs and the slots' floors are bent around the line that the lid turns about, to lead the lid along it. "
+        "The curve is slight: one layer high with a 0.6 mm nozzle and 0.3 mm layers",
+    ),
+    Parameter(
+        "OpenSlots", "Closure", False, "Slots go through the wall",
+        "The back wall is about as much thinner as three or four lines are wide, and small openings show at the back",
+    ),
+]
+
 TABS = [
     Parameter("TabWidth", "Closure", 12.0, "Tab, clip or hook width", "Width of each tab, clip or hook"),
     Parameter("TabSpacing", "Closure", 40.0, "Approximate spacing", "Approximate distance between tabs, clips or hooks"),

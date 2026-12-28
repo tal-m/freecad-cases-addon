@@ -18,6 +18,7 @@ from test_geometry import BASE, OUTLINES, common, holding, moved, overhang, pinn
 
 from freecad.snapfitcase.geometry import outline_case
 from freecad.snapfitcase.geometry.outline import Outline
+from freecad.snapfitcase.geometry.screws import nut_size
 from freecad.snapfitcase.geometry.shell import Params
 from freecad.snapfitcase.geometry.solids import CaseError
 
@@ -64,10 +65,19 @@ VARIANTS = {
     "flush_screws": dict(hooks=True, hinge_screws=True, slots_inside=True, flush_back=True, gasket=0),
     "flush_n06": dict(hooks=True, inside_spring=True, slots_inside=True, flush_back=True, gasket=0, **N06),
     "flush_low": dict(hooks=True, inside_spring=True, slots_inside=True, flush_back=True, gasket=0, total_height=22),
+    "curved": dict(hooks=True, inside_snap=True, slots_inside=True, flush_back=True, gasket=0, curved_tabs=True),
+    "curved_n06": dict(hooks=True, inside_spring=True, slots_inside=True, flush_back=True, gasket=0, curved_tabs=True, **N06),
+    "curved_recessed": dict(hooks=True, slots_inside=True, curved_tabs=True),
+    "open": dict(hooks=True, inside_snap=True, slots_inside=True, flush_back=True, gasket=0, open_slots=True),
+    "open_recessed": dict(hooks=True, hinge_screws=True, slots_inside=True, open_slots=True),
+    "open_low": dict(hooks=True, inside_spring=True, slots_inside=True, flush_back=True, gasket=0, open_slots=True, total_height=22),
+    "open_curved_n06": dict(hooks=True, inside_spring=True, slots_inside=True, flush_back=True, gasket=0, curved_tabs=True, open_slots=True, **N06),
+    "open_thick": dict(hooks=True, inside_snap=True, slots_inside=True, flush_back=True, gasket=0, open_slots=True, curved_tabs=True, side=4),
     "slide": dict(slide=True, gasket=0),
     "slide_side1": dict(slide=True, exit_side=1, gasket=0),
     "slide_n06": dict(slide=True, gasket=0, **N06),
     "slide_screw": dict(slide=True, slide_screw=True, gasket=0),
+    "slide_screw_n06": dict(slide=True, slide_screw=True, gasket=0, **N06),
     "slide_nuts": dict(slide=True, slide_screw=True, nuts=True, socket_head=True, gasket=0),
     "cover": dict(cover=True),
     "cover_nogasket": dict(cover=True, gasket=0),
@@ -106,11 +116,12 @@ def hinged(r, p, wire, expect):
     if p.pins:
         r = pinned(r, p, expect)
     m = r.lid_motion
-    out = UP.cross(m.Rotation.multVec(UP))  # away from the hinge; a hook near a round corner may be a degree off
+    out = UP.cross(m.Rotation.multVec(UP))  # out of the wall with the hinge; a hook near a round corner may be a degree off
     if out.dot(r.hooks[0].placement.Rotation.multVec(V(0, -1, 0))) < 0:
         out = out * -1
     if p.slots_inside:
         back_is_closed(r, p, wire, out, expect)
+        slots_end(r, p, out, expect)
     front = min(v.Point.dot(out) for v in r.base.Vertexes)
     expect(90 <= r.lid_angle <= (180 if p.pins else 110), f"lid angle {r.lid_angle:.0f}")
     expect(holding(r.base, moved(r.lid, UP * 0.6)) > 0.1, "the hinge does not hold the lid")
@@ -146,6 +157,15 @@ def back_is_closed(r, p, wire, out, expect):
         expect(abs(far(r.lid) - far(r.base)) < 0.01, f"the lid's back is not flush: {far(r.lid) - far(r.base):.2f}")
 
 
+def slots_end(r, p, out, expect):
+    """The slots go through the back wall, or do not."""
+    back = max(v.Point.dot(out) for v in r.base.Vertexes)
+    for t in r.hooks:
+        at = t.placement.Base
+        inside = V(at.x, at.y, p.parting + 2 * p.layer) + out * (back - at.dot(out) - 0.1)  # the wall's outer face
+        expect(r.base.isInside(inside, 1e-4, False) != p.open_slots, "a slot does not go through" if p.open_slots else "a slot is open at the back")
+
+
 def screw_way(r, p, expect):
     """There are holes for the screws, and something to hold on to."""
     top = r.lid.BoundBox.ZMax
@@ -169,6 +189,11 @@ def sliding(r, p, wire, expect):
         expect(deepest(hit, UP) <= limit, f"lid hits {deepest(hit, UP):.2f} deep sliding {d}")
     if not p.slide_screw:
         expect(holding(r.base, moved(r.lid, way * 0.8)) > 0.1, "snap does not hold")
+    if p.slide_screw:
+        ahead = lambda shape: max(v.Point.dot(way) for v in shape.Vertexes)
+        thick, least = ahead(r.base) - ahead(Outline(wire).prism(0, 0, 1)), nut_size(p.screw)[0] + 0.3 + 4 * p.nozzle
+        expect(thick < least + 1.6, f"the wall with the screw is {thick:.1f} mm thick")
+        print(f"     end wall {thick:.2f} mm")
     opening = Outline(wire).prism(-0.01, p.total_height - 0.5, p.total_height + 0.01)
     expect(common(opening, r.base) < 0.01, "the opening is not free")
 
@@ -223,7 +248,7 @@ def check(name, wire, variant):
     for n, (s, up) in parts.items():
         expect(s.isValid() and len(s.Solids) == 1 and s.isClosed(), f"{n} is not a valid solid")
         roofs = sum(f.Area for f in s.Faces if f.Surface.TypeId == "Part::GeomPlane" and f.normalAt(0, 0).dot(up) < -0.5 and f.Area < 25)
-        most = roofs if p.pins or p.nuts or p.socket_head or p.hooks and not p.snaps and p.slots_inside and n else 0
+        most = roofs if p.pins or p.nuts or p.socket_head or p.open_slots and n == "base" or p.hooks and not p.snaps and p.slots_inside and n else 0
         o = overhang(s, up)
         expect(o - most < 0.05, f"{n} overhang {o - most:.2f} mm2")
         expect(common(inner, s) < 0.01, f"{n} intrudes {common(inner, s):.3f}")
