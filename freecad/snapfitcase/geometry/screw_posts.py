@@ -264,7 +264,7 @@ def build(outline, p, result, blanks):
     seat, posts = head(p), result.posts
     need_total(seat.lid - (p.roof - p.parting), p.total_height, "these screw heads at this split height")
     result.tabs = [post.tab for post in posts]
-    result.skin = skin.outline() if isinstance(skin, Rect) else skin
+    result.skin = skin.outline(p.rounding) if isinstance(skin, Rect) else skin
 
     # The heads are as far above the lid's edge as their inserts ask for, or as low as possible for nuts.
     under = seat.lid - seat.recess

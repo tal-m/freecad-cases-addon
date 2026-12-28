@@ -22,7 +22,8 @@ What is built from them:
   board_faces (planes and lines to measure from), board_rim (base and lid: those of an outline case),
   and a battery case without lid
 - rain_cover: a cover that slides over any shape, from hull (the shell around it)
-- cutouts: openings and posts in the walls of any of these
+- cutouts: openings in the walls of any of these, and posts; from holders (brackets, loops for wires,
+  strain relief)
 
 Conventions: a case is printed and described floor down, with Z from the base to the lid, and all
 sizes are in mm.  Profiles along a wall are lists of (out, z): `out` is the distance outward from

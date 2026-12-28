@@ -31,6 +31,8 @@ def build(outline, p, result):
         outside = outline.beveled(d, low, top, rise, top=True)
         inside = outline.beveled(d - lip, low, top, rise, top=True)
         ring = ring.fuse(outside.cut(inside))
+        if outline.rounding:  # at very round corners the wall is thinner than the lip leans in
+            ring = ring.cut(outline.prism(0, z - 1, top + 1))
     result.gasket = finished(ring, "gasket")
     if p.gasket > 0 and retained:
         # Starts inside the wall so that the two really merge.

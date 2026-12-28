@@ -232,7 +232,7 @@ def _pieces(outline, sources):
     return pieces
 
 
-def _walls(names, pieces, prefix, d):
+def _walls(names, pieces, prefix, d, outline):
     """Name the walls that are d outside the outline."""
     walls = names.free(Face.upright)
     found = defaultdict(list)
@@ -247,8 +247,8 @@ def _walls(names, pieces, prefix, d):
             found[f"{prefix}_{best[1]}"].append(f)
     if d > 0:  # round corners between two of them
         for piece, following in zip(pieces, pieces[1:] + pieces[:1]):
-            corner = piece.corner(following)
-            found[f"{prefix}_{piece.name}_{following.name}"] += [f for f in walls if f.kind == "Cylinder" and f.convex and _around(f, corner, d)]
+            centre, radius = outline.corner_arc(piece.corner(following), d)
+            found[f"{prefix}_{piece.name}_{following.name}"] += [f for f in walls if f.kind == "Cylinder" and f.convex and _around(f, centre, radius)]
     for name, faces in found.items():
         names.give(name, [f for f in faces if f.index not in names.names])
 
@@ -276,7 +276,7 @@ def for_outline(result, p, outline, sources, more=(), skin=None):
     anchors = list(more) + fasteners + _along_walls("Hook", result.hooks, HERE, 4)
     box = outline.face.BoundBox
     pieces, outer = _pieces(outline, sources), _pieces(skin or outline, sources)
-    maps = {"clip": _alone(result.clip)}
+    maps = {"clip": alone(result.clip)}
     for part in ("base", "lid", "gasket"):
         q = Names(getattr(result, part))
         if part == "lid":
@@ -290,8 +290,8 @@ def for_outline(result, p, outline, sources, more=(), skin=None):
         if part == "base":
             q.level("Floor", 1, _at(0))
             q.level("Rim", 1, _at(p.split_height))
-        _walls(q, outer, "Outer", part == "lid" and result.lid_wall or p.side)
-        _walls(q, pieces, "Inner", 0.0)
+        _walls(q, outer, "Outer", part == "lid" and result.lid_wall or p.side, skin or outline)
+        _walls(q, pieces, "Inner", 0.0, outline)
         q.details(anchors, Rect(box.XMin, box.XMax, box.YMin, box.YMax))
         maps[part] = q.map()
     return maps
@@ -345,7 +345,7 @@ def for_batteries(result, p, parts=("base", "lid", "gasket")):
     anchors = _along_walls("Latch", result.tabs, result.turn, 12, inside) + _along_walls("Hook", result.hooks, result.turn, 4, inside)
     anchors += _in_cells(p, lay, HERE, lay.rim + 0.1)
     walls = [(name, SIDES[name], edge) for name, edge in (("Front", -lay.y0), ("Back", lay.y1), ("Left", -lay.x0), ("Right", lay.x1))]
-    maps = {"clip": _alone(result.clip)}
+    maps = {"clip": alone(result.clip)}
     for part in parts:
         q = Names(getattr(result, part))
         low, high = q.shape.BoundBox.ZMin, q.shape.BoundBox.ZMax
@@ -367,16 +367,16 @@ def for_batteries(result, p, parts=("base", "lid", "gasket")):
         if part == "base":
             for name, out, edge in walls:
                 q.plane("Inner" + name, out * -1, lambda f: abs(-f.offset - edge) < NEAR)
-        _round_corners(q, inside)
+        _round_corners(q, inside, max(2.0, p.side))
         q.details(anchors, inside)
         maps[part] = q.map()
     return maps
 
 
-def _round_corners(names, inside):
+def _round_corners(names, inside, reach):
     for sx, side, x in ((-1, "Left", inside.x0), (1, "Right", inside.x1)):
         for sy, face, y in ((-1, "Front", inside.y0), (1, "Back", inside.y1)):
-            here = lambda f: (f.centre.x - x) * sx >= -2 and (f.centre.y - y) * sy >= -2
+            here = lambda f: (f.centre.x - x) * sx >= -reach and (f.centre.y - y) * sy >= -reach
             names.give(face + side, names.free(lambda f: f.kind == "Cylinder" and f.convex and f.upright() and here(f)))
 
 
@@ -408,12 +408,12 @@ def for_board(result, p):
     more = posts + ribs + fingers
     if p.beside:
         more += _in_cells(result.cells, result.layout, result.turn, 99) + _beside(result)
-    ring, skin = result.inside.outline(), result.main.outline()
+    ring, skin = result.inside.outline(), result.main.outline(p.shell.rounding)
     sides = list(zip(("Front", "Right", "Back", "Left"), result.inside.wire().Edges))
     maps = for_outline(result, result.shell, ring, sides, more, skin)
-    maps["tray"] = _alone(result.tray) if p.beside else _for_tray(result, p, fingers)
+    maps["tray"] = alone(result.tray) if p.beside else _for_tray(result, p, fingers)
     box = result.battery_box
-    maps["battery_lid"] = for_batteries(box, result.cells, ("lid",))["lid"] if box else _alone(result.battery_lid)
+    maps["battery_lid"] = for_batteries(box, result.cells, ("lid",))["lid"] if box else alone(result.battery_lid)
     return maps
 
 
@@ -501,7 +501,7 @@ def for_openings(shape, before, spots, top=None):
     return q.map()
 
 
-def _alone(shape):
+def alone(shape):
     """A clip or latch, in its own frame."""
     q, box = Names(shape), shape.BoundBox
     q.details([Anchor("Side", HERE, (box.XMin, box.YMin, box.ZMin), (box.XMax, box.YMax, box.ZMax))], Rect(0, 0, 0, 0))

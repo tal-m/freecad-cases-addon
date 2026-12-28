@@ -12,7 +12,7 @@ import Part
 from Sketcher import Constraint
 
 from . import openings
-from .geometry.cutouts import BEVELLED, GRILL, OPEN, SKIN
+from .geometry.cutouts import BEVELLED, CUT, GRILL, OPEN, POSTS, SKIN
 from .geometry.solids import UP, V, CaseError
 
 ROTATIONS = ["0", "90", "180", "270"]
@@ -206,7 +206,7 @@ def apply(obj, name=None, rotation=None):
     if name:
         preset = PRESETS[name]
         sketch.Preset, obj.Style = name, preset.style
-        obj.CirclesAre = openings.POSTS if preset.holes else openings.CUT
+        obj.CirclesAre = POSTS if preset.holes else CUT
         obj.PostFastener = openings.SELF_TAPPING  # there is rarely room for inserts beside a display
         if preset.holes:
             obj.PostHeight = preset.post

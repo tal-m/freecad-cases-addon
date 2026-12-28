@@ -6,6 +6,7 @@ from dataclasses import dataclass, field, replace
 import FreeCAD as App
 import Part
 
+from .outline import Rounding
 from .solids import TooLow, need, need_not_negative, wall_prism
 
 
@@ -25,6 +26,7 @@ class Params:
     engagement: float
     tab_width: float
     tab_spacing: float
+    corner: float = 0.0  # radius of the upright edges outside, zero for as round as the wall is thick
     clips: bool = False
     hooks: bool = False  # a hinge along one side, latches opposite
     slots: bool = False  # hinge: tongues on the lid in slots behind it, instead of hooks
@@ -66,6 +68,11 @@ class Params:
     teardrop: bool = False  # pointed screw holes, and nut pockets with a corner at the top
     hinge_angle: float = None  # direction of the hinge side, if already known
     latch_drop: float = 0.0  # the latches' own parting plane lies this far below the lid's
+
+    @property
+    def rounding(self):
+        """For the Outlines of the case."""
+        return Rounding(self.corner, self.side) if self.corner > 0 else None
 
     @property
     def snaps(self):
@@ -164,9 +171,15 @@ def join(outline, p, result, blanks, reach, base=(), lid=(), base_cuts=(), lid_c
     result.lid = blanks.lid.fuse(list(lid)).cut([blanks.dome, roof, *lid_cuts])
 
 
+def note_rounding(outline, result):
+    note = outline.rounding_note()
+    if note:
+        result.warnings.append(note)
+
+
 def check_printing(p):
     """What every kind of case needs to be printable."""
-    need_not_negative(Gasket_thickness=p.gasket, Fit_clearance=p.clearance)
+    need_not_negative(Gasket_thickness=p.gasket, Fit_clearance=p.clearance, Corner_radius=p.corner)
     need(p.layer <= 0.8 * p.nozzle + 1e-6, "Layer height should be at most 80% of the nozzle diameter.")
     for name, value in (("Bottom", p.bottom), ("Top", p.top)):
         need(value >= 2 * p.layer - 1e-6, f"{name} thickness must be at least two layers.")

@@ -16,7 +16,7 @@ from .battery_closures import Box
 from .battery_plan import BESIDE, Levels, Plan, pocket_depth, raised_wall
 from .hinges import Tongue, straight_sides
 from .outline import Sampled, profile, stretching_line
-from .shell import Result, check_printing
+from .shell import Result, check_printing, note_rounding
 from .solids import UP, V, finished, need, need_total, placeholder
 
 
@@ -26,7 +26,7 @@ def as_batteries(p, closure=None):
     return BatteryParams(
         diameter=0.0, length=0.0, closure=closure or next(kind for kind, on in kinds.items() if on), slots=p.slots_inside, pins=p.pins,
         curved_tabs=p.curved_tabs, open_slots=p.open_slots,
-        side=p.side, bottom=p.bottom, floor=p.bottom, top=p.top, gasket=p.gasket, nozzle=p.nozzle, layer=p.layer, clearance=p.clearance,
+        side=p.side, corner=p.corner, bottom=p.bottom, floor=p.bottom, top=p.top, gasket=p.gasket, nozzle=p.nozzle, layer=p.layer, clearance=p.clearance,
         engagement=p.engagement, tab_width=p.tab_width, tab_spacing=p.tab_spacing, screw=p.screw, screw_length=p.lid_screw_length,
         socket_head=p.socket_head, nuts=p.nuts, insert_hole=p.insert_hole, insert_length=p.insert_length, nut_clearance=p.nut_clearance,
     )
@@ -71,6 +71,7 @@ def build(outline, p):
     """The Result for the Outline of the hollow."""
     result = Result(shell=p)
     check_printing(p)
+    note_rounding(outline, result)
     if p.slots_inside:
         need_total(p.parting + Tongue(p).crest - p.roof, p.total_height, "slots at this split height")
     angle = p.hinge_angle

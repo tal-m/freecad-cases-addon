@@ -20,7 +20,7 @@ def hinge_angle(room, shell):
 def skin(room, shell):
     """The Rect that is one side wall inside the outside of the case, for that of the hollow."""
     if shell.screws and shell.screws_inside:
-        return screw_posts.arrange(room.outline(), shell)[1]
+        return screw_posts.arrange(room.outline(shell.rounding), shell)[1]
     if not shell.in_walls:
         return room
     to = App.Placement(V(), App.Rotation(UP, 90 - hinge_angle(room, shell)))
@@ -32,4 +32,4 @@ def build(room, shell):
     """The Result for a Rect of the hollow."""
     if not shell.in_walls:
         return outline_case.build(room.wire(), shell)
-    return outline_rim.build(room.outline(), replace(shell, hinge_angle=hinge_angle(room, shell)))
+    return outline_rim.build(room.outline(shell.rounding), replace(shell, hinge_angle=hinge_angle(room, shell)))

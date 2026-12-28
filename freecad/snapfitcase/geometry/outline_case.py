@@ -8,7 +8,7 @@ import FreeCAD as App
 
 from . import clips, gasket, hinges, latches, outline_covers, outline_rim, screw_posts, springs
 from .outline import Outline, place_tabs
-from .shell import Blanks, Result, check_printing, fitted
+from .shell import Blanks, Result, check_printing, fitted, note_rounding
 from .snaps import MAX_STRAIN, TARGET_STRAIN, length_for, percent, risk, strain
 from .solids import block, finished, need, need_positive, need_split, need_total, placed, placeholder
 
@@ -33,11 +33,12 @@ def build(wire, p):
     """Build all parts for a closed planar wire lying in the XY plane, on the inside of the bottom."""
     result = Result(shell=p)
     _check(p, result)
-    outline = Outline(wire)
+    outline = Outline(wire, rounding=p.rounding)
     if p.rim or p.full_height:
         made = (outline_rim if p.rim else outline_covers).build(outline, p)
         made.warnings = result.warnings + made.warnings
         return made
+    note_rounding(outline, result)
     blanks = Blanks(
         base=outline.prism(p.side, p.bed, p.split_height),
         hollow=outline.prism(0, 0, p.parting + 1),

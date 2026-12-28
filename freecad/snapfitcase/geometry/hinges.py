@@ -284,6 +284,9 @@ def _knuckle(p, z, edge, embed):
 # --------------------------------------------------------------------------
 
 
+LONGEST_BRIDGE = 5.0  # over a slot that is open at the back
+
+
 @dataclass
 class Tongue:
     """Its sloping top is what it leaves the slot along when the front of the lid is raised.
@@ -362,6 +365,19 @@ class Tongue:
         line = self.nozzle
         above = [(far, roof + line), (end - line, roof + line)] if self.open else [(end, roof)]
         return [*floor, *above, (start - 0.01, self.lip + 0.01)]
+
+    def pieces(self, half, gap):
+        """[(start, end)] of the tabs along the wall; gap: beside each in its slot.
+
+        The bridge over an open slot must be short, so there are several narrow ones instead of a wide one."""
+        if not self.open:
+            return [(-half, half)]
+        rib, whole = 2 * self.nozzle, 2 * (half + gap)
+        count = max(1, round((whole + rib) / (LONGEST_BRIDGE + rib)))
+        wide = min(LONGEST_BRIDGE, (whole - (count - 1) * rib) / count)
+        pitch, reach = (whole - wide) / max(1, count - 1), wide / 2 - gap
+        middles = [(i - (count - 1) / 2) * pitch for i in range(count)]
+        return [(middle - reach, middle + reach) for middle in middles]
 
     @property
     def wall(self):

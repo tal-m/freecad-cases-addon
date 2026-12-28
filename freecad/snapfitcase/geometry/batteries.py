@@ -9,6 +9,7 @@ import numpy as np
 import FreeCAD as App
 import Part
 
+from .outline import Rounding
 from .shell import Result
 
 # Largest diameter and length (mm) of common cylindrical batteries; lithium ones without a
@@ -137,6 +138,7 @@ class BatteryParams:
     nozzle: float = 0.4
     layer: float = 0.2
     clearance: float = 0.15
+    corner: float = 0.0  # radius of the upright edges outside, zero for as round as the wall is thick
     floor: float = 0.0  # set by build(): the bottom thickness before raising the floor
     # Closure
     closure: str = SCREWS
@@ -159,6 +161,11 @@ class BatteryParams:
     latch_count: int = 1
     flat_latch: bool = False
     latch_screw_length: float = 12.0  # and of the hinge's screws
+
+    @property
+    def rounding(self):
+        """For the Outlines of the case."""
+        return Rounding(self.corner, self.side) if self.corner > 0 else None
 
     @property
     def drawer(self):

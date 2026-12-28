@@ -80,8 +80,16 @@ class ViewProviderOpenings(ViewProviderCase):
             self.sketch = obj.Sketch
 
 
+class ViewProviderBracket(ViewProviderOpenings):
+    def claimChildren(self):
+        return []
+
+    def edit(self, vobj):
+        return panels.edit(vobj.Object.Openings)
+
+
 class Arranger:
-    """Adds and removes clips after a change made outside the panel, such as in a spreadsheet."""
+    """Adds and removes clips and brackets after a change made outside the panel, such as in a spreadsheet."""
 
     def __init__(self):
         self.waiting = set()

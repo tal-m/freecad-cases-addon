@@ -92,7 +92,7 @@ class Case(Proxy):
         obj.ClipMotion = result.clip_motion
         obj.Hardware = result.hardware
         obj.TabStrainPercent = round(100 * result.strain, 2)
-        notes = " ".join(warnings + result.warnings)
+        notes = " ".join(dict.fromkeys(warnings + result.warnings))
         if notes and notes != obj.Notes:
             App.Console.PrintWarning(f"{obj.Label}: {notes}\n")
         obj.Notes = notes

@@ -55,7 +55,7 @@ def _hinge_place(box):
     """The hinges.Side, on the straight part of the back."""
     s = box.plan.shell
     back = Rect(*box.back, s.y0, s.y1)
-    place = hinges.place(back.outline(), box.shared)
+    place = hinges.place(back.outline(box.p.rounding), box.shared)
     return place if box.outline.rect else replace(place, sampled=Sampled(box.outline.at(box.p.side)))
 
 
@@ -141,8 +141,10 @@ def _slotted(box, hooks):
     half = hooks[0].width / 2
     # Exactly along the wall: hooks near a rounded corner may be a degree off, which is too much here.
     along = App.Rotation(UP, 180)
-    everywhere = lambda profile, reach: [
-        placed(wall_prism(profile, -reach, reach), replace(t, placement=App.Placement(V(t.placement.Base.x, edge), along)), z) for t in hooks
+    space = c + 0.1  # beside a tab in its slot
+    everywhere = lambda profile, more: [
+        placed(wall_prism(profile, a - more, b + more), replace(t, placement=App.Placement(V(t.placement.Base.x, edge), along)), z)
+        for t in hooks for a, b in tongue.pieces(half, space)
     ]
     whole_length = lambda profile: turned(wall_prism(profile, -FAR, FAR), App.Placement(V(0, edge, z), along))
     crest, height = tongue.crest, top - z
@@ -159,7 +161,7 @@ def _slotted(box, hooks):
     beyond = lambda y: block(whole.x0 - 1, whole.x1 + 1, y, whole.y1 + 1, lev.split - 2, top + 1)
     raised, room = beyond(edge), [beyond(edge - c)]
     if box.shared.flush_back:
-        wide = half + c + 0.1 + 2 * p.nozzle
+        wide = half + space + 2 * p.nozzle
         at_slots = lambda reach, y, high: [
             block(t.placement.Base.x - reach, t.placement.Base.x + reach, y, whole.y1 + 1, lev.split - 2, high) for t in hooks
         ]
@@ -167,8 +169,8 @@ def _slotted(box, hooks):
         room = [*at_slots(wide + c + 0.3, edge - c, z + tongue.above(wall) + c), whole_length(tongue.heel(wall))]
     base = outline.prism(side, -p.bottom, lev.split).fuse(outline.prism(side, lev.split - 0.2, top).common(raised))
     lid = outline.prism(side, z, top).cut(room)
-    slots = everywhere(tongue.slot(0), half + c + 0.1) + [wall_bevel]
-    return base, lid, hinges.Hinge([], everywhere(tongue.profile(0, c + 0.6), half), slots), outline
+    slots = everywhere(tongue.slot(0), space) + [wall_bevel]
+    return base, lid, hinges.Hinge([], everywhere(tongue.profile(0, c + 0.6), 0.0), slots), outline
 
 
 def _latch_corners(box, whole):

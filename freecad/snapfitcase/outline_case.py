@@ -119,7 +119,8 @@ def shell(obj, **more):
     return Params(
         **more,
         **parameters.values(
-            obj, nozzle="NozzleDiameter", layer="LayerHeight", clearance="FitClearance", side="SideWallThickness", bottom="BottomThickness",
+            obj, nozzle="NozzleDiameter", layer="LayerHeight", clearance="FitClearance",
+            side="SideWallThickness", corner="CornerRadius", bottom="BottomThickness",
             top="TopThickness", gasket="GasketThickness", engagement="SnapEngagement", tab_width="TabWidth", tab_spacing="TabSpacing",
             hinge_side="HingeSide", screw_count="LidScrewCount", latch_count="LatchCount", screw_diameter="ScrewDiameter", screw_length="ScrewLength",
             nut_clearance="NutClearance", teardrop="TeardropHoles",
@@ -215,7 +216,7 @@ class OutlineCase(ShellCase):
             found.warnings.append("Holes inside the outline are ignored.")
         params = shell(obj, **parameters.values(obj, total_height="TotalHeight", split_height="SplitHeight"))
         params = replace(params, drawer=params.cover and obj.BareSide == SIDE, exit_side=obj.ExitSide)
-        outline = Outline(found.outer)
+        outline = Outline(found.outer, rounding=params.rounding)
         obj.Unsuitable = unsuitable(outline, params, obj.Closure)
         result = outline_case.build_high_enough(found.outer, params)
         obj.Frame = found.frame

@@ -15,6 +15,7 @@ import Part
 from .solids import UP, V, CaseError, need, polygon
 
 ARC_TOLERANCE = 0.02  # for replacing splines and ellipses by arcs
+THINNEST_CORNER = 0.58  # of a wall's thickness, at a round corner
 
 
 @dataclass
@@ -25,6 +26,33 @@ class Tab:
     width: float
     sag: float  # how far the wall falls away behind the origin
     flip: bool = False  # latch mounts mirrored along X, with the nuts at the other end
+
+
+@dataclass(frozen=True)
+class Rounding:
+    """How round the sharp corners of an outline are on the outside of the walls around it."""
+
+    radius: float
+    wall: float  # thickness of the wall whose outside has this radius
+
+    def at(self, d, limit=math.inf):
+        """The radius this far outside the outline."""
+        radius = min(self.radius, limit)
+        return radius + d - self.wall if d >= self.wall else radius * d / self.wall
+
+
+@dataclass
+class Corner:
+    """A sharp corner of an outline between two straight sides, that points outward."""
+
+    point: App.Vector
+    bisector: App.Vector  # outward
+    half: float  # of the angle by which the outline turns there
+    limit: float  # largest radius on the outside of the wall
+
+    def arc(self, d, radius):
+        """(centre, radius) of the wall's outside this far from the outline."""
+        return self.point + self.bisector * ((d - radius) / math.cos(self.half)), radius
 
 
 # --------------------------------------------------------------------------
@@ -58,10 +86,18 @@ def outline_face(wire):
     return face
 
 
+def _ends(edge):
+    """Its first and last point, along the wire that it is in."""
+    ends = [edge.valueAt(t) for t in (edge.FirstParameter, edge.LastParameter)]
+    return ends if edge.Orientation == "Forward" else ends[::-1]
+
+
 class Outline:
-    def __init__(self, wire, face=None):
+    def __init__(self, wire, face=None, rounding=None):
+        """rounding: a Rounding, or None for corners that are as round as the distance to the outline"""
         self.face = face or outline_face(wire)
-        self._grown = {}
+        self.rounding = rounding
+        self._grown, self._corners = {}, None
 
     def at(self, d):
         """The face enclosed by the outline grown by d."""
@@ -77,8 +113,81 @@ class Outline:
                 len(faces) == 1 and len(faces[0].Wires) == 1,
                 f"A gap in the outline is too narrow: the case walls need {2 * d:.1f} mm between facing sides.",
             )
-            self._grown[d] = faces[0]
+            self._grown[d] = self._rounded(faces[0], d) if self.rounding and d > 0 else faces[0]
         return self._grown[d]
+
+    @property
+    def corners(self):
+        """The Corners that a Rounding is for."""
+        if self._corners is None:
+            self._corners = self._find_corners()
+        return self._corners
+
+    def _find_corners(self):
+        wall = self.rounding.wall
+        sides = [(*_ends(e), e.Curve.TypeId == "Part::GeomLine") for e in self.face.OuterWire.OrderedEdges]
+        if sum(a.x * b.y - b.x * a.y for a, b, _line in sides) < 0:
+            sides = [(b, a, line) for a, b, line in reversed(sides)]  # counter-clockwise
+        found = []
+        for (a, b, one), (c, d, two) in zip(sides, sides[1:] + sides[:1]):
+            u, v = (b - a).normalize(), (d - c).normalize()
+            turn = math.atan2(u.cross(v).z, u.dot(v))
+            if not (one and two) or not 0.01 < turn < 3.1:
+                continue
+            cos, tan = math.cos(turn / 2), math.tan(turn / 2)
+            # The corner must stay thick enough, and leave something of the straight sides.
+            thick = wall * (1 / cos - THINNEST_CORNER) / (1 / cos - 1)
+            long = wall + 0.45 * min((b - a).Length, (d - c).Length) / tan
+            found.append(Corner(b, (u - v).normalize(), turn / 2, min(thick, long)))
+        return found
+
+    def corner_arc(self, point, d):
+        """(centre, radius) of the round corner this far outside the outline, for the point of a corner in it."""
+        corner = next((q for q in self.corners if q.point.isEqual(point, 1e-3)), None) if self.rounding else None
+        return corner.arc(d, self.rounding.at(d, corner.limit)) if corner else (point, d)
+
+    def _rounded(self, face, d):
+        """The grown face with other radii at the corners."""
+        edges = face.OuterWire.OrderedEdges
+        ends, arcs = [_ends(e) for e in edges], {}
+        for i, edge in enumerate(edges):
+            if edge.Curve.TypeId != "Part::GeomCircle" or abs(edge.Curve.Radius - d) > 1e-6:
+                continue
+            corner = next((q for q in self.corners if q.point.isEqual(edge.Curve.Center, 1e-4)), None)
+            if corner:
+                centre, radius = corner.arc(d, max(0.0, self.rounding.at(d, corner.limit)))
+                away = [(q - edge.Curve.Center).normalize() for q in ends[i]]
+                first, last = (centre + way * radius for way in away)
+                arcs[i] = first, centre + corner.bisector * radius, last, radius
+        if not arcs:
+            return face
+        for i, (first, _middle, last, _radius) in arcs.items():
+            ends[i - 1][1], ends[(i + 1) % len(edges)][0] = first, last
+        made = []
+        for i, edge in enumerate(edges):
+            if i in arcs:
+                first, middle, last, radius = arcs[i]
+                if radius > 1e-3:
+                    made.append(Part.Arc(first, middle, last).toShape())
+            elif edge.Curve.TypeId == "Part::GeomLine":
+                made.append(Part.makeLine(*ends[i]))
+            else:
+                made.append(edge)
+        return outline_face(Part.Wire(Part.sortEdges(made, 1e-4)[0]))
+
+    def rounding_note(self):
+        """What to tell if the corners cannot be as round as asked for, or None."""
+        if not self.rounding:
+            return None
+        if not self.corners:
+            return "The corner radius has no effect, as this outline has no sharp corners between straight sides."
+        least = min(q.limit for q in self.corners)
+        if self.rounding.radius <= least + 1e-6:
+            return None
+        return (
+            f"The corner radius is limited to {math.floor(10 * least + 1e-6) / 10:.1f} mm, or the walls would be too thin at the corners. "
+            "Thicker side walls allow more."
+        )
 
     @property
     def rect(self):
@@ -97,8 +206,8 @@ class Outline:
         if rect:  # exactly upright again, if it was turned that way
             box = rect_around(turned)
             if abs(box.wide * box.high - self.face.Area) < 1e-4:
-                return box.outline()
-        return Outline(None, turned)  # its edges are as clean as before
+                return box.outline(self.rounding)
+        return Outline(None, turned, self.rounding)  # its edges are as clean as before
 
     def flat(self, back):
         """(first, last x) of the longest straight stretch at the front (-Y) or back end, or None."""
@@ -121,24 +230,24 @@ class Outline:
         if front <= 0 and back <= 0:
             return self
         if self.rect:
-            return self.rect.grown(front=max(front, 0), back=max(back, 0)).outline()
+            return self.rect.grown(front=max(front, 0), back=max(back, 0)).outline(self.rounding)
         face = self.face
         for by, sign in ((front, -1), (back, 1)):
             if by > 0:
                 level = stretching_line(profile(face), sign)
                 need(level is not None, "This outline is too jagged to make room at that side; choose another side or closure.")
                 face = _stretched_at(face, level, sign * by)
-        return Outline(face.OuterWire)
+        return Outline(face.OuterWire, rounding=self.rounding)
 
     def squared(self, more=0.0):
         """(the Outline with its back end filled up to a rectangle of the full width, and longer by this;
         where the rectangle starts)"""
         box, start = self.bounds, square_from(profile(self.face))
         if self.rect:
-            return box.grown(back=more).outline(), start
+            return box.grown(back=more).outline(self.rounding), start
         end = Part.Face(Rect(box.x0, box.x1, start, box.y1 + more).wire())
         rest = self.face.common(_half(box, start, -1))
-        return Outline(_joined([*rest.Faces, end]).OuterWire), start
+        return Outline(_joined([*rest.Faces, end]).OuterWire, rounding=self.rounding), start
 
     def prism(self, d, z0, z1):
         face = self.at(d).copy()
@@ -147,6 +256,10 @@ class Outline:
 
     def beveled(self, d, z0, z1, bevel, top):
         """prism() with a 45 degree bevel around its top or bottom edge."""
+        if self.rounding and self.rounding.radius > 0 and any(self.rounding.at(d, q.limit) < bevel + 0.05 for q in self.corners):
+            # A bevel would use up corners that are this small, so it is made on sharp ones.
+            sharp = Outline(None, self.face, Rounding(0.0, d))
+            return sharp.beveled(d, z0, z1, bevel, top).common(self.prism(d, z0, z1)).Solids[0]
         solid = self.prism(d, z0, z1)
         z = z1 if top else z0
         rim = [e for e in solid.Edges if abs(e.BoundBox.ZMin - z) + abs(e.BoundBox.ZMax - z) < 1e-4]
@@ -221,8 +334,8 @@ class Rect:
     def wire(self):
         return polygon([V(self.x0, self.y0), V(self.x1, self.y0), V(self.x1, self.y1), V(self.x0, self.y1)])
 
-    def outline(self):
-        return Outline(self.wire())
+    def outline(self, rounding=None):
+        return Outline(self.wire(), rounding=rounding)
 
 
 def rect_around(shape):

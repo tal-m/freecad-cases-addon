@@ -303,7 +303,8 @@ class BatteryCase(CellCase):
             **cells(obj),
             **parameters.values(
                 obj, length_total="CaseLength", width_total="CaseWidth", height_total="CaseHeight", wire="WireDiameter", wire_hole="WireHole",
-                side="SideWallThickness", bottom="BottomThickness", top="TopThickness", gasket="GasketThickness", nozzle="NozzleDiameter",
+                side="SideWallThickness", corner="CornerRadius", bottom="BottomThickness", top="TopThickness", gasket="GasketThickness",
+                nozzle="NozzleDiameter",
                 layer="LayerHeight", clearance="FitClearance", closure="Closure", edge="HingeEdge", bare="CoverOpening",
                 engagement="SnapEngagement", tab_width="TabWidth", tab_spacing="TabSpacing", screw="ScrewDiameter", screw_length="ScrewLength",
                 insert_hole="InsertHole", insert_length="InsertLength", nut_clearance="NutClearance", latch_count="LatchCount",

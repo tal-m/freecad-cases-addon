@@ -11,7 +11,7 @@ from .batteries import CLOSURES, COVER, EDGES, HINGE_LATCH, HINGE_SPRING, SCREWE
 from .battery_layout import Layout
 from .battery_plan import DRAWER_GRIP, choose, levels, plans, shared, sleeve
 from .screws import counted
-from .shell import fitted
+from .shell import fitted, note_rounding
 from .solids import FAR, UP, V, block, finished, need, placeholder, turned, without
 
 
@@ -59,6 +59,7 @@ def _build(p):
         p=p, shared=shared(p, lev.split, lev.ceiling, lev.drop), lay=lay, levels=lev, plan=plan, inner=inner, head=head,
         cavity=block(inner.x0, inner.x1, inner.y0, inner.y1, 0, lev.top + 1), dome=_dome(p, lay, lev, to), result=result,
     )
+    note_rounding(box.outline, result)
     base, lid = battery_closures.build(box)
     if p.drawer and p.tabs_below:
         lid = lid.cut([turned(slot, to) for slot in battery_closures.drawer_tab_slots(box)])
@@ -68,7 +69,7 @@ def _build(p):
     if lay.channels and p.wire_hole > 0:
         base, lid = _let_wires_out(box, base, lid, full, to, sideways)
     result.base = base
-    gasket.build(battery_rim.gasket_ring(p, plan, inner).outline(), box.shared, result)
+    gasket.build(battery_rim.gasket_ring(p, plan, inner).outline(p.rounding), box.shared, result)
     result.base, result.lid = finished(result.base, "base"), finished(lid, "lid")
     if result.clip is None:
         result.clip, result.clip_placements = placeholder(), [App.Placement()]

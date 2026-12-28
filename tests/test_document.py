@@ -1040,6 +1040,84 @@ def cut_open():
     expect(openings.shell_under(doc.BottomOutline) is None and openings.shell_under(doc.Outline) is None, "outlines and loose sketches are not offered")
 
 
+def held_down():
+    """Brackets, wire loops and strain relief, with parts of their own"""
+    doc = App.newDocument("Held")
+    sk = board_sketch(doc, 70, 50)
+    doc.recompute()
+    case = board_case.create(doc, sk)
+    case.BoardToBottom, case.NozzleDiameter, case.LayerHeight = 25, 0.6, 0.3
+    joints.update(doc)
+    base = doc.Base
+    count = len(doc.Objects)
+
+    screen = openings.create(drawn(base, "Bottom", [(20, -35, 24, 14), (13, -28, 1.1), (51, -28, 1.1)]))
+    screen.CirclesAre, screen.HeldThickness = cutouts.HOLD, 4
+    joints.update(doc)
+    body = doc.getObject("Bracket")
+    expect(body is not None and all(o.isValid() for o in doc.Objects), f"a bracket {[(o.Name, o.getStatusString()) for o in doc.Objects if not o.isValid()]}")
+    expect(body in base.getParentGeoFeatureGroup().Group and body.Placement.isSame(base.Placement, 1e-6), "in the assembly, where it belongs")
+    expect(len(body.Shape.Solids) == 1 and body.Shape.common(base.Shape).Volume < 1e-3, "one part, free of the base")
+    expect("2 screws M2 x" in screen.Hardware and not screen.Notes, f"{screen.Hardware} {screen.Notes}")
+    expect(len(doc.TopologicalSortedObjects) == len(doc.Objects), "no dependency cycles")
+    low = lambda: body.Shape.BoundBox.ZMin
+    before = low()
+    screen.HeldThickness = 4.5
+    joints.update(doc)
+    expect(near(low() - before, 0.5), f"it follows the thickness of the part: {low() - before:.2f}")
+
+    cable = openings.create(drawn(base, "Front", [(35, -12, 2.5)]))
+    cable.CirclesAre = cutouts.RELIEF
+    wires = openings.create(drawn(base, "Right", [(20, -8, 1.5), (30, -8, 1.5)]))
+    wires.CirclesAre = cutouts.LOOPS
+    joints.update(doc)
+    clamp = doc.getObject("Clamp")
+    expect(clamp is not None and clamp.Shape.common(base.Shape).Volume < 1e-3 and not cable.Notes and not wires.Notes, f"a clamp and loops {cable.Notes} {wires.Notes} {cable.Hardware}")
+    expect(all(o.isValid() for o in doc.Objects) and len(base.Shape.Solids) == 1, "all valid")
+    for o in (screen, cable, wires):
+        named = {e for e in o.Shape.ElementMap.values() if e.startswith("Face")}
+        expect(len(named) == len(o.Shape.Faces), f"{o.CirclesAre}: all faces have names")
+    now = len(doc.Objects)
+    joints.update(doc)
+    expect(len(doc.Objects) == now, "nothing is added twice")
+
+    screen.CirclesAre = cutouts.POSTS
+    joints.update(doc)
+    expect(not body.Tip.InUse and all(o.isValid() for o in doc.Objects), "a bracket that is not needed is out of use")
+    screen.CirclesAre = cutouts.HOLD
+    joints.update(doc)
+    expect(body.Tip.InUse and body.Shape.Volume > 100, "and comes back")
+    case.SideWallThickness, case.CornerRadius = 3, 5
+    joints.update(doc)
+    expect(all(o.isValid() for o in doc.Objects), "after another wall and corner radius")
+
+    path = os.path.join(tempfile.mkdtemp(), "held.FCStd")
+    doc.saveAs(path)
+    App.closeDocument(doc.Name)
+    doc = App.openDocument(path)
+    doc.BoardCase.BottomThickness = 2
+    joints.update(doc)
+    expect(all(o.isValid() for o in doc.Objects) and len(doc.Objects) == now, "after opening the file again")
+    gone = doc.Clamp.Tip.Openings
+    doc.Base.removeObject(gone)  # as the tree does
+    doc.removeObject(gone.Name)
+    joints.update(doc)
+    expect(doc.getObject("Clamp") is None and all(o.isValid() for o in doc.Objects), f"the clamp goes with its openings {[(o.Name, o.getStatusString()) for o in doc.Objects if not o.isValid()]}")
+
+    # Sizes of the case
+    case = doc.BoardCase
+    least = case.ActualHeight.Value
+    case.CaseHeight = least + 7
+    joints.update(doc)
+    expect(near(case.ActualHeight.Value, least + 7) and case.isValid(), f"the case is as high as asked for: {case.ActualHeight}")
+    case.CaseHeight = 10
+    joints.update(doc)
+    expect(near(case.ActualHeight.Value, least) and "height cannot be 10 mm" in case.Notes, f"but not lower than possible: {case.Notes}")
+    case.CornerRadius = 20
+    joints.update(doc)
+    expect(case.isValid() and "corner radius is limited" in case.Notes, case.Notes)
+
+
 def cut_others():
     """Openings in the other kinds of case, with sketches on their faces"""
     doc = App.newDocument("OtherOpenings")
@@ -1262,8 +1340,8 @@ def rain_covers():
 
 
 try:
-    for name in os.environ.get("PART", "basics,closures,latches,springs,shared,names,recovery,sources,batteries,boards,fastened,inside,defaults,beside,openings,openings_others,presets,covers").split(","):
-        {"basics": basics, "closures": closures, "latches": latches, "springs": springs, "shared": shared_closures, "names": names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "openings": cut_open, "openings_others": cut_others, "presets": ready_made, "covers": rain_covers}[name]()
+    for name in os.environ.get("PART", "basics,closures,latches,springs,shared,names,recovery,sources,batteries,boards,fastened,inside,defaults,beside,openings,openings_others,held,presets,covers").split(","):
+        {"basics": basics, "closures": closures, "latches": latches, "springs": springs, "shared": shared_closures, "names": names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "openings": cut_open, "openings_others": cut_others, "held": held_down, "presets": ready_made, "covers": rain_covers}[name]()
 except Exception:
     failures += 1
     traceback.print_exc()

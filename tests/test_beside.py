@@ -54,6 +54,11 @@ VARIANTS = {
     "one_flush_wanted": (USUAL, "AA", 2, FLUSH, dict(**ONE, length_total=130, width_total=80), {}),
     "two_flush": (USUAL, "AA", 2, FLUSH, TWO, dict(closure=ba.SCREWS)),
     "two_flush_wanted": (USUAL, "AA", 2, FLUSH, dict(**TWO, length_total=130, width_total=80), {}),
+    "one_corner": (USUAL, "AA", 2, dict(gasket=1.6, corner=4.0), ONE, {}),
+    "one_corner_small": (USUAL, "AA", 2, dict(corner=0.5, **HOOKS), ONE, {}),
+    "two_corner": (USUAL, "AA", 2, dict(corner=4.0), TWO, {}),
+    "one_height": (USUAL, "AA", 2, {}, dict(**ONE, height_total=60), {}),
+    "two_height": (USUAL, "AA", 2, {}, dict(**TWO, height_total=60), {}),
     "one_long": (board(40, 30, 3), "18650", 1, {}, ONE, {}),
     "one_flat": (USUAL, "AA", 2, {}, dict(**ONE, above=3.0), {}),
     "one_d": (board(120, 80, 5, 4.3), "D", 2, {}, dict(**ONE, nuts=True), {}),
@@ -179,6 +184,8 @@ def check(name, spec):
     expect(not any("The case" in w for w in r.warnings), "note about a size that nobody asked for")
     if name.endswith("wanted"):
         expect(abs(r.size[0] - 130) < 1e-4 and abs(r.size[1] - 80) < 1e-4, f"not the wanted size {r.size}")
+    if name.endswith("_height"):
+        expect(abs(r.size[2] - 60) < 1e-4, f"not the wanted height {r.size}")
     for f in r.fixings:
         expect(p.below + p.thickness - f.head_at == 0 and f.length >= f.shortest - 1e-6, "screw does not fit")
     # Planes on the outside

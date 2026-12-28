@@ -1,18 +1,21 @@
 # SPDX-License-Identifier: MIT
-"""Openings in the walls of a case, and posts to screw things to, from a sketch on an outside face."""
+"""Openings in the walls of a case, and what stands inside them, from a sketch on an outside face.
+
+Circles can become posts, loops for wires, or a strain relief.  A bracket or clamp that is screwed on is a
+part of its own: it gets a Body, which stays when it is not needed, but hidden."""
 
 import FreeCAD as App
 import Part
 
-from . import assembly, naming, parameters, source
+from . import assembly, joints, naming, parameters, source
 from .case import Proxy, in_words
 from .geometry import cutouts
-from .geometry.cutouts import BEVELLED, GRILL, PATTERNS, SKIN, STYLES, WINDOW
-from .geometry.solids import UP, CaseError, need
-from .parameters import INSERT, INSERTS, READ_ONLY, USUAL_INSERT, Parameter
+from .geometry.cutouts import BEVELLED, CIRCLES, GRILL, HOLD, LOOPS, PATTERNS, POSTS, RELIEF, SKIN, STYLES, WAYS, WINDOW
+from .geometry.solids import UP, CaseError, need, placeholder
+from .parameters import HIDDEN, INSERT, INSERTS, READ_ONLY, USUAL_INSERT, Parameter
 
 SIDES = ("Base", "Lid")  # that can have openings
-CUT, POSTS = CIRCLES = ["Openings", "Mounting posts"]
+SCREWED_ON = {HOLD: "Bracket", RELIEF: "Clamp"}  # names of the part
 FASTENERS = [INSERTS, "Self-tapping screws"]
 SELF_TAPPING = FASTENERS[1]
 PARAMETERS = [
@@ -40,12 +43,32 @@ PARAMETERS = [
     ),
     Parameter(
         "CirclesAre", "Circles", CIRCLES, "Circles are",
-        "What circles in the sketch become. Mounting posts stand inside, for the mounting holes of a display or a small board",
+        "What circles in the sketch become. Mounting posts stand inside, for the mounting holes of a display or a small board. "
+        "Posts and a hold-down bracket: for a part without holes, between two circles. "
+        "Loops for wires: along the inside of the wall, one at each circle. "
+        "Strain relief: a cable comes out through the circle, and a clamp inside holds it",
     ),
-    Parameter("PostHeight", "Circles", 5.0, "Post height", "Height of the posts above the inside of the wall"),
+    Parameter(
+        "HeldThickness", "Circles", 3.0, "Thickness of the part",
+        "From the inside of the wall to the back of what the bracket holds down. The bracket is one layer deeper, to press on it",
+    ),
+    Parameter(
+        "WireDiameter", "Circles", 0.0, "Wire or cable diameter (0 = circle's)",
+        "Outside diameter of the wire, bundle of wires or cable; 0 for that of the circle"
+    ),
+    Parameter(
+        "WireWay", "Circles", WAYS, "Wires run",
+        "Direction of the wires. From circle to circle: each loop points at the nearest other circle. "
+        "In a side wall it is always level or upright, to print well",
+    ),
+    Parameter(
+        "PostHeight", "Circles", 5.0, "Post height",
+        "Height of the posts above the inside of the wall. With a bracket they are at least as high as the part is thick",
+    ),
     Parameter(
         "PostScrewDiameter", "Circles", 0.0, "Screw diameter (0 = smallest)",
-        "Nominal diameter of the screws, e.g. 2 for M2; 0 for the smallest whose head does not slip through the mounting holes",
+        "Nominal diameter of the screws, e.g. 2 for M2; 0 for the smallest whose head does not slip through a hole like the circle, "
+        "or M2 in a strain relief",
     ),
     Parameter("PostFastener", "Circles", FASTENERS, "Screw into", "What the screws hold on to in the posts", setting="FastenWith"),
     *(p.but(name="Post" + p.name, group="Circles", **USUAL_INSERT[p.name]) for p in INSERT),
@@ -65,6 +88,7 @@ class Openings(Proxy):
         add("App::PropertyString", "Side", "Opening", "Base or Lid", READ_ONLY)
         add("App::PropertyLink", "Sketch", "Opening", "Closed shapes on an outside face")
         parameters.add(obj, PARAMETERS)
+        add("Part::PropertyPartShape", "BracketShape", "Internal", "", HIDDEN)
         add("App::PropertyString", "Hardware", "Result", "What to buy or cut to size", READ_ONLY)
         add("App::PropertyString", "Notes", "Result", "Warnings from the last recompute", READ_ONLY)
         obj.Case, obj.Side, obj.Sketch = case, side, sketch
@@ -74,13 +98,14 @@ class Openings(Proxy):
         need(wires and all(w.isClosed() for w in wires), "The sketch may only have closed shapes.")
         params = cutouts.Params(
             **parameters.values(
-                obj, style="Style", bevel="BevelWidth", pane="PaneThickness", ledge="PaneLedge", skin="SkinThickness", height="PostHeight",
+                obj, style="Style", bevel="BevelWidth", pane="PaneThickness", ledge="PaneLedge",
+                skin="SkinThickness", height="PostHeight", held="HeldThickness",
+                wire="WireDiameter", way="WireWay", circles="CirclesAre",
                 pattern="GrillPattern", gap="GrillGap", bar="GrillBar",
                 screw="PostScrewDiameter",
                 insert_hole="PostInsertHole", insert_length="PostInsertLength",
             ),
             **parameters.values(obj.Case, nozzle="NozzleDiameter", layer="LayerHeight", clearance="FitClearance"),
-            posts=obj.CirclesAre == POSTS,
             inserts=obj.PostFastener == INSERTS,
         )
         up = UP if obj.Side == "Base" else UP * -1
@@ -89,6 +114,9 @@ class Openings(Proxy):
         spots = [naming.Anchor(f"{obj.Name}_{names[i]}", *place) for i, *place in result.spots]
         result.shape.ElementMap = naming.for_openings(result.shape, shape, spots, result.top)
         obj.Shape = result.shape
+        bracket = result.bracket or placeholder()
+        bracket.ElementMap = naming.alone(bracket)
+        obj.BracketShape = bracket
         obj.Hardware, obj.Notes = result.hardware, " ".join(result.warnings)
         for text in result.warnings:
             App.Console.PrintWarning(f"{obj.Label}: {text}\n")
@@ -96,14 +124,19 @@ class Openings(Proxy):
     # For the panel
 
     def shown(self, obj):
-        posts = obj.CirclesAre == POSTS
+        kind = obj.CirclesAre
+        posts, screws = kind in (POSTS, HOLD), kind in (POSTS, HOLD, RELIEF)
         return {
             "BevelWidth": obj.Style == BEVELLED,
             **dict.fromkeys(("PaneThickness", "PaneLedge"), obj.Style == WINDOW),
             "SkinThickness": obj.Style == SKIN,
             **dict.fromkeys(("GrillPattern", "GrillGap", "GrillBar"), obj.Style == GRILL),
-            **dict.fromkeys(("PostHeight", "PostScrewDiameter", "PostFastener"), posts),
-            **dict.fromkeys(("PostInsertHole", "PostInsertLength"), posts and obj.PostFastener == INSERTS),
+            "HeldThickness": kind == HOLD,
+            "WireDiameter": kind in (LOOPS, RELIEF),
+            "WireWay": kind == LOOPS,
+            "PostHeight": posts,
+            **dict.fromkeys(("PostScrewDiameter", "PostFastener"), screws),
+            **dict.fromkeys(("PostInsertHole", "PostInsertLength"), screws and obj.PostFastener == INSERTS),
         }
 
     def enabled(self, obj):
@@ -112,6 +145,69 @@ class Openings(Proxy):
     def summary(self, obj):
         needs = f"Needs {obj.Hardware}. " if obj.Hardware else ""
         return needs + obj.Notes
+
+
+class BracketFeature(Proxy):
+    """First feature in the Body of what is screwed on inside: a bracket or clamp, in its place in the case."""
+
+    def __init__(self, obj, openings):
+        super().__init__(obj)
+        obj.addProperty("App::PropertyLinkGlobal", "Openings", "Case", "What this belongs to")
+        obj.addProperty("App::PropertyBool", "InUse", "Case", "Needed with these parameters", READ_ONLY)
+        obj.Openings, obj.InUse = openings, True
+
+    def execute(self, obj):
+        openings, body = obj.Openings, obj.getParentGeoFeatureGroup()
+        need(openings, "The openings that this belongs to are gone.")
+        obj.Shape = openings.BracketShape.copy()
+        parameters.put(body, "Placement", openings.Case.Frame)
+        name = SCREWED_ON.get(openings.CirclesAre)
+        if name and body.Label.rstrip("0123456789") in SCREWED_ON.values():  # not renamed by the user
+            if not body.Label.startswith(name):
+                body.Label = name
+        if (name is not None) != obj.InUse:
+            obj.InUse = name is not None
+            if App.GuiUp:
+                body.ViewObject.Visibility = obj.InUse
+
+
+def arrange_brackets(doc):
+    """Bodies for the brackets that have none yet, and none for openings that are gone; whether anything changed.
+
+    A recompute cannot do this, see joints.arrange()."""
+    features = [o for o in doc.Objects if isinstance(getattr(o, "Proxy", None), BracketFeature)]
+    gone = [o for o in features if o.Openings is None]
+    for feature in gone:
+        body = feature.getParentGeoFeatureGroup()
+        if body:
+            for joint in [o for o in body.InList if "Reference2" in o.PropertiesList]:
+                doc.removeObject(joint.Name)
+            body.removeObjectsFromDocument()
+            doc.removeObject(body.Name)
+    have = {o.Openings for o in features if o not in gone}
+    missing = [
+        o for o in doc.Objects
+        if isinstance(getattr(o, "Proxy", None), Openings) and o not in have and o.CirclesAre in SCREWED_ON and o.isValid()
+    ]
+    added = [_add_bracket(openings) for openings in missing]
+    return bool(gone) or any(added)
+
+
+def _add_bracket(openings):
+    """Whether it could be done."""
+    case, name = openings.Case, SCREWED_ON[openings.CirclesAre]
+    found = joints.structure(case)
+    if found is None:
+        return False
+    body = case.Document.addObject("PartDesign::Body", name)
+    found.assembly.addObject(body)
+    feature = body.newObject("PartDesign::FeaturePython", name + "Shell")
+    BracketFeature(feature, openings)
+    body.Tip = feature
+    assembly.dress(feature, "ViewProviderBracket", "Clip")
+    assembly.dress(body, None, "Clip")
+    joints.add_fixed(found.group, name, found.bodies[openings.Side], body)
+    return True
 
 
 def _outward(obj, up):

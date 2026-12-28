@@ -411,6 +411,7 @@ def defaults():
 
 def cut_open():
     from freecad.snapfitcase import board_case
+    from freecad.snapfitcase.geometry import cutouts
 
     Gui.getMainWindow().resize(1300, 1150)
     doc = App.newDocument("GuiOpenings")
@@ -475,9 +476,43 @@ def cut_open():
     button(QtWidgets.QDialogButtonBox.Cancel)
     wait(300)
     expect(obj.Style == "Window" and obj.isValid(), "cancel restores the style")
+
+    # With a part of its own
+    held = doc.Base.newObject("Sketcher::SketchObject", "Pair")
+    held.AttachmentSupport, held.MapMode = [(doc.FrontPlane, "")], "FlatFace"
+    for x in (20, 50):
+        held.addGeometry(Part.Circle(App.Vector(x, -10), App.Vector(0, 0, 1), 1.1))
+    doc.recompute()
+    count = len(doc.Objects)
+    Gui.Selection.clearSelection()
+    Gui.Selection.addSelection(held)
+    Gui.runCommand("CaseOpenings_Create")
+    wait(500)
+    pair = doc.Openings001
+    field("CirclesAre").setCurrentText(cutouts.HOLD)
+    settle()
+    bracket = doc.getObject("Bracket")
+    expect(pair.isValid() and bracket and bracket.isValid() and bracket.ViewObject.Visibility, f"a bracket of its own {pair.getStatusString()}")
+    expect(field("HeldThickness").isVisible() and field("PostHeight").isVisible() and not field("WireDiameter").isVisible(), "with its fields")
+    shot("openings_bracket", "viewRear")
+    field("CirclesAre").setCurrentText(cutouts.LOOPS)
+    settle()
+    expect(pair.isValid() and not bracket.ViewObject.Visibility and field("WireWay").isVisible() and not field("PostHeight").isVisible(), "loops need no bracket")
+    field("CirclesAre").setCurrentText(cutouts.HOLD)
+    settle()
+    expect(bracket.ViewObject.Visibility and bracket.Shape.Volume > 50, "it comes back")
+    button(QtWidgets.QDialogButtonBox.Ok)
+    bracket.Tip.ViewObject.Proxy.doubleClicked(bracket.Tip.ViewObject)
+    wait(300)
+    expect(field("CirclesAre").currentText() == cutouts.HOLD, "a double click on the bracket opens the same panel")
+    button(QtWidgets.QDialogButtonBox.Cancel)
+    wait(300)
     doc.undo()
     wait(300)
-    expect(len(doc.Objects) == before, "undo removes the openings")
+    expect(len(doc.Objects) == count and doc.getObject("Bracket") is None, f"undo removes the bracket too {len(doc.Objects)} {count}")
+    doc.undo()
+    wait(300)
+    expect(doc.getObject("Openings") is None and len(doc.Objects) == before + 1, f"undo removes the openings {[o.Name for o in doc.Objects][-4:]}")  # the pair stays
     expect(doc.Base.Tip == doc.BaseShell and doc.BaseShell.ViewObject.Visibility, "and the shell is shown again")
 
 

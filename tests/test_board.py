@@ -101,6 +101,11 @@ VARIANTS = {
     "middle_nuts": (board(100, 80, 4, more=[(35, 47)]), "AA", 4, {}, dict(nuts=True)),
     "two_holes": (board(80, 50, 4, 4.3, corners=2), "C", 1, {}, {}),
     "d_cells": (board(120, 80, 5, 4.3), "D", 2, {}, dict(nuts=True)),
+    "corner": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, corner=4.0), {}),
+    "corner_small": (board(70, 50, 3.5), "AA", 2, dict(corner=0.5, **HOOKS), {}),
+    "corner_in": (board(70, 50, 3.5), "AA", 2, dict(corner=4.0, slots_inside=True, **INSIDE), {}),
+    "corner_posts": (board(70, 50, 3.5), "AA", 2, dict(corner=3.5), dict(route=bo.POSTS)),
+    "wanted_height": (board(60, 40, 3), "AA", 2, {}, dict(height_total=80)),
     "wanted_size": (board(60, 40, 3), "AA", 2, {}, dict(length_total=90, width_total=70)),
     "fixed": (board(100, 80, 4), "AA", 2, {}, dict(rotation=90, x=15.0, y=0.0)),
     "deep": (board(70, 50, 3.5), "AA", 2, HOOKS, dict(above=30.0, below=20.0, split=30.0)),
@@ -375,6 +380,8 @@ def check(name, spec):
         expect(r.rotation == 90 and abs(r.offset[0] - 15) < 1e-6, "tray not where it was put")
     if name == "wanted_size":
         expect(abs(r.size[0] - 90) < 1e-6 and abs(r.size[1] - 70) < 1e-6, "not the wanted size")
+    if name == "wanted_height":
+        expect(abs(r.size[2] - 80) < 1e-4, f"not the wanted height {r.size}")
     if name == "flush_wanted":
         expect(abs(r.size[0] - 100) < 1e-4 and abs(r.size[1] - 80) < 1e-4, "not the wanted size")
     if name == "in_snap_wanted":

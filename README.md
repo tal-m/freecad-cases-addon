@@ -11,7 +11,7 @@ The **Case Workbench** has six buttons:
 - **Board case** holds a circuit board and batteries, above it in a tray or beside it. See
   [Board cases](#board-cases).
 - **Rain cover** makes a cover that slides over any part or assembly. See [Rain covers](#rain-covers).
-- **Openings** cuts holes and windows in any of these, and adds mounting posts. See [Openings](#openings).
+- **Openings** cuts holes and windows in any of these, and adds mounting posts, hold-down brackets, wire loops and strain relief for cables. See [Openings](#openings).
 - **Connector, light, button, knob or display** makes such openings from a list. See [Presets](#presets).
 
 Everything updates when the outline or a parameter changes, and nothing needs supports. Your own defaults, such as
@@ -60,6 +60,7 @@ face disappears, for example because a sketch line is deleted, FreeCAD marks the
 | Total height | Height of the enclosed volume above the source plane |
 | Split height | Where the case splits, above the source plane. If it or the total height is too low for the closure, the case gets higher and a note says so. Sliding lids, covers and open cases do not split |
 | Side wall, bottom, top thickness | Wall thicknesses, added outside the enclosed volume |
+| Corner radius | *Every kind of case:* of the outside corners between straight sides. 0 for the usual rounding, which follows from the wall thickness. The inside stays as it is, so the radius is limited to what the wall allows, about twice its thickness at a right angle; a note says when it is |
 | Gasket thickness | Thickness when closed; 0 means no gasket |
 | Nozzle diameter, layer height | Used to size walls, tabs and the gasket lip |
 | Fit clearance | Gap per side between mating parts |
@@ -159,7 +160,8 @@ must turn freely. A drop of thread locker keeps the nuts in place.
   flush with that of the base, apart from a gap at each slot for the lid to turn. Turn off *Lid flush with the base at the back* to
   have the base higher along the whole back instead, with the lid in front of that.
   - *Slots go through the wall* makes the back thinner: without a gasket 2.5 instead of 3.3 mm with a 0.4 mm nozzle, and 3.5 instead of 4.7 mm with
-    a 0.6 mm one. Small openings show at the back. The wall above each starts with a bridge as long as the tab is wide.
+    a 0.6 mm one. Small openings show at the back. Each tab is then split into
+    narrow ones, so that the wall above a slot starts with a bridge of at most 5 mm.
   - *Curved hinge tabs* bends the tabs and the floors of the slots around the line that the lid turns about, to lead it along that line.
     The curve is only one layer high with a 0.6 mm nozzle and 0.3 mm layers.
 
@@ -302,7 +304,7 @@ case about 10 mm longer or wider, so if you want no snaps, first consider screws
 | Tray position | *Automatic*, or *Manual* with a rotation and an offset from the board's centre |
 | Bottom of the case on the other side | Turns the case over |
 | Contact wiring | *Tabs through bottom of tray*: the solder tabs of the end contacts stick out above the board. *Wire channels*: wires run inside the tray to one hole above the board; the tray is a few mm longer. *No contact wiring*: only the slots |
-| Total length and width | 0 for as small as possible; the panel shows the actual size beside the field |
+| Total length, width and height | 0 for as small as possible; the panel shows the actual size beside the field |
 | Split height | 0 to choose one, which the panel shows as well |
 
 **Automatic position:** the case is made as small as possible first. For that size, the tray goes
@@ -381,15 +383,28 @@ All shapes in one sketch get the same style; use another sketch for another styl
 A grill stays inside the shape you draw. Bars in a side wall stand upright, and those longer than 25 mm are tied together
 in between. In side walls the holes have bridges or shallow roofs no wider than a gap, so keep gaps there below about 10 mm.
 
-With **Circles are: Mounting posts**, circles become posts inside the case instead, for the mounting
-holes of a display or small board. The screw is the smallest whose head does not
+**Circles are** sets what the circles in the sketch become:
+
+| Circles are | Result |
+|---|---|
+| Openings | Holes, like the other shapes |
+| Mounting posts | Posts inside the case, for the mounting holes of a display or small board |
+| Posts and a hold-down bracket | For a part without holes, such as a bare display: *two* circles, one on each side of it, become posts, and a separate bracket across them keeps it down. Set *Thickness of the part*, measured from the inside of the wall; the bracket goes one layer deeper, to press on it. Rectangles in the same sketch are still openings, for the display's window |
+| Loops for wires | A closed loop on the inside of the wall at each circle, to push wires through. Set *Wire or cable diameter*, or leave 0 for the size of the circle. The wires run from circle to circle, sideways, or up and down; in side walls always level or upright |
+| Strain relief for a cable | *One* circle, where the cable leaves the case. Inside, a separate clamp with two screws squeezes the cable between two notches. *Wire or cable diameter* 0 is the size of the circle; draw it a little larger if the cable must pass easily |
+
+![A hold-down bracket, loops for wires and a cable's strain relief, on the floor and on a side wall](docs/holders.png)
+
+The bracket and the clamp are bodies of their own in the assembly. Print them on the flat side.
+On the floor or the lid the clamp's screws lie sideways, so leave room for a screwdriver; on a side wall they go in from above. The screw is the smallest whose head does not
 slip through the circle, or set *Screw diameter*. The screws go
 into heat-set inserts or, as self-tapping ones, straight into the plastic.
 
 Posts, frames and pockets in side walls have 45° slopes, so they print without supports. The upper edge
 of an opening in a side wall is a bridge, so very wide ones are better in the bottom or top.
 Notes in the panel tell when an opening is not on a flat wall, when a rib, latch, lid or the battery tray is
-right behind or in front of it, and when a post runs into another part.
+right behind or in front of it, and when a post, loop or bracket runs into another part
+or a wall. With three or more posts, this includes the board or display on them, as far as its outer holes reach.
 
 ### Presets
 
@@ -527,7 +542,7 @@ flat latch, put a fingertip behind its free end and pull; one with a lip opens b
     freecadcmd tests/test_battery.py     # CLOSURE=0,1 VARIANTS=aa1,c6 to limit
     freecadcmd tests/test_board.py       # VARIANTS=usual,hooks to limit
     freecadcmd tests/test_beside.py      # VARIANTS=one,two to limit
-    freecadcmd tests/test_openings.py    # PART=walls,grills,posts to limit
+    freecadcmd tests/test_openings.py    # PART=walls,grills,posts,holders,limits to limit
     freecadcmd tests/test_rain_cover.py  # ENTITIES=box,sphere to limit
     freecad tests/test_gui.py            # drives the real panel, then exits; PART=outline, batteries, closures, boards, openings, presets, covers or defaults
     freecad tests/test_drag.py           # drags parts; WHICH=snap, clips, latch, spring, slide, hinge, slots, pins, beside or below

@@ -47,6 +47,8 @@ WIRES = dict(channels=True)
 VARIANTS = {
     "aa1": dict(count=1),
     "aa2_gasket": dict(count=2, gasket=1.6),
+    "corner": dict(count=2, gasket=1.6, corner=4),
+    "corner_small": dict(count=3, corner=0.4),
     "aa3_series": dict(count=3, **WIRES),
     "aa3_parallel": dict(count=3, parallel=True, gasket=1.6, socket_head=True, **WIRES),
     "aaa4_nuts": dict(kind="AAA", count=4, nuts=True, screw=2.5, screw_length=8),
@@ -140,13 +142,16 @@ def check(name, p):
     for n, s, u in (("base", r.base, up), ("lid", r.lid, pull or up * -1), ("gasket", r.gasket, up), ("clip", r.clip, up)):
         expect(s.isValid() and len(s.Solids) == 1 and s.isClosed(), f"{n} not a valid solid")
         o = overhang(s, u)
-        if p.open_slots and n == "base":  # bridges one line wide over the slots
-            lines = [f for f in s.Faces if f.normalAt(0, 0).z < -0.99 and p.nozzle * 4 < f.Area < p.nozzle * (p.tab_width + 2)]
-            o -= sum(f.Area for f in lines if min(f.BoundBox.XLength, f.BoundBox.YLength) < p.nozzle + 0.01)
+        lines = []  # bridges one line wide over the slots
+        if p.open_slots and n == "base":
+            lines = [f for f in s.Faces if f.normalAt(0, 0).z < -0.99 and p.nozzle * 2 < f.Area < p.nozzle * 5.01]
+            lines = [f for f in lines if min(f.BoundBox.XLength, f.BoundBox.YLength) < p.nozzle + 0.01]
+            expect(lines, "no bridges over the slots")
+            o -= sum(f.Area for f in lines)
         # Short roofs: over nut pockets and sunk screw heads.
         roofs = 0
         for f in s.Faces:
-            if f.Surface.TypeId == "Part::GeomPlane" and not (pull and n == "lid"):
+            if f.Surface.TypeId == "Part::GeomPlane" and not (pull and n == "lid") and not any(f.isSame(q) for q in lines):
                 slope = f.normalAt(0, 0).dot(u)
                 box = f.BoundBox
                 if slope < -0.99 and max(box.XLength, box.YLength) < 9.5 and f.Area < 60 and f.Area > 0.05 * max(box.XLength, box.YLength):

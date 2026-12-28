@@ -129,6 +129,11 @@ class BoardCase(CellCase, ShellCase):
         next(p for p in WIRES if p.name == "WireDiameter"),
         CASE_LENGTH.but(tip="Outside length along the sketch's X, without latches and hinges; 0 for as short as possible"),
         CASE_WIDTH.but(tip="Outside width along the sketch's Y, without latches and hinges; 0 for as narrow as possible"),
+        Parameter(
+            "CaseHeight", "Case", 0.0, "Total height (0 = smallest)",
+            "Outside height; 0 for as low as possible. Extra height goes under the lid. With a separate battery lid, that part stays as low as it can be",
+            step=1.0,
+        ),
         SPLIT_HEIGHT.but(
             default=0.0, label="Split height (0 = automatic)", tip="Height of the base's rim above the inside of the bottom; 0 to choose one"
         ),
@@ -148,10 +153,10 @@ class BoardCase(CellCase, ShellCase):
         NUT_CLEARANCE.but(group="Printing", tip=NUT_CLEARANCE.tip.replace("the nuts", "nuts")),
     ]
     FORMULAS = CELL_FORMULAS
-    ACTUAL = {"CaseLength": "ActualLength", "CaseWidth": "ActualWidth", "SplitHeight": "ActualSplitHeight"}
+    ACTUAL = {"CaseLength": "ActualLength", "CaseWidth": "ActualWidth", "CaseHeight": "ActualHeight", "SplitHeight": "ActualSplitHeight"}
 
     def actual(self, result):
-        return *result.size[:2], result.shell.split_height
+        return *result.size, result.shell.split_height
 
     def add_properties(self, obj):
         add = obj.addProperty
@@ -245,7 +250,7 @@ class BoardCase(CellCase, ShellCase):
             **parameters.values(
                 obj, thickness="BoardThickness", below="BoardToBottom", above="BoardToTray", floor="TrayThickness", route="BoardScrews",
                 insert_hole="InsertHole", insert_length="InsertLength", screw="BoardScrewDiameter", screw_length="BoardScrewLength", spacer="SpacerDiameter",
-                split="SplitHeight", length_total="CaseLength", width_total="CaseWidth", x="TrayX", y="TrayY",
+                split="SplitHeight", length_total="CaseLength", width_total="CaseWidth", height_total="CaseHeight", x="TrayX", y="TrayY",
             ),
             nuts=obj.FastenWith == NUTS,
             holder=obj.HoldingScrewDiameter.Value if shown["HoldingScrewDiameter"] else 0.0,

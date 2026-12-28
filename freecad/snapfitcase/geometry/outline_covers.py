@@ -16,9 +16,9 @@ from .batteries import COVER, SLIDE_SCREW, SLIDE_SNAP
 from .battery_closures import Box
 from .battery_plan import DRAWER_GRIP, DRAWER_PLATE, Levels, Plan, groove_depth, sleeve, sliding_rail, tail_beyond
 from .hinges import straight_sides
-from .outline import Sampled, is_open, place_tabs, profile, square_from
+from .outline import Outline, Sampled, is_open, place_tabs, profile, square_from
 from .outline_rim import as_batteries, finish
-from .shell import Result, check_printing
+from .shell import Result, check_printing, note_rounding
 from .snaps import note_bending, tab_length
 from .solids import UP, V, block, finished, need, need_total, placed, placeholder
 
@@ -75,6 +75,7 @@ def build(outline, p):
     dropped = p.gasket > 0 and p.sideways
     p = level_with(p)
     result = Result(shell=p)
+    note_rounding(outline, result)
     if dropped:
         result.warnings.append("A sliding lid or drawer would drag the gasket along, so there is none.")
     if p.lidless:
@@ -120,6 +121,8 @@ def _sideways(outline, p, result):
         wall = max(wall, rail + p.clearance * math.sqrt(2) + 2 * p.nozzle)
         outside, start = outline.turned(to_back).squared(max(0.0, 2 * lid_screws.end_radius(cells, head) - wall) if head else 0.0)
         outside = outside.turned(_to(0, 90))
+        if p.rounding:  # this wall is thicker
+            outside = Outline(None, outside.face, replace(p.rounding, wall=wall))
         reach = (wall,) * 4
         level = Levels(total, total, total, total + thick)
         result.shell = replace(p, side=wall, top=thick)

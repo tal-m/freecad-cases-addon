@@ -72,7 +72,16 @@ VARIANTS = {
     "open_recessed": dict(hooks=True, hinge_screws=True, slots_inside=True, open_slots=True),
     "open_low": dict(hooks=True, inside_spring=True, slots_inside=True, flush_back=True, gasket=0, open_slots=True, total_height=22),
     "open_curved_n06": dict(hooks=True, inside_spring=True, slots_inside=True, flush_back=True, gasket=0, curved_tabs=True, open_slots=True, **N06),
+    "open_wide": dict(hooks=True, inside_snap=True, slots_inside=True, gasket=0, open_slots=True, tab_width=20, **{**N06, "clearance": 0.15}),
     "open_thick": dict(hooks=True, inside_snap=True, slots_inside=True, flush_back=True, gasket=0, open_slots=True, curved_tabs=True, side=4),
+    "corner": dict(hooks=True, inside_spring=True, slots_inside=True, flush_back=True, gasket=0, corner=4),
+    "corner_sharp": dict(hooks=True, inside_snap=True, corner=0.1),
+    "corner_out": dict(hooks=True, outside_snap=True, corner=3.5),
+    "corner_slide": dict(slide=True, gasket=0, corner=4),
+    "corner_slide_screw": dict(slide=True, slide_screw=True, gasket=0, corner=0.5),
+    "corner_cover": dict(cover=True, corner=4),
+    "corner_drawer": dict(cover=True, drawer=True, gasket=0, corner=3),
+    "corner_none": dict(lidless=True, gasket=0, corner=4),
     "slide": dict(slide=True, gasket=0),
     "slide_side1": dict(slide=True, exit_side=1, gasket=0),
     "slide_n06": dict(slide=True, gasket=0, **N06),
@@ -157,13 +166,33 @@ def back_is_closed(r, p, wire, out, expect):
         expect(abs(far(r.lid) - far(r.base)) < 0.01, f"the lid's back is not flush: {far(r.lid) - far(r.base):.2f}")
 
 
+def rounded_as_asked(r, p, wire, expect):
+    """The corners of the base have the radius, unless the outline has none that are sharp."""
+    outline = Outline(wire, rounding=p.rounding)
+    radii = [f.Surface.Radius for f in r.base.Faces if f.Surface.TypeId == "Part::GeomCylinder" and abs(f.Surface.Axis.z) > 0.999]
+    if outline.corners:
+        wanted = min(p.corner, max(q.limit for q in outline.corners))
+        expect(any(abs(q - wanted) < 1e-3 for q in radii), f"no corner has a radius of {wanted:.2f} mm: {sorted({round(q, 2) for q in radii})}")
+    else:
+        expect(any("no effect" in w for w in r.warnings), "no note that the radius has no effect")
+
+
 def slots_end(r, p, out, expect):
-    """The slots go through the back wall, or do not."""
+    """The slots go through the back wall, or do not, and nothing long hangs over those that do."""
     back = max(v.Point.dot(out) for v in r.base.Vertexes)
+    along = UP.cross(out)
     for t in r.hooks:
         at = t.placement.Base
-        inside = V(at.x, at.y, p.parting + 2 * p.layer) + out * (back - at.dot(out) - 0.1)  # the wall's outer face
-        expect(r.base.isInside(inside, 1e-4, False) != p.open_slots, "a slot does not go through" if p.open_slots else "a slot is open at the back")
+        level = V(at.x, at.y, p.parting + 2 * p.layer) + out * (back - at.dot(out) - 0.1)  # the wall's outer face
+        half = t.width / 2 + p.clearance + 0.1  # further on there may be a rounded corner
+        cut = Part.makeLine(level - along * half, level + along * half)
+        gaps = cut.cut(r.base).Edges
+        if p.open_slots:
+            expect(gaps, "a slot does not go through")
+            expect(max((e.Length for e in gaps), default=0) < 5.01, f"bridges of {max((e.Length for e in gaps), default=0):.1f} mm over the slots")
+            expect(sum(e.Length for e in gaps) > 0.55 * t.width, f"little is left of a tab: {sum(e.Length for e in gaps):.1f} of {t.width:.1f} mm")
+        else:
+            expect(not gaps, "a slot is open at the back")
 
 
 def screw_way(r, p, expect):
@@ -256,6 +285,8 @@ def check(name, wire, variant):
         expect(common(r.base, r.lid) < 0.02, f"base and lid collide {common(r.base, r.lid):.3f}")
     if p.gasket > 0:
         expect(common(r.base, r.gasket) < 0.02 and common(inner, r.gasket) < 0.01, "gasket collides")
+    if p.corner:
+        rounded_as_asked(r, p, wire, expect)
     if p.hooks:
         hinged(r, p, wire, expect)
     elif not p.lidless:

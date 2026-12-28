@@ -35,10 +35,15 @@ def base_and_lid(build, shell, split, room, p, result):
 
     Returns the hardware for the lid."""
 
+    room = max(room, p.height_total - shell.bottom - shell.top)
+
     def grow(heights, more, total):
         return heights[0] + more, (max(heights[1], with_lid(shell, *heights).total_height) + total if total else heights[1])
 
     made, low = fitted(lambda heights: build(with_lid(shell, *heights)), (split, room), grow)
+    least = made.shell.roof - made.shell.bed
+    if 0 < p.height_total < least - 0.005:
+        result.warnings.append(f"The case height cannot be {p.height_total:g} mm; {least:.1f} mm is the least with these parameters.")
     if p.split and made.shell.split_height > p.split + 1e-6 and low:
         result.warnings.append(f"Split height cannot be {p.split:g} mm; {made.shell.split_height:.2f} mm is the least for {low.reason}.")
     for name, value in vars(made).items():

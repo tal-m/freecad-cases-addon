@@ -55,6 +55,7 @@ class BoardParams:
     split: float = 0.0  # height of the base's rim above the floor, zero to choose one
     length_total: float = 0.0  # smallest outside dimensions, without hinges and the like
     width_total: float = 0.0
+    height_total: float = 0.0  # of the case, or of the board's half if the battery lid is separate
     rotation: int = None  # of the tray, in degrees; None to choose rotation and position
     x: float = 0.0  # the tray's centre from the board's, if the rotation is given
     y: float = 0.0

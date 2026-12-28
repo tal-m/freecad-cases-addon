@@ -203,9 +203,11 @@ def _label(case, found, name):
 
 
 def arrange_all(doc):
-    """arrange() every case in the document; whether anything changed."""
+    """arrange() every case in the document, and what is screwed on in their openings; whether anything changed."""
+    from . import openings  # which needs this module
+
     cases = [o for o in doc.Objects if isinstance(getattr(o, "Proxy", None), Case)]  # first, as arrange() removes objects
-    return any([arrange(case) for case in cases])
+    return any([*[arrange(case) for case in cases], openings.arrange_brackets(doc)])
 
 
 def update(doc):

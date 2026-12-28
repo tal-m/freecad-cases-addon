@@ -5,7 +5,7 @@ Each function takes a Box and returns (base, lid), without what is inside the bo
 """
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import FreeCAD as App
 import Part
@@ -43,7 +43,9 @@ class Box:
 
     def __post_init__(self):
         s = self.plan.shell
-        self.outline = self.outline or s.outline()
+        # The walls around a sliding lid are thicker.
+        rounding = replace(self.p.rounding, wall=self.plan.reach[0]) if self.p.rounding and self.p.closure in SLIDING else self.p.rounding
+        self.outline = self.outline or s.outline(rounding)
         self.front, self.back = self.front or (s.x0, s.x1), self.back or (s.x0, s.x1)
         if self.straight is None:
             self.straight = (s.x0 + s.x1) / 2
@@ -70,7 +72,7 @@ def _lidless(box):
     p, lay, top = box.p, box.lay, box.levels.top
     side = p.side
     whole = box.plan.total().grown(-side, -side, -side, -side)
-    base = whole.outline().prism(side, -p.bottom, top).cut(box.cavity)
+    base = whole.outline(p.rounding).prism(side, -p.bottom, top).cut(box.cavity)
     grip = lay.grip
     if p.closure != CURVED:
         return base
@@ -245,7 +247,7 @@ def _cover(box):
     """A lid over the whole box, down to a flange, with snaps in its long sides."""
     p, s, parting, top = box.p, box.plan.shell, box.levels.parting, box.levels.top
     c, side, wall, slit = p.clearance, p.side, sleeve(p), 2 * p.nozzle
-    outline, outer = s.outline(), side + c + wall
+    outline, outer = box.outline, side + c + wall
     flange = max(1.0, 3 * p.layer) - (p.bottom - p.floor)
     depth = groove_depth(p, p.engagement, "these snaps")
     ridge = flange + tail_beyond(p) + depth

@@ -87,6 +87,11 @@ FLAT, PULL_LIP = LATCH_STYLES = ["Flat", "Pull lip"]
 
 WALLS = [
     Parameter("SideWallThickness", "Case", 2.0, "Side wall thickness", "Side wall thickness"),
+    Parameter(
+        "CornerRadius", "Case", 0.0, "Corner radius (0 = usual)",
+        "Of the upright outside edges; 0 for as round as the side wall is thick, 0.1 for nearly sharp ones. At most about twice the side wall. "
+        "Corners that are already round in the outline stay so",
+    ),
     Parameter("BottomThickness", "Case", 1.2, "Bottom thickness", "Bottom thickness"),
     Parameter("TopThickness", "Case", 1.2, "Top thickness", "Top thickness"),
     Parameter("GasketThickness", "Case", 0.0, "Gasket thickness", "Thickness of the closed gasket; zero for no gasket"),
@@ -121,7 +126,8 @@ SLOTTED = [
     ),
     Parameter(
         "OpenSlots", "Closure", False, "Slots go through the wall",
-        "The back wall is about as much thinner as three or four lines are wide, and small openings show at the back",
+        "The back wall is about as much thinner as three or four lines are wide, and small openings show at the back. "
+        "Each tab is split into narrow ones, so that the bridges over the slots are at most 5 mm long",
     ),
 ]
 

@@ -22,7 +22,7 @@ SETTINGS = [
     *_pick("Printing", "NozzleDiameter", "LayerHeight", "FitClearance"),
     NUT_CLEARANCE.but(group="Printing", default=0.0, label="Nut clearance (0 = fit clearance)"),
     *_pick(
-        "Walls and gasket", "SideWallThickness", "BottomThickness", "TopThickness", "GasketThickness",
+        "Walls and gasket", "SideWallThickness", "CornerRadius", "BottomThickness", "TopThickness", "GasketThickness",
         TopThickness=dict(tip="Top thickness. Unless it is changed here, battery cases have 1.6 mm"),
     ),
     *_pick(

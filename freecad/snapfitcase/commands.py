@@ -85,7 +85,7 @@ class CreateBatteryCase(CreateCase):
 
 class CreateOpenings(_Create):
     ICON, MENU, WHAT = "Openings", "Openings", "openings"
-    TIP = "Cut openings, or add mounting posts, from a sketch on an outside face of a case's Base or Lid"
+    TIP = "Cut openings, or add mounting posts, brackets, wire loops or a cable's strain relief, from a sketch on an outside face of a case's Base or Lid"
 
     def accepts(self, picked):
         return len(picked) == 1 and openings.shell_under(picked[0].Object) is not None
