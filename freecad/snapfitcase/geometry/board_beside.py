@@ -19,13 +19,12 @@ from . import battery_case, battery_inside, board_faces, board_rim
 from .batteries import OPEN
 from .battery_layout import Layout
 from .battery_plan import levels as battery_levels
-from .board_parts import base_and_lid, beneath_note, contents, edge_notes, hardware, length_notes, post, post_holes
+from .board_parts import BESIDE_BOARD, base_and_lid, beneath_note, contents, edge_notes, hardware, length_notes, post, post_holes
 from .boards import ONE_LID, POSTS, SIDES, Fixing
 from .outline import Rect, rect_around
 from .solids import FAR, UP, V, block, finished, need, need_split, placeholder, round_up, turned
 
 ORDER = ("Right", "Left", "Back", "Front")  # among equally small cases
-BESIDE = 0.35  # room beside the board, more than the clearance
 NEARLY = 6.0  # do away with a smaller difference in width
 
 
@@ -85,7 +84,7 @@ def build(outline, holes, p, named, result):
     )
     p = replace(p, route=POSTS, holder=0.0, cells=replace(cells, closure=OPEN, side=max(1.2, 3 * n)) if p.layout == ONE_LID else cells)
     result.fixings = [Fixing(hole, p) for hole in holes]
-    box, room = outline.BoundBox, shell.clearance + BESIDE
+    box, room = outline.BoundBox, shell.clearance + BESIDE_BOARD
     board = Rect(box.XMin, box.XMax, box.YMin, box.YMax).grown(room, room, room, room)
     layout = _OneLid if p.layout == ONE_LID else _TwoLids
     spots = [Spot(side, toward) for toward in (False, True) for side in ORDER if p.battery_side in ("", side) and p.toward in (None, toward)]

@@ -60,7 +60,7 @@ class CreateCase(_Create):
 class CreateBoardCase(CreateCase):
     ICON, MENU, WHAT = "BoardCase", "Board case", "board case"
     TIP = (
-        "Create a case for a circuit board with batteries above or beside it. Select a sketch "
+        "Create a case for a circuit board with batteries above or beside it, or without. Select a sketch "
         "with the board's outline and a circle for each mounting hole"
     )
 

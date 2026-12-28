@@ -58,6 +58,7 @@ def base_and_lid(build, shell, split, room, p, result):
 # --------------------------------------------------------------------------
 
 
+BESIDE_BOARD = 0.35  # room beside a board without a tray, more than the clearance
 BESIDE = 3.0  # a post this close to a wall can hang on it
 
 
@@ -109,7 +110,7 @@ def post_holes(p, f, room):
 
 
 def contents(p, outline, batteries, screws, result):
-    """The board, nuts below it, screws, batteries and contacts, in place.  batteries: in their own frame."""
+    """The board, nuts below it, screws, batteries and contacts, in place.  batteries: in their own frame, or None."""
     board = shifted(solid_on(outline, UP * p.thickness), 0, 0, p.below)
     board = board.cut([cylinder(f.hole.x, f.hole.y, p.below - 1, p.below + p.thickness + 1, f.hole.diameter / 2) for f in result.fixings])
     nuts = []
@@ -117,9 +118,10 @@ def contents(p, outline, batteries, screws, result):
         for f in result.fixings:
             low = p.below - f.nut
             nuts.append(f.hexagon(f.nut_radius, low, p.below, result.inside).cut(cylinder(f.hole.x, f.hole.y, low, p.below, f.d / 2)))
-    held = batteries.copy()
-    held.Placement = result.turn * held.Placement
-    return Part.makeCompound([board, *nuts, *(screw.drawn() for screw in screws), held])
+    held = [] if batteries is None else [batteries.copy()]
+    for shape in held:
+        shape.Placement = result.turn * shape.Placement
+    return Part.makeCompound([board, *nuts, *(screw.drawn() for screw in screws), *held])
 
 
 def hardware(screws, for_latches, for_battery_lid=""):
@@ -145,7 +147,7 @@ def length_notes(p, fixings):
     short = next((f for f in fixings if f.length < f.shortest - 1e-6), None)
     if short:
         yield f"The {short.length:g} mm screws are too short; at least {round_up(short.shortest):.1f} mm is needed at {short.hole}."
-    to, raised = ("bottom", p.below) if p.beside else ("tray", p.above)
+    to, raised = (p.foot, p.below) if p.trayless else ("tray", p.above)
     for f in fixings:
         longer = [v for v in LENGTHS if v > f.longest]
         if f.odd and longer:

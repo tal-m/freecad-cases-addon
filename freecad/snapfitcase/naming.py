@@ -395,15 +395,18 @@ def _at_wall(kind, spots, inside):
     return anchors
 
 
-def _post(screw, radius, top):
+def _post(screw, radius, top, low=-99):
     x, y, r = screw.hole.x, screw.hole.y, radius + 0.1
-    return Anchor(f"Post_{screw.hole.name}", HERE, (x - r, y - r, -99), (x + r, y + r, top))
+    return Anchor(f"Post_{screw.hole.name}", HERE, (x - r, y - r, low), (x + r, y + r, top))
 
 
 def for_board(result, p):
     """{part: element map} for board_case.build()'s result."""
     ribs, fingers = _at_wall("Rib", result.ribs, result.inside), _at_wall("Finger", result.fingers, result.inside)
-    posts = [_post(f, f.post, p.below + 0.1) for f in result.fixings if f.post]
+    if p.foot == "lid":
+        posts = [_post(f, f.post, 99, result.shell.total_height - p.above - 0.1) for f in result.fixings]
+    else:
+        posts = [_post(f, f.post, p.below + 0.1) for f in result.fixings if f.post]
     posts += [_post(h, max(h.off, h.half), result.levels.tray + 0.1) for h in result.holders]
     more = posts + ribs + fingers
     if p.beside:
@@ -411,7 +414,7 @@ def for_board(result, p):
     ring, skin = result.inside.outline(), result.main.outline(p.shell.rounding)
     sides = list(zip(("Front", "Right", "Back", "Left"), result.inside.wire().Edges))
     maps = for_outline(result, result.shell, ring, sides, more, skin)
-    maps["tray"] = alone(result.tray) if p.beside else _for_tray(result, p, fingers)
+    maps["tray"] = alone(result.tray) if p.trayless else _for_tray(result, p, fingers)
     box = result.battery_box
     maps["battery_lid"] = for_batteries(box, result.cells, ("lid",))["lid"] if box else alone(result.battery_lid)
     return maps

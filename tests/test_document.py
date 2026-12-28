@@ -882,7 +882,7 @@ def beside():
         expect(all(h in case.Hardware for h in hardware) and all(n in case.Notes for n in notes), f"  {case.Hardware}; {case.Notes}")
         expect(doc.BoardAssembly.solve() == 0 and all(b.Placement.isSame(case.Frame, 1e-6) for b in (base, doc.Lid, doc.BatteryLid)), "  joints agree")
 
-    one, two = boards.LAYOUTS[1:]
+    one, two = boards.ONE_LID, boards.TWO_LIDS
     become(["4 screws M2.5 x 6", "4 heat-set"], Layout=one)
     expect(not doc.Tray.Tip.InUse and not doc.BatteryLid.Tip.InUse and not case.Notes, f"one lid: no tray, no battery lid {case.Notes}")
     marks += [build_on(base, n) for n in ("Bottom", "Floor")]
@@ -930,6 +930,65 @@ def beside():
     become(Layout=boards.STACKED)
     become(Connections="Tabs through bottom of tray")
     expect(doc.Tray.Tip.InUse and not doc.BatteryLid.Tip.InUse, "and back to a tray")
+
+
+def alone():
+    """A board without batteries, on the base or the lid"""
+    doc = App.newDocument("Alone")
+    sk = board_sketch(doc, 70, 50)
+    doc.recompute()
+    case = board_case.create(doc, sk)
+    joints.update(doc)
+    marks = []
+
+    def become(notes=(), **values):
+        for name, value in values.items():
+            setattr(case, name, value)
+        joints.update(doc)
+        lost = [o.Name for o in doc.Objects if not o.isValid()]
+        lost += [q.Label for first, q, _pad in marks if named(first.Shape, q.Label.split("#")[0].removeprefix("On ")) != q.AttachmentSupport[0][1][0]]
+        shapes = [doc.Base.Shape.copy(), doc.Lid.Shape.copy(), case.ContentsShape.copy()]
+        for q in shapes:
+            q.Placement = App.Placement()
+        clash = max(a.common(b).Volume for i, a in enumerate(shapes) for b in shapes[i + 1 :])
+        expect(not lost and clash < 8.1 and all(n in case.Notes for n in notes), f"{values}: {lost or ''} {clash:.2f} {case.Size} {case.Notes}")
+        expect(doc.BoardAssembly.solve() == 0 and all(b.Placement.isSame(case.Frame, 1e-6) for b in (doc.Base, doc.Lid)), "  joints agree")
+        board = doc.Contents.Shape.Solids[0].BoundBox
+        expect(near(board.ZMin, 0) and near(board.ZMax, case.BoardThickness.Value), f"  the board is on the sketch: {board.ZMin:.2f}")
+
+    become(Layout=boards.ALONE)
+    expect(not doc.Tray.Tip.InUse and not doc.BatteryLid.Tip.InUse and not case.TrayAt and not case.Contacts, "no tray, and no batteries")
+    expect("Needs 4 screws" in case.Proxy.summary(case), case.Proxy.summary(case))
+    shown = case.Proxy.shown(case)
+    expect(shown["BoardFixedTo"] and not any(shown[n] for n in ("Batteries", "Contacts", "Tray", "BatterySide", "BatteryLidType")), "only its settings are shown")
+    marks += [build_on(doc.Base, "Floor"), build_on(doc.Lid, "Ceiling")]
+    volumes = lambda: (doc.Base.Shape.Volume, doc.Lid.Shape.Volume)
+    before = volumes()
+    become(BoardFixedTo="Lid")
+    after = volumes()
+    expect(after[0] < before[0] - 50 and after[1] > before[1] + 50, "the posts move from the base to the lid")
+    become(CaseHeight=40, GasketThickness=1.6)
+    become(Closure=outline_case.LATCHES)
+    become(BoardToBottom=12, BoardToTray=8, CaseHeight=0)
+    become(FastenWith="Nuts", Closure=outline_case.SCREWS)
+    become(BoardFixedTo="Base")
+    port = presets.create(doc.FrontPlane, "", "USB-C socket")
+    become(BoardFixedTo="Lid", Closure=outline_case.SNAP, GasketThickness=0)
+    expect(port.isValid(), f"an opening for the board: {port.Notes}")
+    case.BoardToTray = 3
+    joints.update(doc)
+    expect(not case.isValid() and "Board to lid must be at least" in case.getStatusString(), f"refused: {case.getStatusString()}")
+    become(BoardToTray=10)
+
+    path = os.path.join(tempfile.mkdtemp(), "alone.FCStd")
+    doc.saveAs(path)
+    App.closeDocument(doc.Name)
+    doc = App.openDocument(path)
+    case, marks = doc.BoardCase, []
+    become(BoardThickness=2)
+    become(Layout=boards.ONE_LID)
+    become(Layout=boards.STACKED)
+    expect(doc.Tray.Tip.InUse and case.Contacts and doc.Spacers.Shape.Solids, "and back to a tray")
 
 
 def drawn(body, face, shapes):
@@ -1340,8 +1399,8 @@ def rain_covers():
 
 
 try:
-    for name in os.environ.get("PART", "basics,closures,latches,springs,shared,names,recovery,sources,batteries,boards,fastened,inside,defaults,beside,openings,openings_others,held,presets,covers").split(","):
-        {"basics": basics, "closures": closures, "latches": latches, "springs": springs, "shared": shared_closures, "names": names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "openings": cut_open, "openings_others": cut_others, "held": held_down, "presets": ready_made, "covers": rain_covers}[name]()
+    for name in os.environ.get("PART", "basics,closures,latches,springs,shared,names,recovery,sources,batteries,boards,fastened,inside,defaults,beside,alone,openings,openings_others,held,presets,covers").split(","):
+        {"basics": basics, "closures": closures, "latches": latches, "springs": springs, "shared": shared_closures, "names": names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "alone": alone, "openings": cut_open, "openings_others": cut_others, "held": held_down, "presets": ready_made, "covers": rain_covers}[name]()
 except Exception:
     failures += 1
     traceback.print_exc()

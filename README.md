@@ -8,7 +8,7 @@ The **Case Workbench** has six buttons:
   *inside* of the case.
 - **Battery case** makes a box for 1 to 6 batteries, with slots for their contacts. See
   [Battery cases](#battery-cases).
-- **Board case** holds a circuit board and batteries, above it in a tray or beside it. See
+- **Board case** holds a circuit board, with batteries above it in a tray, beside it, or without any. See
   [Board cases](#board-cases).
 - **Rain cover** makes a cover that slides over any part or assembly. See [Rain covers](#rain-covers).
 - **Openings** cuts holes and windows in any of these, and adds mounting posts, hold-down brackets, wire loops and strain relief for cables. See [Openings](#openings).
@@ -353,6 +353,23 @@ in from the side.
 
 With separate lids, only the board's lid can have a gasket, and it cannot be held by separate clips, as there is no room
 for them between the halves. *Screws* suit the board's lid well, as it is rarely opened.
+
+### Without batteries
+
+![The board fixed to the base, and to the lid](docs/board-alone.png)
+
+Set **Layout** to *No batteries* for a case around only the board, which is screwed onto posts with heat-set inserts or nuts.
+**Board fixed to** sets where the posts are:
+
+- **Base:** the board stays in place when you open the case. *Board to bottom* is the length of the posts.
+- **Lid:** the board comes out with the lid. *Board to tray or lid* is the length of the posts, so a display or buttons stay at the
+  same distance from the lid even if you make the case higher. Under a hinged lid the base ends at the board's lower side, so
+  that the board can swing out. If the springs or snaps become too short that way, raise *Board to bottom*.
+
+*Board to tray or lid* starts at 13 mm, to leave room for a tray's solder tabs. Lower it for a flatter case.
+
+The case is always a rectangle around the board, and the board needs mounting holes. For another shape, a board without holes, a
+sliding lid, a cover over the box or no lid at all, use a case from an outline.
 
 ### Sketching on a board case
 

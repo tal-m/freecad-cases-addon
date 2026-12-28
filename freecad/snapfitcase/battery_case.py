@@ -200,8 +200,8 @@ class CellCase(Case):
         super().store(obj, result, warnings, names)
 
     def summary(self, obj):
-        hardware = f"; {obj.Hardware}" if obj.Hardware else ""
-        return f"Size {obj.Size}. Needs {obj.Contacts}{hardware}. {obj.Notes}"
+        needs = "; ".join(filter(None, (obj.Contacts, obj.Hardware)))
+        return f"Size {obj.Size}. Needs {needs}. {obj.Notes}"
 
 
 def cells(obj):

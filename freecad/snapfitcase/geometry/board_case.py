@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""A case around a circuit board with a battery tray above it.  For batteries beside it see board_beside.
+"""A case around a circuit board with a battery tray above it.  For batteries beside it see board_beside,
+and for none board_alone.
 
 From the bottom up: the floor of the base, the board, loose spacers, the tray with the batteries,
 and the lid.  One screw per mounting hole clamps them, along one of the ROUTES.  Either board and
@@ -15,12 +16,12 @@ from dataclasses import dataclass, replace
 import FreeCAD as App
 import Part
 
-from . import board_beside, board_faces, board_rim, tray, tray_place
+from . import board_alone, board_beside, board_faces, board_rim, tray, tray_place
 from .batteries import OPEN
 from .battery_layout import Layout
 from .battery_plan import levels as battery_levels
 from .board_parts import base_and_lid, beneath_note, contents, edge_notes, hardware, length_notes, post, post_holes
-from .boards import THROUGH, BoardResult, Fixing, Wall
+from .boards import ALONE, THROUGH, BoardResult, Fixing, Wall
 from .outline import Rect, rect_around
 from .screws import LENGTHS, SHELF, counted
 from .snaps import tooth
@@ -41,8 +42,10 @@ class Levels:
 def build(outline, holes, p, named=()):
     """Build all parts.  outline: the board's edge in the XY plane, with the free space beside it.
     named: [(name, edge)] of it, for the lines to refer to."""
-    result = BoardResult()
+    result = BoardResult(below=p.below)
     _check(p, holes, result)
+    if p.layout == ALONE:
+        return board_alone.build(outline, holes, p, named, result)
     if p.beside:
         return board_beside.build(outline, holes, p, named, result)
     n, shell = p.shell.nozzle, p.shell

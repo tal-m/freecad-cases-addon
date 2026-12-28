@@ -42,12 +42,13 @@ def _rectangle(prefix, names, r):
 
 def _level(place, from_below, outer, named, holes, p, result):
     lay = result.layout
+    rects = [("Outer", outer), ("Inner", result.inside)]
     if p.beside:
-        kind, cells = "Batteries", lay.inside
-    else:
-        kind, cells = "Tray", lay.inside.around(p.cells.side)
+        rects.append(("Batteries", lay.inside.turned(result.turn)))
+    elif not p.trayless:
+        rects.append(("Tray", lay.inside.around(p.cells.side).turned(result.turn)))
     lines = []
-    for prefix, r in (("Outer", outer), ("Inner", result.inside), (kind, cells.turned(result.turn))):
+    for prefix, r in rects:
         names = ("Left", "Right", "Front", "Back")
         if from_below:
             r, names = Rect(r.x0, r.x1, -r.y1, -r.y0), ("Left", "Right", "Back", "Front")
@@ -77,7 +78,7 @@ def _upright(name, outer, board, p, result):
     lev, shell = result.levels, result.shell
     lines = _rectangle("Outer", names, Rect(*span(outer), shell.bed - p.below, shell.roof - p.below))
     lines += _rectangle("Inner", names, Rect(*span(result.inside), -p.below, shell.total_height - p.below))
-    if not p.beside:
+    if not p.trayless:
         lines.append(("TrayUnderside", across(result.inside, lev.tray)))
     return place, lines + [
         ("Rim", across(outer, shell.split_height)),

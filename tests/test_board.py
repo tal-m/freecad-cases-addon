@@ -141,7 +141,7 @@ def sunk_roof(p, f):
     """Largest area of the bridges over a nut or screw head in the base."""
     if p.route == bo.THROUGH:
         return math.pi * (f.head / 2 + 0.2) ** 2
-    return 2 * f.nut_across * (f.post + f.nut_pocket) if p.nuts and (p.beside or p.route == bo.POSTS) else 0.0
+    return 2 * f.nut_across * (f.post + f.nut_pocket) if p.nuts and (p.trayless or p.route == bo.POSTS) else 0.0
 
 
 def nut_goes_in(p, f, r):

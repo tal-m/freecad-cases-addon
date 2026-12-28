@@ -21,7 +21,7 @@ THROUGH = "From below the case into the tray"
 NUT_BELOW = "From the tray, nut under the board"
 ROUTES = [UNIT, POSTS, THROUGH, NUT_BELOW]
 ROOF = 1.2  # least plastic between the board and a nut or screw head in a post below it
-STACKED, ONE_LID, TWO_LIDS = LAYOUTS = ["Stacked", "Side by side, one lid", "Side by side, separate battery lid"]
+STACKED, ONE_LID, TWO_LIDS, ALONE = LAYOUTS = ["Stacked", "Side by side, one lid", "Side by side, separate battery lid", "No batteries"]
 SIDES = {"Left": V(-1, 0, 0), "Right": V(1, 0, 0), "Front": V(0, -1, 0), "Back": V(0, 1, 0)}
 
 
@@ -64,10 +64,23 @@ class BoardParams:
     battery_side: str = ""  # of the board, one of SIDES; empty to choose one
     toward: bool = None  # whether the batteries point at the board; None to choose
 
+    # Without batteries
+    on_lid: bool = False  # the board is fixed to the lid instead of the base
+
     @property
     def beside(self):
-        """Whether the batteries are beside the board instead of above it; there is no tray then."""
+        """Whether the batteries are beside the board instead of above it."""
+        return self.layout in (ONE_LID, TWO_LIDS)
+
+    @property
+    def trayless(self):
+        """Whether the board is screwed directly onto posts."""
         return self.layout != STACKED
+
+    @property
+    def foot(self):
+        """What the posts of the board stand on."""
+        return "lid" if self.layout == ALONE and self.on_lid else "bottom"
 
     @property
     def in_one(self):
@@ -87,6 +100,7 @@ class BoardResult(Result):
     contents: Part.Shape = None  # board, screws, batteries and contacts, to look at
     contacts: str = ""
     size: tuple = ()
+    below: float = 0.0  # from the board to the floor
     battery_lid: Part.Shape = field(default_factory=placeholder)  # and how it moves, as for the lid
     battery_lid_motion: object = field(default_factory=App.Placement)
     battery_lid_angle: float = 0.0
@@ -225,7 +239,7 @@ class Fixing(_Screw):
         self.inner = d / 2 + 0.2  # of the spacer
         thinnest = 2 * self.inner + self.wall
         self.outer = max(p.spacer or max(self.head, 2 * self.inner + 2 * max(1.2, 3 * p.shell.nozzle)), thinnest) / 2
-        if p.beside:  # no spacer, but the head is on the board
+        if p.trayless:  # no spacer, but the head is on the board
             self.outer = self.head / 2
         self.post = 0.0  # radius of the post in the base
         self.beneath = 0.0  # what sticks out below the board
@@ -259,7 +273,7 @@ class Fixing(_Screw):
 
     def _into_post(self, p):
         """It ends in an insert in the top of the post, or in a nut that slides into the post from the side."""
-        self.head_at = p.below + p.thickness if p.beside else p.under + self.seat
+        self.head_at = p.below + p.thickness if p.trayless else p.under + self.seat
         self.blind = p.shell.bed + max(0.8, 2 * p.shell.layer)  # the hole must not go lower
         if p.nuts:
             self.post = self.nut_pocket + self.wall
@@ -270,7 +284,7 @@ class Fixing(_Screw):
             self.post = self.around_insert
             lowest, highest = self.blind + 0.5, p.below - 0.75 * self.insert_length
             missing = max(lowest - highest, self.blind + self.insert_length + 0.5 - p.below)
-        need(missing <= 1e-6, f"Board to bottom must be at least {round_up(p.below + missing):.1f} mm for the {self.part[0].split()[-1]}s below the board.")
+        need(missing <= 1e-6, f"Board to {p.foot} must be at least {round_up(p.below + missing):.1f} mm for the {self.part[0].split()[-1]}s below the board.")
         self.longest = self.head_at - lowest
         self._choose_length(p.screw_length, self.head_at - highest, self.longest)
         need(self.length <= self.longest + 1e-6, f"The board's screws can be at most {round_down(self.longest):.1f} mm long for this case.")
