@@ -14,7 +14,9 @@ from . import battery_rim, lid_screws, hinges
 from .batteries import CURVED, HINGED, LIDLESS, SCREWED, SLIDING, BatteryParams
 from .battery_inside import exit_height
 from .battery_layout import Layout
-from .battery_plan import DRAWER_GRIP, DRAWER_PLATE, Levels, Plan, groove_depth, ridge_and_groove, sleeve, sliding_rail, spread, tail_beyond
+from .battery_plan import (
+    DRAWER_GRIP, DRAWER_PLATE, Levels, Plan, cover_edge, grip, groove_depth, ridge_and_groove, sleeve, sliding_rail, spread, tail_beyond,
+)
 from .outline import Outline, Rect
 from .shell import Params, Result
 from .snaps import MAX_STRAIN, note_bending, percent, strain, tab_length
@@ -248,12 +250,12 @@ def _cover(box):
     p, s, parting, top = box.p, box.plan.shell, box.levels.parting, box.levels.top
     c, side, wall, slit = p.clearance, p.side, sleeve(p), 2 * p.nozzle
     outline, outer = box.outline, side + c + wall
-    flange = max(1.0, 3 * p.layer) - (p.bottom - p.floor)
+    flange = cover_edge(p) - (p.bottom - p.floor)
     depth = groove_depth(p, p.engagement, "these snaps")
     ridge = flange + tail_beyond(p) + depth
     length = tab_length(wall, p.engagement, parting - 1.0 - ridge)
     note_bending(box.result, wall, p.engagement, length)
-    base = outline.prism(outer, -p.bottom, flange).fuse(outline.prism(side, -p.bottom, box.levels.split))
+    base = outline.prism(outer + grip(p, p.floor), -p.bottom, flange).fuse(outline.prism(side, -p.bottom, box.levels.split))
     lid = outline.prism(outer, flange, top).cut(outline.prism(side + c, flange - 1, parting))
     if box.dome:
         lid = lid.cut(box.dome)

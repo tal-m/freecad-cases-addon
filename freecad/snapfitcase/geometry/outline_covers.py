@@ -14,7 +14,7 @@ import FreeCAD as App
 from . import battery_closures, gasket, lid_screws
 from .batteries import COVER, SLIDE_SCREW, SLIDE_SNAP
 from .battery_closures import Box
-from .battery_plan import DRAWER_GRIP, DRAWER_PLATE, Levels, Plan, groove_depth, sleeve, sliding_rail, tail_beyond
+from .battery_plan import DRAWER_GRIP, DRAWER_PLATE, Levels, Plan, cover_edge, grip, groove_depth, sleeve, sliding_rail, tail_beyond
 from .hinges import straight_sides
 from .outline import Outline, Sampled, is_open, place_tabs, profile, square_from
 from .outline_rim import as_batteries, finish
@@ -146,7 +146,7 @@ def _cover(outline, p, result):
     """Over the whole base, down to a flange, with snaps near its edge."""
     cells = as_batteries(p, COVER)
     c, side, wall, slit = p.clearance, p.side, sleeve(cells), 2 * p.nozzle
-    outer, flange = side + c + wall, max(1.0, 3 * p.layer)
+    outer, flange = side + c + wall, cover_edge(p)
     depth = groove_depth(cells, p.engagement, "these snaps")
     ridge = flange + tail_beyond(cells) + depth
     room = p.parting - 1.0 - ridge
@@ -167,7 +167,7 @@ def _cover(outline, p, result):
         ridges.append(placed(block(-half, half, -c - 0.3, back, ridge - depth, ridge + depth), t))
         grooves.append(placed(block(-wide, wide, -1, back, groove - depth, groove + depth), t))
         slits += [placed(block(x, x + slit, -c - wall - 1, t.sag, flange - 1, ridge + length), t) for x in (-half - slit, half)]
-    base = outline.prism(outer, p.bed, flange).fuse(outline.prism(side, p.bed, p.split_height))
+    base = outline.prism(outer + grip(p, p.bottom), p.bed, flange).fuse(outline.prism(side, p.bed, p.split_height))
     result.base = base.cut([outline.prism(0, 0, p.parting + 1), *outline.wedges(grooves, side, depth, groove)])
     lid = outline.prism(outer, flange, p.roof).cut([outline.prism(side + c, flange - 1, p.parting), *slits])
     result.lid = lid.fuse(outline.wedges(ridges, side + c, depth, ridge))

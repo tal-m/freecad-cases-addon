@@ -67,6 +67,7 @@ face disappears, for example because a sketch line is deleted, FreeCAD marks the
 | Fit clearance | Gap per side between mating parts |
 | Closure type | See [Closures](#closures). Those that the outline has no suitable sides for are greyed out |
 | Cover leaves bare | *Cover over the box:* *Bottom*, so that it lifts off, or *Side*, so that the box pulls out like a drawer |
+| Grip lip | *A cover that lifts off, also of a battery case:* how far the base sticks out below the cover, to hold on to while opening it; 2.5 mm by default, 0 for none. Only if less than 5 mm of the base is left bare |
 | Exit side | *Sliding lid, or a cover that leaves a side bare:* 0 for the narrowest suitable side, 1 for the next, and so on |
 | Tab, clip or hook width, spacing | Narrower tabs are used automatically on tight curves |
 | Snap engagement | How far a snap or latch flexes to close; more holds harder. Follows the nozzle by default |

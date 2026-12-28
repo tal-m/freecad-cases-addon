@@ -11,7 +11,7 @@ from .geometry.outline import Outline
 from .geometry.screws import counted, usual_insert
 from .geometry.shell import Params
 from .parameters import (
-    FASTENERS, FLAT, HIDDEN, HOOKS, INSERT, LATCH_COUNT, LATCH_STYLE, LIP_PARAMETERS, NUT_CLEARANCE, NUTS, PINS, PRINTING, READ_ONLY, SCREW_DIAMETER,
+    FASTENERS, FLAT, GRIP, HIDDEN, HOOKS, INSERT, LATCH_COUNT, LATCH_STYLE, LIP_PARAMETERS, NUT_CLEARANCE, NUTS, PINS, PRINTING, READ_ONLY, SCREW_DIAMETER,
     SCREW_HEAD, SCREW_LENGTH, SLOTS, SLOTTED, SNAP_ENGAGEMENT, SOCKET, TABS, USUAL_INSERT, WALLS, Parameter,
 )
 
@@ -88,6 +88,7 @@ LEAVING = [
         "ExitSide", "Closure", 0, "Exit side (0 = narrowest)",
         "Side by which the lid slides off, or the box comes out: 0 is the narrowest suitable side, 1 the next, and so on",
     ),
+    GRIP,
 ]
 # Only for latches, or a hinge on screws
 PIVOT_PARAMETERS = ("ScrewDiameter", "ScrewLength", "NutClearance", "TeardropHoles")
@@ -246,6 +247,7 @@ class OutlineCase(ShellCase):
             **dict.fromkeys(LIP_PARAMETERS, closure not in (COVER, OPEN, *SLIDING)),
             "BareSide": closure == COVER,
             "ExitSide": self.sideways(obj),
+            "GripLip": closure == COVER and not self.sideways(obj),
             "TabWidth": tabs,
             "TabSpacing": tabs and not self.sideways(obj),
             "SnapEngagement": closure not in (*SCREWED, OPEN),

@@ -10,8 +10,8 @@ from .geometry.batteries import (
 )
 from .geometry.screws import usual_insert
 from .parameters import (
-    FASTENERS, FLAT, INSERT, INSERTS, LATCH_COUNT, LATCH_STYLE, LIP_PARAMETERS, NUT_CLEARANCE, NUTS, PRINTING, READ_ONLY, SCREW_DIAMETER, SCREW_HEAD,
-    SCREW_LENGTH, SLOTTED, SNAP_ENGAGEMENT, SOCKET, TABS, WALLS, Parameter,
+    FASTENERS, FLAT, GRIP, INSERT, INSERTS, LATCH_COUNT, LATCH_STYLE, LIP_PARAMETERS, NUT_CLEARANCE, NUTS, PRINTING, READ_ONLY, SCREW_DIAMETER,
+    SCREW_HEAD, SCREW_LENGTH, SLOTTED, SNAP_ENGAGEMENT, SOCKET, TABS, WALLS, Parameter,
 )
 
 CUSTOM = "Custom"
@@ -101,6 +101,7 @@ CLOSING = [
         "CoverOpening", "Closure", BARE, "Cover leaves bare",
         "Side of the box that the cover leaves bare. Bottom: the cover lifts off. Any other: the box pulls out like a drawer",
     ),
+    GRIP,
     Parameter("HingeEdge", "Closure", list(EDGES), "Hinge edge", "Edge of the lid with the hinge. Back and Front run along the batteries"),
     Parameter(
         "HingeStyle", "Closure", HINGES, "Hinge style",
@@ -290,6 +291,7 @@ class BatteryCase(CellCase):
             **dict.fromkeys(("TopThickness", "GasketThickness"), lid),
             **dict.fromkeys(LIP_PARAMETERS, hinged or closure == SCREWS),
             "CoverOpening": cover,
+            "GripLip": cover and obj.CoverOpening == BARE[0],
             **dict.fromkeys(("HingeEdge", "HingeStyle"), hinged),
             **dict.fromkeys(("CurvedTabs", "OpenSlots"), hinged and obj.HingeStyle == SLOTS),
             "ScrewDiameter": screwed or pivots,
@@ -309,7 +311,7 @@ class BatteryCase(CellCase):
             **parameters.values(
                 obj, length_total="CaseLength", width_total="CaseWidth", height_total="CaseHeight", wire="WireDiameter", wire_hole="WireHole",
                 side="SideWallThickness", corner="CornerRadius", bottom="BottomThickness", top="TopThickness", gasket="GasketThickness",
-                lip="LipHeight", lip_width="LipWidth", nozzle="NozzleDiameter",
+                lip="LipHeight", lip_width="LipWidth", grip="GripLip", nozzle="NozzleDiameter",
                 layer="LayerHeight", clearance="FitClearance", closure="Closure", edge="HingeEdge", bare="CoverOpening",
                 engagement="SnapEngagement", tab_width="TabWidth", tab_spacing="TabSpacing", screw="ScrewDiameter", screw_length="ScrewLength",
                 insert_hole="InsertHole", insert_length="InsertLength", nut_clearance="NutClearance", latch_count="LatchCount",

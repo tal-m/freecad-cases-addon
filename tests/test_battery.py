@@ -48,6 +48,8 @@ VARIANTS = {
     "aa1": dict(count=1),
     "aa2_gasket": dict(count=2, gasket=1.6),
     "lip": dict(count=2, lip=1.2),
+    "grip": dict(count=2, grip=2.5, **WIRES),
+    "grip_size": dict(count=2, grip=2.5, length_total=110, width_total=70, height_total=30),
     "lip_slots": dict(count=2, lip=1.2, slots=True, **WIRES),
     "corner": dict(count=2, gasket=1.6, corner=4),
     "corner_small": dict(count=3, corner=0.4),

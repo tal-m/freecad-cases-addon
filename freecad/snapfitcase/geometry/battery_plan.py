@@ -21,6 +21,7 @@ from .solids import need, round_up
 
 BESIDE = 4.6  # room beside a tab for the stops
 LIP = 2.5  # how far the lip of an inside snap stands out
+ENOUGH_TO_HOLD = 5.0  # height of the base that a cover should leave bare
 DRAWER_GRIP, DRAWER_PLATE = 1.5, 1.6  # how far a drawer's front stands out at the sides, and its extra thickness
 
 
@@ -43,6 +44,18 @@ def shared(p, split=0.0, ceiling=0.0, drop=0.0):
 def sleeve(p):
     """Thickness of the walls of a cover."""
     return max(3 * p.nozzle, 1.2)
+
+
+def cover_edge(p):
+    """How high above the floor, without what that is raised by, a cover ends that lifts off."""
+    return max(1.0, 3 * p.layer)
+
+
+def grip(p, floor):
+    """How far the base stands out below such a cover, if there is too little of it to hold on to.
+
+    floor: the bottom's thickness, without what it is raised by"""
+    return p.grip if cover_edge(p) + floor < ENOUGH_TO_HOLD else 0.0
 
 
 def groove_depth(p, reach, what):
@@ -194,7 +207,7 @@ def plans(p, lay, inner, head, exit_beside):
         cover = wall + c + sleeve(p)
         if p.drawer:
             return [Plan(inner, (cover + DRAWER_GRIP, cover + DRAWER_GRIP, cover, wall + DRAWER_PLATE))]
-        return [Plan(inner, (cover,) * 4)]
+        return [Plan(inner, (cover + grip(p, p.floor),) * 4)]
     if p.closure == SCREWS:
         zone = 2 * head.radius
         hole = p.wire_hole / 2 + 0.8 + zone if lay.channels else 0.0

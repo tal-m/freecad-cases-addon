@@ -102,6 +102,10 @@ WALLS = [
     ),
     Parameter("LipWidth", "Case", 0.0, "Lip width (0 = usual)", "Thickness of that lip; 0 for two lines, or less in a thin side wall"),
 ]
+GRIP = Parameter(
+    "GripLip", "Closure", 2.5, "Grip lip (0 = none)",
+    "How far the base sticks out below a cover that lifts off, to hold on to while opening it. Only if less than 5 mm of the base is left bare",
+)
 LIP_PARAMETERS = "LipHeight", "LipWidth"
 PRINTING = [
     Parameter("NozzleDiameter", "Printing", 0.4, "Nozzle diameter", "Nozzle diameter"),

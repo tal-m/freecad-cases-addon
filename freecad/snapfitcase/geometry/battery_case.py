@@ -9,7 +9,7 @@ import FreeCAD as App
 from . import battery_closures, battery_inside, battery_rim, lid_screws, gasket
 from .batteries import CLOSURES, COVER, EDGES, HINGE_LATCH, HINGE_SPRING, SCREWED, SCREWS, SLIDING, BatteryResult
 from .battery_layout import Layout
-from .battery_plan import DRAWER_GRIP, choose, levels, plans, shared, sleeve
+from .battery_plan import DRAWER_GRIP, choose, grip, levels, plans, shared, sleeve
 from .screws import counted
 from .shell import fitted, note_rounding
 from .solids import FAR, UP, V, block, finished, need, placeholder, turned, without
@@ -130,7 +130,7 @@ def _let_wires_out(box, base, lid, full, to, sideways):
     thick = lay.x0 - whole.x0 if lay.out < 0 else whole.x1 - lay.x1
     if p.closure == COVER and not (p.drawer and sideways):
         # The wires come out of the left end; let the cover pass them.
-        thick -= p.clearance + sleeve(p) + (DRAWER_GRIP if p.drawer else 0.0)
+        thick -= p.clearance + sleeve(p) + (DRAWER_GRIP if p.drawer else grip(p, p.floor))
         radius = p.wire_hole / 2 + 0.5
         y0, y1, low = -radius, radius, -p.bottom - 1
         if p.drawer:

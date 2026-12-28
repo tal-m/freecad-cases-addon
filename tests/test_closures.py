@@ -102,6 +102,9 @@ VARIANTS = {
     "slide_screw_n06": dict(slide=True, slide_screw=True, gasket=0, **N06),
     "slide_nuts": dict(slide=True, slide_screw=True, nuts=True, socket_head=True, gasket=0),
     "cover": dict(cover=True),
+    "cover_grip": dict(cover=True, grip=2.5, gasket=0),
+    "cover_grip_n06": dict(cover=True, grip=2.5, corner=3, **N06),
+    "cover_grip_thick": dict(cover=True, grip=2.5, bottom=4.5),
     "cover_nogasket": dict(cover=True, gasket=0),
     "cover_n06": dict(cover=True, **N06),
     "drawer": dict(cover=True, drawer=True, gasket=0),
@@ -258,6 +261,10 @@ def sliding(r, p, wire, expect):
 def cover(r, p, wire, expect):
     way = r.lid_motion.Rotation.multVec(UP)
     expect(way.isEqual(UP, 1e-6), "cover does not move up")
+    low = r.lid.BoundBox.ZMin
+    more = (r.base.BoundBox.XLength - r.lid.BoundBox.XLength) / 2
+    expect(abs(more - (p.grip if low - p.bed < 5 else 0)) < 0.01, f"the base sticks out {more:.2f} mm below the cover")
+    expect(r.base.common(Outline(wire).prism(30, low + 0.01, 99)).BoundBox.XLength < r.lid.BoundBox.XLength, "and only there")
     for d in (0.3, 1, 3, 10, 30):
         hit = r.base.common(moved(r.lid, UP * d))
         expect(hit.Volume < 1.1 * sum(t.width for t in r.tabs) * p.engagement**2 + 0.02, f"cover jams {hit.Volume:.2f} at {d}")
@@ -314,7 +321,7 @@ def check(name, wire, variant):
         expect(common(r.base, r.lid) < 0.02, f"base and lid collide {common(r.base, r.lid):.3f}")
     if p.gasket > 0:
         expect(common(r.base, r.gasket) < 0.02 and common(inner, r.gasket) < 0.01, "gasket collides")
-    if p.lip:
+    if p.lip and p.hooks:
         lip_fits(r, p, wire, expect)
     if p.corner:
         rounded_as_asked(r, p, wire, expect)
