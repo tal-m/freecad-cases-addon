@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import FreeCAD as App
 
-from . import battery_closures, battery_inside, battery_rim, lid_screws, gasket
+from . import battery_closures, battery_inside, battery_rim, edges, gasket, lid_screws
 from .batteries import CLOSURES, COVER, EDGES, HINGE_LATCH, HINGE_SPRING, SCREWED, SCREWS, SLIDING, BatteryResult
 from .battery_layout import Layout
 from .battery_plan import DRAWER_GRIP, choose, grip, levels, plans, shared, sleeve
@@ -23,6 +23,8 @@ def build(p):
     result, low = fitted(_build, p, lambda q, split, total: replace(q, height_total=max(q.height_total, _height(q)) + split + total))
     if low and p.height_total > 0:
         result.warnings.append(f"The case height cannot be {p.height_total:g} mm; {result.size[2]:.1f} mm is the least for {low.reason}.")
+    ears = [replace(t, placement=result.turn * t.placement) for t in (*result.tabs, *result.hooks)] if p.hinged else ()
+    edges.trim(result, p, ears=ears, sliding=p.closure in SLIDING, drawer=p.drawer, lid_side=sleeve(p) if p.closure == COVER else None)
     return result
 
 

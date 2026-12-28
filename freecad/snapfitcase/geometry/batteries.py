@@ -9,6 +9,7 @@ import numpy as np
 import FreeCAD as App
 import Part
 
+from .edges import Edge
 from .outline import Rounding
 from .shell import Result
 
@@ -139,6 +140,8 @@ class BatteryParams:
     layer: float = 0.2
     clearance: float = 0.15
     corner: float = 0.0  # radius of the upright edges outside, zero for as round as the wall is thick
+    bottom_edge: Edge = None  # around the bottom of the case; None for a sharp one
+    top_edge: Edge = None
     lip: float = 0.0  # height of the one on the base's rim, if there is no gasket
     lip_width: float = 0.0
     grip: float = 0.0  # how far the base stands out below a cover that lifts off, if little of it is left bare

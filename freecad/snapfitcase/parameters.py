@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 import FreeCAD as App
 
 from . import preferences
+from .geometry.edges import CHAMFER, FILLET, Edge
 
 DISTANCE = "App::PropertyDistance"  # a length that may be negative
 READ_ONLY, HIDDEN = 1, 4
@@ -85,6 +86,9 @@ def put(obj, name, value):
 HOOKS, SLOTS, PINS = "Hooks", "Slots", "Screws"
 FLAT, PULL_LIP = LATCH_STYLES = ["Flat", "Pull lip"]
 
+SHARP = "Sharp"
+EDGES = [SHARP, FILLET, CHAMFER]
+
 WALLS = [
     Parameter("SideWallThickness", "Case", 2.0, "Side wall thickness", "Side wall thickness"),
     Parameter(
@@ -92,6 +96,13 @@ WALLS = [
         "Of the upright outside edges; 0 for as round as the side wall is thick, 0.1 for nearly sharp ones. At most about twice the side wall. "
         "Corners that are already round in the outline stay so",
     ),
+    Parameter(
+        "BaseEdge", "Case", EDGES, "Base edge",
+        "Of the outside edge around the bottom. It ends where a hinge, a latch or a post stands out there. A chamfer prints a little cleaner",
+    ),
+    Parameter("BaseEdgeSize", "Case", 1.0, "Base edge size", "Radius of the fillet, or width and height of the chamfer. Limited by the walls' thickness"),
+    Parameter("LidEdge", "Case", EDGES, "Lid edge", "The same for the edge around the top"),
+    Parameter("LidEdgeSize", "Case", 1.0, "Lid edge size", "Radius of the fillet, or width and height of the chamfer. Limited by the walls' thickness"),
     Parameter("BottomThickness", "Case", 1.2, "Bottom thickness", "Bottom thickness"),
     Parameter("TopThickness", "Case", 1.2, "Top thickness", "Top thickness"),
     Parameter("GasketThickness", "Case", 0.0, "Gasket thickness", "Thickness of the closed gasket; zero for no gasket"),
@@ -102,6 +113,22 @@ WALLS = [
     ),
     Parameter("LipWidth", "Case", 0.0, "Lip width (0 = usual)", "Thickness of that lip; 0 for two lines, or less in a thin side wall"),
 ]
+
+
+def edges(obj):
+    """The fields for the edges around a case."""
+    made = {}
+    for field, name in (("bottom_edge", "BaseEdge"), ("top_edge", "LidEdge")):
+        kind, size = getattr(obj, name), number(getattr(obj, name + "Size"))
+        made[field] = Edge(kind, size) if kind != SHARP and size > 0 else None
+    return made
+
+
+def edge_sizes(obj):
+    """Which sizes of edges are used."""
+    return {name + "Size": getattr(obj, name) != SHARP for name in ("BaseEdge", "LidEdge")}
+
+
 GRIP = Parameter(
     "GripLip", "Closure", 2.5, "Grip lip (0 = none)",
     "How far the base sticks out below a cover that lifts off, to hold on to while opening it. Only if less than 5 mm of the base is left bare",

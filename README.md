@@ -29,7 +29,16 @@ Developed and tested with FreeCAD 26.3.
 
 ## Install
 
-Clone this repository, then copy or link it into FreeCAD's `Mod` folder and restart FreeCAD. On Linux:
+With FreeCAD's Addon Manager:
+
+1. Copy the address of this repository on GitHub: the green *Code* button, *HTTPS*.
+2. In FreeCAD, open *Edit > Preferences > Addon Manager*. Under *Custom repositories*, click **+**, paste the address as
+   *Repository URL*, and enter `main` as *Branch*.
+3. Open *Tools > Addon manager*, look for **Case Workbench**, and click *Install*. Restart FreeCAD.
+
+The Addon Manager also tells you when there is an update.
+
+To work on the code instead, clone the repository and link it into FreeCAD's `Mod` folder. On Linux:
 
     mkdir -p ~/.local/share/FreeCAD/v26-3/Mod
     ln -s "$PWD" ~/.local/share/FreeCAD/v26-3/Mod/SnapFitCase
@@ -61,6 +70,7 @@ face disappears, for example because a sketch line is deleted, FreeCAD marks the
 | Split height | Where the case splits, above the source plane. If it or the total height is too low for the closure, the case gets higher and a note says so. Sliding lids, covers and open cases do not split |
 | Side wall, bottom, top thickness | Wall thicknesses, added outside the enclosed volume |
 | Corner radius | *Every kind of case:* of the outside corners between straight sides. 0 for the usual rounding, which follows from the wall thickness. The inside stays as it is, so the radius is limited to what the wall allows, about twice its thickness at a right angle; a note says when it is |
+| Base edge, lid edge | *Every kind of case:* a [fillet or chamfer](#edges) around the bottom and the top, each with its own size. Sharp by default |
 | Gasket thickness | Thickness when closed; 0 means no gasket |
 | Lip height, width | *Without a gasket, where the lid lies on the rim; every kind of case:* a [lip](#lip) on the inner edge of the base's rim that goes into a recess in the lid. Height 1.2 mm by default, 0 for none; width 0 is two lines, or less in a thin wall |
 | Nozzle diameter, layer height | Used to size walls, tabs and the gasket lip |
@@ -563,6 +573,20 @@ centres the lid and covers the gap, and takes no room inside the case.
 - With a gasket there is no room for it. Then a lid with the hinge style *Slots* and an outside snap has two small ribs
   inside the front wall instead, which reach about 3 lines plus the gasket's thickness into the base.
 
+## Edges
+
+![A fillet with latches, a chamfer with inside screws, and both on a sliding lid](docs/edges.png)
+
+*Base edge* and *Lid edge* are the outside edges around the bottom and the top. Each is *Sharp*, a *Fillet* or a *Chamfer*, with its
+own size: the radius, or the width and height of the chamfer. For the upright edges see *Corner radius*.
+
+- The inside stays as it is, so the size is limited to what leaves about two lines between the edge and the hollow, and one beside
+  a screw head. A note says when it is. Thicker walls allow more.
+- Where a hinge, a latch or a post for a screw stands out at that height, the edge stops beside it.
+- Both edges are on the printer's bed. A chamfer prints cleanly; the lowest layers of a fillet step out further than 45 degrees, which is hardly
+  visible on a small one.
+- With a sliding lid, the lid edge goes around the base's walls and the lid together. With a drawer, both are on the cover.
+
 ## Limits
 
 - The gasket is for splashes, not immersion.
@@ -592,10 +616,27 @@ centres the lid and covers the gap, and takes no room inside the case.
     freecadcmd tests/test_battery.py     # CLOSURE=0,1 VARIANTS=aa1,c6 to limit
     freecadcmd tests/test_board.py       # VARIANTS=usual,hooks to limit
     freecadcmd tests/test_beside.py      # VARIANTS=one,two to limit
+    freecadcmd tests/test_edges.py       # PART=outlines,cells,boards,limits,posts, ONLY=rect/snap or SHARE=0/4 to limit
     freecadcmd tests/test_openings.py    # PART=walls,grills,posts,holders,limits to limit
     freecadcmd tests/test_rain_cover.py  # ENTITIES=box,sphere to limit
     freecad tests/test_gui.py            # drives the real panel, then exits; PART=outline, batteries, closures, boards, openings, presets, covers or defaults
     freecad tests/test_drag.py           # drags parts; WHICH=snap, clips, latch, spring, slide, hinge, slots, pins, beside or below
+
+## AI disclosure
+
+All of this was coded with [Claude Code](https://claude.com/claude-code). The design is human, but there has been only very minimal human review of
+the code.
+
+## Acknowledgements
+
+- [Design for 3D-Printing](https://blog.rahix.de/design-for-3d-printing/) by Rahix, and the
+  [Fused Filament Design](https://github.com/Rahix/FusedFilamentDesign) add-on for FreeCAD: the
+  [bridges over nut sockets and sunk screw heads](https://blog.rahix.de/design-for-3d-printing/#the-overhanging-counterbore-trick), which leave the
+  screw hole open without support, and [teardrop holes](https://blog.rahix.de/design-for-3d-printing/#horizontal-holes).
+- The draw latch, which is being tested and not yet an option, is inspired by [this one on Printables](https://www.printables.com/model/189696-draw-latch);
+  the original is, as far as we know, [this one on Thingiverse](https://www.thingiverse.com/thing:3969571).
+
+These are ideas only: no code or models were copied.
 
 ## License
 

@@ -105,6 +105,11 @@ class Outline:
         if d == 0:
             return self.face
         if d not in self._grown:
+            edges = self.face.OuterWire.Edges
+            if len(edges) == 1 and edges[0].Curve.TypeId == "Part::GeomCircle" and edges[0].Curve.Radius + d > 0:
+                # FreeCAD may offset one the wrong way.
+                self._grown[d] = outline_face(Part.Wire(Part.makeCircle(edges[0].Curve.Radius + d, edges[0].Curve.Center)))
+                return self._grown[d]
             try:
                 faces = self.face.makeOffset2D(d, join=0).Faces
             except Exception as exc:
@@ -159,6 +164,9 @@ class Outline:
                 away = [(q - edge.Curve.Center).normalize() for q in ends[i]]
                 first, last = (centre + way * radius for way in away)
                 arcs[i] = first, centre + corner.bisector * radius, last, radius
+        # Far outside, the arcs of two corners may meet, with no straight side between them.
+        lines = [e.Curve.TypeId == "Part::GeomLine" for e in edges]
+        arcs = {i: arc for i, arc in arcs.items() if lines[i - 1] and lines[(i + 1) % len(edges)]}
         if not arcs:
             return face
         for i, (first, _middle, last, _radius) in arcs.items():
@@ -188,6 +196,31 @@ class Outline:
             f"The corner radius is limited to {math.floor(10 * least + 1e-6) / 10:.1f} mm, or the walls would be too thin at the corners. "
             "Thicker side walls allow more."
         )
+
+    def sharpened(self, least):
+        """With sharp corners instead of round ones between straight sides that have a smaller radius than this."""
+        edges = self.face.OuterWire.OrderedEdges
+        ends, gone = [_ends(e) for e in edges], set()
+        for i, edge in enumerate(edges):
+            before, after = i - 1, (i + 1) % len(edges)
+            if edge.Curve.TypeId != "Part::GeomCircle" or edge.Curve.Radius >= least:
+                continue
+            if any(edges[k].Curve.TypeId != "Part::GeomLine" for k in (before, after)):
+                continue
+            (a, b), (c, d) = ends[before], ends[after]
+            u, v = (b - a).normalize(), (d - c).normalize()
+            turn = u.cross(v).z
+            if abs(turn) < 1e-3:
+                continue
+            point = b + u * ((c - b).cross(v).z / turn)
+            if self.face.isInside(point, 1e-6, True):
+                continue  # a hollow corner
+            ends[before][1] = ends[after][0] = point
+            gone.add(i)
+        if not gone:
+            return self
+        made = [Part.makeLine(*ends[i]) if e.Curve.TypeId == "Part::GeomLine" else e for i, e in enumerate(edges) if i not in gone]
+        return Outline(Part.Wire(Part.sortEdges(made, 1e-4)[0]))
 
     @property
     def curved(self):

@@ -1467,9 +1467,57 @@ def rain_covers():
     expect(cover.isValid() and abs(cover.CoverShape.BoundBox.XLength - before) > 1, f"follows its parameters {cover.Size}")
 
 
+def edged():
+    """Fillets and chamfers around the case, and sketches on its faces"""
+    doc = App.newDocument("Edges")
+    sk = rectangle(doc, 80, 50)
+    doc.recompute()
+    case = outline_case.create(doc, sk)
+    joints.update(doc)
+    before = doc.Base.Shape.Volume, doc.Lid.Shape.Volume
+    expect(not case.Proxy.shown(case)["BaseEdgeSize"] and not case.Proxy.shown(case)["LidEdgeSize"], "no sizes for sharp edges")
+    case.BaseEdge, case.LidEdge = "Chamfer", "Fillet"
+    case.LidEdgeSize = 2
+    joints.update(doc)
+    expect(case.Proxy.shown(case)["BaseEdgeSize"] and case.Proxy.shown(case)["LidEdgeSize"], "sizes for the others")
+    lost = [a - b.Shape.Volume for a, b in zip(before, (doc.Base, doc.Lid))]
+    expect(near(lost[0], 135, 5) and near(lost[1], 232, 12) and not case.Notes, f"both edges are cut {lost} {case.Notes}")
+    known = [n.split(";")[0] for part in (case.BaseShape, case.LidShape) for n in part.ElementMap if "Edge_" in n and "__" not in n]
+    expect({"BottomEdge_g1", "TopEdge_g3"} <= set(known), f"they have names {known}")
+    built = [(doc.Base.Tip, *build_on(doc.Base, n)[1:], n) for n in ("Outer_g1", "Bottom")]
+    joints.update(doc)
+    for key, value in (("GasketThickness", 1.6), ("Closure", outline_case.LATCHES), ("SplitHeight", 9), ("BaseEdge", "Fillet"), ("CornerRadius", 3), ("BaseEdgeSize", 1.6),
+                       ("Closure", outline_case.SCREWS), ("LidEdge", "Sharp"), ("LidScrewPlaces", outline_case.FLUSH), ("Closure", outline_case.COVER), ("Closure", outline_case.SNAP)):
+        setattr(case, key, value)
+        joints.update(doc)
+        bad = [n for _tip, sketch, pad, n in built if not (sketch.isValid() and pad.isValid()) or "?" in str(sketch.AttachmentSupport)]
+        expect(case.isValid() and not bad, f"after {key} = {value} {bad or ''} {case.getStatusString()}")
+    case.Closure = outline_case.OPEN
+    expect(not case.Proxy.shown(case)["LidEdge"] and case.Proxy.shown(case).get("BaseEdge", True), "without a lid only the base has one")
+    case.BaseEdgeSize = 0
+    joints.update(doc)
+    expect(case.isValid(), "no size, no edge")
+
+    cells = battery_case.create(doc)
+    cells.BaseEdge = cells.LidEdge = "Chamfer"
+    joints.update(doc)
+    expect(cells.isValid() and not cells.Notes, f"a battery case {cells.Notes}")
+    cells.LidEdgeSize = 9
+    joints.update(doc)
+    expect(cells.isValid() and "around the top is limited to" in cells.Notes, f"says so if it is limited: {cells.Notes}")
+
+    sk = board_sketch(doc, 70, 50)
+    board = board_case.create(doc, sk)
+    joints.update(doc)
+    whole = board.BaseShape.Volume, board.LidShape.Volume
+    board.BaseEdge = board.LidEdge = "Fillet"
+    joints.update(doc)
+    expect(board.isValid() and board.BaseShape.Volume < whole[0] - 30 and board.LidShape.Volume < whole[1] - 30, f"a board case {board.Notes}")
+
+
 try:
-    for name in os.environ.get("PART", "basics,closures,latches,springs,shared,names,recovery,sources,batteries,boards,fastened,inside,defaults,beside,alone,shaped,openings,openings_others,held,presets,covers").split(","):
-        {"basics": basics, "closures": closures, "latches": latches, "springs": springs, "shared": shared_closures, "names": names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "alone": alone, "shaped": shaped, "openings": cut_open, "openings_others": cut_others, "held": held_down, "presets": ready_made, "covers": rain_covers}[name]()
+    for name in os.environ.get("PART", "basics,closures,latches,springs,shared,names,recovery,sources,batteries,boards,fastened,inside,defaults,beside,alone,shaped,openings,openings_others,held,presets,covers,edges").split(","):
+        {"basics": basics, "closures": closures, "latches": latches, "springs": springs, "shared": shared_closures, "names": names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "alone": alone, "shaped": shaped, "openings": cut_open, "openings_others": cut_others, "held": held_down, "presets": ready_made, "covers": rain_covers, "edges": edged}[name]()
 except Exception:
     failures += 1
     traceback.print_exc()

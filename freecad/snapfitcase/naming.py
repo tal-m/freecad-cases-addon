@@ -253,6 +253,17 @@ def _walls(names, pieces, prefix, d, outline):
         names.give(name, [f for f in faces if f.index not in names.names])
 
 
+def _edges(names, pieces, trimmed):
+    """Name fillets and chamfers after the piece of the outline that they are along."""
+    for prefix, (low, high) in trimmed.items():
+        found = defaultdict(list)
+        for f in names.free(lambda f: low + NEAR < f.at.z < high - NEAR and not f.upright() and not (f.kind == "Plane" and abs(f.normal.z) > PARALLEL)):
+            spot = Part.Vertex(V(f.at.x, f.at.y, 0))
+            found[f"{prefix}Edge_{min(pieces, key=lambda q: round(spot.distToShape(q.edge)[0], 3)).name}"].append(f)
+        for name, faces in found.items():
+            names.give(name, faces)
+
+
 def _along_walls(kind, tabs, turn, wide, hollow=None):
     """Anchors at tabs or hooks: X along the wall, Y into it."""
     return [
@@ -292,6 +303,8 @@ def for_outline(result, p, outline, sources, more=(), skin=None):
             q.level("Rim", 1, _at(p.split_height))
         _walls(q, outer, "Outer", part == "lid" and result.lid_wall or p.side, skin or outline)
         _walls(q, pieces, "Inner", 0.0, outline)
+        if part != "gasket":
+            _edges(q, outer, result.trimmed)
         q.details(anchors, Rect(box.XMin, box.XMax, box.YMin, box.YMax))
         maps[part] = q.map()
     return maps

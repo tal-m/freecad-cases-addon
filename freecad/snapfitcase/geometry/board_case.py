@@ -16,13 +16,13 @@ from dataclasses import dataclass, replace
 import FreeCAD as App
 import Part
 
-from . import board_alone, board_beside, board_faces, board_rim, board_shape, tray, tray_place, tray_shape
+from . import board_alone, board_beside, board_faces, board_rim, board_shape, edges, tray, tray_place, tray_shape
 from .batteries import OPEN
 from .battery_layout import Layout
 from .battery_plan import levels as battery_levels
 from .board_parts import base_and_lid, beneath_note, contents, edge_notes, hardware, length_notes, post, post_holes
 from .boards import ALONE, THROUGH, BoardResult, Fixing
-from .outline import Rect, rect_around
+from .outline import Outline, Rect, rect_around
 from .screws import LENGTHS, SHELF, counted
 from .snaps import tooth
 from .solids import UP, V, CaseError, cylinder, finished, fused, need, need_not_negative, need_positive, on_slope, round_up, without
@@ -40,6 +40,17 @@ class Levels:
 
 
 def build(outline, holes, p, named=()):
+    """_build(), and then the edges."""
+    result = _build(outline, holes, p, named)
+    skin = Outline(None, (result.skin or result.shape or result.main.outline(p.shell.rounding)).at(p.shell.side))
+    ears = [*result.tabs, *result.hooks] if p.shell.hooks else []
+    if result.battery_box and p.cells.hinged:
+        ears += [replace(t, placement=result.turn * t.placement) for t in (*result.battery_box.tabs, *result.battery_box.hooks)]
+    edges.trim(result, p.shell, None if p.beside else skin, skin, ears)
+    return result
+
+
+def _build(outline, holes, p, named):
     """Build all parts.  outline: the board's edge in the XY plane, with the free space beside it.
     named: [(name, edge)] of it, for the lines to refer to."""
     result = BoardResult(below=p.below, named=named)

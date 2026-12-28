@@ -128,6 +128,7 @@ def shell(obj, **more):
             nut_clearance="NutClearance", teardrop="TeardropHoles",
         ),
         **kind(obj.Closure, obj.HingeStyle),
+        **parameters.edges(obj),
         flush_back=obj.FlushBack,
         **slotted(obj, obj.HingeStyle == SLOTS_INSIDE),
         flat_latch=obj.LatchStyle == FLAT,
@@ -168,6 +169,7 @@ class ShellCase(Case):
         pivots = latch or hinged and obj.HingeStyle == PINS
         nuts = obj.LidScrewInto == NUTS
         return {
+            **parameters.edge_sizes(obj),
             HINGE: hinged, **dict.fromkeys(("FlushBack", "CurvedTabs", "OpenSlots"), obj.HingeStyle == SLOTS_INSIDE),
             "LatchCount": obj.Closure in (LATCHES, SPRINGS), "LatchStyle": latch, **dict.fromkeys(PIVOT_PARAMETERS, pivots),
             "NutClearance": pivots or self.screwed(obj) and nuts,
@@ -243,7 +245,8 @@ class OutlineCase(ShellCase):
         return {
             **shown,
             "SplitHeight": closure not in (COVER, OPEN, *SLIDING),
-            **dict.fromkeys(("TopThickness", "GasketThickness"), closure != OPEN),
+            **dict.fromkeys(("TopThickness", "GasketThickness", "LidEdge"), closure != OPEN),
+            "LidEdgeSize": shown["LidEdgeSize"] and closure != OPEN,
             **dict.fromkeys(LIP_PARAMETERS, closure not in (COVER, OPEN, *SLIDING)),
             "BareSide": closure == COVER,
             "ExitSide": self.sideways(obj),

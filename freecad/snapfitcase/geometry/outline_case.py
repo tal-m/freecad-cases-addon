@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import FreeCAD as App
 
-from . import clips, gasket, hinges, latches, outline_covers, outline_rim, screw_posts, springs
+from . import clips, edges, gasket, hinges, latches, outline_covers, outline_rim, screw_posts, springs
 from .outline import Outline, place_tabs
 from .shell import Blanks, Result, check_printing, fitted, note_rounding
 from .snaps import MAX_STRAIN, TARGET_STRAIN, length_for, percent, risk, strain
@@ -26,7 +26,20 @@ def build_high_enough(wire, p):
     ]
     if changes:
         result.warnings.append(f"{', and '.join(changes)}, to make room for {low.reason}.".replace("and Total", "and total"))
+    _trim(Outline(wire, rounding=p.rounding), result)
     return result
+
+
+def _trim(outline, result):
+    p, sideways = result.shell, result.shell.sideways
+    skin, lid_side = result.skin or outline, None
+    walls = lid_walls = None
+    if not sideways:
+        walls = Outline(None, skin.at(p.side + (outline_covers.beyond(p) if p.cover else 0.0)))
+        lid_walls = Outline(None, skin.at(result.lid_wall or p.side))
+    if p.cover:
+        lid_side = outline_covers.thickness(p)
+    edges.trim(result, p, walls, lid_walls, sliding=p.slide, drawer=p.drawer, lid_side=lid_side)
 
 
 def build(wire, p):

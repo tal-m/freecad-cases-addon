@@ -10,6 +10,7 @@ The shared parts, from the bottom up:
 - outline: offsets of an outline, and places along it that are flat enough
 - pivots: screws that hinges and latches turn on; lid_screws: those that hold a lid
 - rim_lip: what is on the rim instead of a gasket
+- edges: fillets and chamfers around the bottom and top of a finished case
 - gasket, hinges, clips, latches, springs, screw_posts: one kind of feature each
 
 What is built from them:

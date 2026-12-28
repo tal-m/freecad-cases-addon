@@ -142,6 +142,16 @@ def _sideways(outline, p, result):
 # --------------------------------------------------------------------------
 
 
+def thickness(p):
+    """Of a cover's walls."""
+    return sleeve(as_batteries(p, COVER))
+
+
+def beyond(p):
+    """How far the base stands out from its walls below a cover that lifts off."""
+    return p.clearance + thickness(p) + grip(p, p.bottom)
+
+
 def _cover(outline, p, result):
     """Over the whole base, down to a flange, with snaps near its edge."""
     cells = as_batteries(p, COVER)

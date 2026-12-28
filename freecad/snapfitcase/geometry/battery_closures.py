@@ -127,6 +127,7 @@ def _sliding(box):
             across = across[:2] + across[3:5]
         return x_prism(across, box.straight, end + 2).fuse(parts)
 
+    result.rim_beside_lid = side - p.clearance * math.sqrt(2) - 0.05
     base = outer.cut([box.cavity, slab(p.clearance * math.sqrt(2), 1.0)])  # clearance across the sloping faces
     lid = slab(0.0, 0.0).common(outer)
     result.lid_motion = App.Placement(V(), hinges.ALONG_X)

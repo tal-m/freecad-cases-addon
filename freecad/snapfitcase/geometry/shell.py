@@ -6,6 +6,7 @@ from dataclasses import dataclass, field, replace
 import FreeCAD as App
 import Part
 
+from .edges import Edge
 from .outline import Rounding
 from .solids import TooLow, need, need_not_negative, wall_prism
 
@@ -27,6 +28,8 @@ class Params:
     tab_width: float
     tab_spacing: float
     corner: float = 0.0  # radius of the upright edges outside, zero for as round as the wall is thick
+    bottom_edge: Edge = None  # around the bottom of the case; None for a sharp one
+    top_edge: Edge = None
     lip: float = 0.0  # height of the one on the base's rim, if there is no gasket
     lip_width: float = 0.0  # zero for the usual one
     grip: float = 0.0  # how far the base stands out below a cover that lifts off, if little of it is left bare
@@ -128,6 +131,8 @@ class Result:
     hooks: list = field(default_factory=list)
     posts: list = field(default_factory=list)  # for the screws of a lid
     lid_wall: float = 0.0  # how far the lid's outside is from the outline, if not a side wall
+    rim_beside_lid: float = 0.0  # thickness of the walls beside a sliding lid
+    trimmed: dict = field(default_factory=dict)  # {"Bottom", "Top" or "BatteryTop": (from, to which height the edge is shaped)}
     skin: object = None  # Outline that the outside is one side wall from, if it is not the given one
     # How the parts move.  Z is the direction of opening, or the axis it turns about.
     lid_motion: object = field(default_factory=App.Placement)

@@ -44,6 +44,7 @@ class Post:
     out: App.Vector  # from the nearest wall
     beyond: float  # how far its middle is outside the hollow, or if negative inside
     ways: list  # [(direction, how far)] to the walls that it is joined to
+    walls: Outline = None  # the outside of the case, which what joins it to the walls beside it stays within
 
     @property
     def intrudes(self):
@@ -62,7 +63,10 @@ class Post:
         for way, far in self.ways:
             across, start = UP.cross(way) * r, V(self.x, self.y)
             end = start + way * (far + more)
-            joined.append(z_prism([(q.x, q.y) for q in (start - across, end - across, end + across, start + across)], low, high))
+            bar = z_prism([(q.x, q.y) for q in (start - across, end - across, end + across, start + across)], low, high)
+            if self.walls and way.dot(self.out) > -0.999:
+                bar = bar.common(self.walls.prism(more, low, high))  # not beyond a round corner
+            joined.append(bar)
         return fused(cylinder(self.x, self.y, low, high, r), joined)
 
     def bracket(self, low, high, side):
@@ -91,10 +95,12 @@ def arrange(outline, p):
     seat = head(p)
     around, radius = _distance(p, seat), seat.radius
     hollow = outline.rect
-    centres = _places(outline, p, around, radius)
+    plain = Outline(None, outline.face)  # places at rounder corners would be too close to the hollow
+    centres = _places(plain, p, around, radius)
     if hollow:
         centres = _least_outside(centres, hollow, p, around - radius, radius)
-        posts = [_at_rect(x, y, hollow, radius, p.side) for x, y in centres]
+        walls = Outline(None, hollow.outline(p.rounding).at(p.side))
+        posts = [_at_rect(x, y, hollow, radius, p.side, walls) for x, y in centres]
         if not p.screws_inside:
             return posts, hollow
         r, side = hollow, radius - p.side
@@ -102,17 +108,18 @@ def arrange(outline, p):
             min([r.x0] + [q.x - side for q in posts]), max([r.x1] + [q.x + side for q in posts]),
             min([r.y0] + [q.y - side for q in posts]), max([r.y1] + [q.y + side for q in posts]),
         )
+        r = r.around(_for_round_corners(posts, r, p))
         more = [max(0.0, (wanted - size) / 2 - p.side) for wanted, size in zip(p.least_size, (r.wide, r.high))]
         return posts, r.grown(more[0], more[0], more[1], more[1])
     posts = []
     for x, y in centres:
         nearest = Part.Vertex(x, y, 0).distToShape(outline.face.OuterWire)[1][0][1]
         out = (V(x, y) - nearest).normalize()
-        posts.append(Post(x, y, radius, out, around, [(out * -1, around - p.side / 2)]))
-    return posts, Outline(outline.at(around + radius - p.side).OuterWire) if p.screws_inside else outline
+        posts.append(Post(x, y, radius, out, around, [(out * -1, around - min(0.3, p.side / 2))]))
+    return posts, Outline(plain.at(around + radius - p.side).OuterWire) if p.screws_inside else outline
 
 
-def _at_rect(x, y, r, radius, side):
+def _at_rect(x, y, r, radius, side, walls):
     """The Post here, joined to every wall that it is close to."""
     beyond = [(V(-1, 0), r.x0 - x), (V(1, 0), x - r.x1), (V(0, -1), r.y0 - y), (V(0, 1), y - r.y1)]
     outside = [(way, far) for way, far in beyond if far > 0]
@@ -125,7 +132,28 @@ def _at_rect(x, y, r, radius, side):
         out, far = max(beyond, key=lambda q: q[1])
         ways = []
     ways += [(way, side / 2 - off) for way, off in beyond if off <= 0 and -off < radius + REACH and (not outside or -off < radius)]
-    return Post(x, y, radius, out, far, ways)
+    return Post(x, y, radius, out, far, ways, walls)
+
+
+def _beyond_corners(x, y, radius, outer, corner):
+    """How far posts reach out of the round corners of the outside, a Rect."""
+    dx = np.maximum(outer.x0 + corner - x, x - outer.x1 + corner)
+    dy = np.maximum(outer.y0 + corner - y, y - outer.y1 + corner)
+    return np.where((dx > 0) & (dy > 0), np.hypot(dx, dy) + radius - corner, 0.0).clip(0)
+
+
+def _corner_radius(r, p):
+    """Of the outside of the walls around this Rect."""
+    return r.outline(p.rounding).corner_arc(V(r.x0, r.y0), p.side)[1]
+
+
+def _for_round_corners(posts, r, p):
+    """By how much a case must be larger all around for its round corners to go around the posts."""
+    x, y = np.array([(q.x, q.y) for q in posts]).T
+    corner, more = _corner_radius(r, p), 0.0
+    while more < corner and _beyond_corners(x, y, posts[0].radius, r.around(p.side + more), corner).max() > 1e-6:
+        more += 0.05
+    return more
 
 
 def _distance(p, seat):
@@ -158,7 +186,7 @@ def _least_outside(targets, hollow, p, gap, radius):
 def _shifted(targets, hollow, outer, taken, gap, radius, p, weights):
     """The best place near each, when standing out in x and y counts this much."""
     found = []
-    corner = outer.around(-radius)
+    corner, rounding = outer.around(-radius), _corner_radius(hollow, p)
     for target in targets:
         xs = _lines(target[0], [corner.x0, corner.x1, *(v for r in [hollow, *taken] for v in (r.x0 - radius - gap, r.x1 + radius + gap))])
         ys = _lines(target[1], [corner.y0, corner.y1, *(v for r in [hollow, *taken] for v in (r.y0 - radius - gap, r.y1 + radius + gap))])
@@ -177,7 +205,7 @@ def _shifted(targets, hollow, outer, taken, gap, radius, p, weights):
         x, y = spots.T
         out_x = np.maximum(0, outer.x0 + radius - x) + np.maximum(0, x + radius - outer.x1)
         out_y = np.maximum(0, outer.y0 + radius - y) + np.maximum(0, y + radius - outer.y1)
-        away = np.hypot(x - target[0], y - target[1])
+        away = np.hypot(x - target[0], y - target[1]) + 0.1 / WORTH * _beyond_corners(x, y, radius, outer, rounding)
         best = np.argmin(np.round(weights[0] * out_x + weights[1] * out_y + WORTH * min(weights) * away, 4))
         found.append((float(x[best]), float(y[best])))
     return found
@@ -292,8 +320,8 @@ def build(outline, p, result, blanks):
         free = [block(r.x0, r.x1, r.y0, r.y1, p.bed - 99, p.roof + 99) for r in p.contents]
     trimmed = lambda shapes: [without(shape, free) for shape in shapes]
     base_cuts, lid_cuts = lid_screws.cuts(p, seat, [(q.x, q.y) for q in posts], p.parting, p.roof, result, [_nut_way(q, p) for q in posts])
-    far = outline.at(p.side + 50).BoundBox
-    slab = lambda z0, z1: block(far.XMin, far.XMax, far.YMin, far.YMax, z0, z1)
+    far = outline.bounds.around(p.side + 50)
+    slab = lambda z0, z1: block(far.x0, far.x1, far.y0, far.y1, z0, z1)
     walls = blanks.base if not p.screws_inside else solid(p.bed, p.split_height)
     cover = blanks.lid if not p.screws_inside else solid(p.parting, p.roof)
     result.base = walls.cut(blanks.hollow).fuse(trimmed(base)).cut([slab(p.bed - 99, p.bed), *base_cuts])
