@@ -87,8 +87,11 @@ class CreateOpenings(_Create):
 
 
 class CreatePreset(_Create):
-    ICON, MENU, WHAT = "Presets", "Connector, light, button, knob or display", "preset opening"
-    TIP = "Cut a ready-made opening, with posts for a display. Select a flat outside face of a case's Base or Lid, or one of its planes"
+    ICON, MENU, WHAT = "Presets", "Component from library", "component's opening"
+    TIP = (
+        "Cut the openings for a connector, light, button, knob or display, with its mounting posts. "
+        "Select a flat outside face of a case's Base or Lid, or one of its planes"
+    )
 
     def accepts(self, picked):
         return len(picked) == 1 and len(picked[0].SubElementNames) <= 1 and presets.support(*self.face(picked)) is not None

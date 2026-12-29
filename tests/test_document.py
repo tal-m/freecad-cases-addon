@@ -9,7 +9,7 @@ import traceback
 import FreeCAD as App
 import Part
 import Sketcher
-from freecad.snapfitcase import battery_case, closures, faces, joints, openings, preferences, presets, rain_cover, sketch_case
+from freecad.snapfitcase import battery_case, closures, faces, joints, library, openings, preferences, presets, rain_cover, sketch_case
 from freecad.snapfitcase.geometry import batteries, boards, cutouts, screws
 from freecad.snapfitcase.parameters import has_formula
 
@@ -1141,7 +1141,7 @@ def cut_open():
             (usb, "Style", cutouts.OPEN), (usb, "Style", cutouts.WINDOW), (usb, "Style", cutouts.SKIN), (case, "BottomThickness", 2.4), (case, "Closure", closures.LATCHES), (case, "BoardToBottom", 18)])
     display.PostHeight = 19
     joints.update(doc)
-    expect("runs into the board" in display.Notes, f"posts that are too high: {display.Notes}")
+    expect(not display.isValid() and "runs into the board" in display.getStatusString(), f"posts that are too high: {display.getStatusString()}")
     follow([(display, "PostHeight", 5)])
     face = display.Shape.getElement(late.AttachmentSupport[0][1][0]).CenterOfMass
     for i in range(3):
@@ -1169,6 +1169,49 @@ def cut_open():
     joints.update(doc)
     expect(all(o.isValid() for o in doc.Objects), "and recovers")
     expect(openings.shell_under(doc.BottomOutline) is None and openings.shell_under(doc.Outline) is None, "outlines and loose sketches are not offered")
+
+
+def own_components():
+    """Openings are saved with their settings, and used in another case."""
+    library.folder = lambda path=os.path.join(tempfile.mkdtemp(), "Components"): path
+    built_in = len(library.components())
+    doc = App.newDocument("Mine")
+    board_sketch(doc, 120, 100)
+    doc.recompute()
+    case = sketch_case.create(doc, doc.Outline)
+    case.BoardToBottom = 40
+    joints.update(doc)
+    sketch = doc.Base.newObject("Sketcher::SketchObject", "Drawn")
+    sketch.AttachmentSupport, sketch.MapMode = [(doc.BottomPlane, "")], "FlatFace"
+    for x in (30, 50):
+        sketch.addGeometry(Part.Circle(V(x, -40, 0), V(0, 0, 1), 1.6))
+        sketch.addConstraint(Sketcher.Constraint("Diameter", sketch.GeometryCount - 1, 3.2))
+    sketch.addConstraint(Sketcher.Constraint("DistanceX", -1, 1, 0, 3, 30))
+    doc.recompute()
+    made = openings.create(sketch)
+    made.CirclesAre, made.PostHeight, made.MaxPostLength = cutouts.POSTS, 7, 2.5
+    joints.update(doc)
+    path = library.save(made, "Sensor")
+    found = library.components()
+    mine = found["Sensor"]
+    expect(len(found) == built_in + 1 and os.path.dirname(path) == library.folder() and App.ActiveDocument == doc, "saved beside the others")
+    middles = sorted((round(g.Center.x, 6), round(g.Center.y, 6)) for g in mine.geometry)
+    expect(middles == [(-10, 0), (10, 0)] and [c.Type for c in mine.constraints] == ["Diameter"] * 2, f"around its own middle: {middles}")
+    used = presets.create(doc.FrontPlane, "", "Sensor")
+    joints.update(doc)
+    expect(used.isValid() and near(used.PostHeight.Value, 7) and near(used.MaxPostLength.Value, 2.5) and used.CirclesAre == cutouts.POSTS and used.Label == "Sensor", f"used again: {used.getStatusString()}")
+    used.PostHeight = 9
+    library.save(used, "Sensor")
+    expect(len(library.components()) == built_in + 1 and near(library.find("Sensor").settings["PostHeight"], 9), "saved again in its place")
+    # Changed in FreeCAD, while it is open there
+    own = App.openDocument(path)
+    own.Objects[0].Label = "Probe"
+    own.save()
+    App.closeDocument(own.Name)
+    expect("Probe" in library.components() and "Sensor" not in library.components() and "not in the library" in presets.about(used.Sketch), "a file changed by hand")
+    with open(os.path.join(library.folder(), "broken.FCStd"), "w") as f:
+        f.write("nothing")
+    expect("Probe" in library.components(), "a broken file does not matter")
 
 
 def held_down():
@@ -1279,9 +1322,9 @@ def cut_others():
             expect(o.isValid() and len(o.Shape.Solids) == 1 and not near(o.Shape.Volume, first.Shape.Volume) and not o.Notes, f"{o.Case.Label}, {name}, {style} {o.getStatusString()} {o.Notes}")
 
 
-def ready_made():
-    """Every preset, on the walls and the bottom of a board case that is large enough"""
-    doc = App.newDocument("Presets")
+def component_doc(name):
+    """(document, case, an opening on its bottom) with a board case that is large enough for every component"""
+    doc = App.newDocument(name)
     board_sketch(doc, 120, 100)
     doc.recompute()
     case = sketch_case.create(doc, doc.Outline)
@@ -1290,26 +1333,36 @@ def ready_made():
     joints.update(doc)
     made = presets.create(doc.BottomPlane)
     joints.update(doc)
-    expect(made.isValid() and made.Style == cutouts.BEVELLED, "a preset on a plane")
-    start = presets.position(made.Sketch)
-    volume = made.BaseFeature.Shape.Volume
-    for name, p in presets.PRESETS.items():
-        for turn in ("0", "90", "270") if p.holes or p.slot else ("0", "90"):
-            presets.apply(made, name, turn)
+    return doc, case, made
+
+
+def every_component():
+    """All of the library, in three directions; SHARE=0/4 for a part"""
+    doc, _case, made = component_doc("Components")
+    start, volume = presets.position(made.Sketch), made.BaseFeature.Shape.Volume
+    share, of = map(int, os.environ.get("SHARE", "0/1").split("/"))
+    for name in list(library.components())[share::of]:
+        for turn in (0, 90, 270):
+            presets.apply(made, name)
+            presets.place(made.Sketch, degrees=turn)
             doc.recompute()
             sk = made.Sketch
-            box = Part.makeCompound([g.toShape() for g, c in zip(sk.Geometry, (sk.getConstruction(i) for i in range(sk.GeometryCount))) if not c][: 4 if p.height else 1]).BoundBox
-            size = sorted((box.XLength, box.YLength))
-            want = sorted((p.width + 2 * p.gap, (p.height or p.width) + 2 * p.gap))
-            good = made.isValid() and sk.solve() == 0 and sk.FullyConstrained and presets.position(sk) == start
-            good = good and all(abs(a - b) < 1e-6 for a, b in zip(size, want)) and len(made.Shape.Solids) == 1 and not made.Notes and not near(made.Shape.Volume, volume)
-            expect(good, f"{name}, {turn}: {box.XLength:.2f} x {box.YLength:.2f}; {made.Hardware} {made.Notes} {made.getStatusString()} constrained {sk.FullyConstrained}")
+            good = made.isValid() and sk.solve() == 0 and sk.FullyConstrained and presets.position(sk) == start and near(presets.rotation(sk), turn)
+            good = good and len(made.Shape.Solids) == 1 and not made.Notes and not near(made.Shape.Volume, volume)
+            expect(good, f"{name}, {turn}: {made.Hardware} {made.Notes} {made.getStatusString()} constrained {sk.FullyConstrained}")
+
+
+def ready_made():
+    """Components on planes and faces of a case, and moved there"""
+    doc, case, made = component_doc("Presets")
+    expect(made.isValid() and made.Style == cutouts.BEVELLED, "a preset on a plane")
     # The posts are where the display's holes are, also seen from outside
-    presets.apply(made, 'OLED 0.96" 128 x 64 (4 pins, GME12864)', "0")
+    presets.place(made.Sketch, degrees=0)
+    presets.apply(made, 'OLED 0.96" 128 x 64 (4 pins, GME12864)')
     doc.recompute()
-    x, y = presets.position(made.Sketch)
-    at = sorted((round(g.Center.x - x, 2), round(g.Center.y - y, 2)) for g in made.Sketch.Geometry if g.TypeId == "Part::GeomCircle")
+    at = sorted((round(g.Center.x, 2), round(g.Center.y, 2)) for g in made.Sketch.Geometry if g.TypeId == "Part::GeomCircle")
     expect(at == [(-11.75, -14.0), (-11.75, 9.8), (11.75, -14.0), (11.75, 9.8)], f"mounting holes {at}")
+    expect(near(made.MaxPostLength.Value, 1.6) and near(made.PostHeight.Value, 1.6), "a display is right behind its opening")
 
     # On a wall, at the board's edge; the position follows the board
     port = presets.create(doc.RightOutline)
@@ -1323,7 +1376,7 @@ def ready_made():
         wall = doc.RightPlane.Placement.Base.x
         line = Part.makeLine(V(wall - 1.9, 50, z), V(wall + 1, 50, z))
         expect(all(o.isValid() for o in doc.Objects) and port.Shape.common(line).Length < 1e-6, f"after {key} = {value}")
-    port.Sketch.setDatum("X", App.Units.Quantity("30 mm"))
+    presets.place(port.Sketch, x=30)
     joints.update(doc)
     presets.apply(port, "USB-A socket")
     joints.update(doc)
@@ -1344,7 +1397,7 @@ def ready_made():
     App.closeDocument(doc.Name)
     doc = App.openDocument(path)
     made = doc.getObject(label)
-    presets.apply(made, "LCD 16 x 2 characters", "0")
+    presets.apply(made, "LCD 16 x 2 characters")
     joints.update(doc)
     expect(all(o.isValid() for o in doc.Objects) and "4 screws M2," in made.Hardware, "after reopening")
     expect(presets.support(doc.Tray, "Face1") is None and presets.support(doc.Outline) is None, "not on other things")
@@ -1519,8 +1572,8 @@ def edged():
 
 
 try:
-    for name in os.environ.get("PART", "basics,closures,latches,springs,shared,names,recovery,sources,batteries,boards,fastened,inside,defaults,beside,alone,shaped,openings,openings_others,held,presets,covers,edges").split(","):
-        {"basics": basics, "closures": clips_and_screws, "latches": latches, "springs": springs, "shared": shared_closures, "names": names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "alone": alone, "shaped": shaped, "openings": cut_open, "openings_others": cut_others, "held": held_down, "presets": ready_made, "covers": rain_covers, "edges": edged}[name]()
+    for name in os.environ.get("PART", "basics,closures,latches,springs,shared,names,recovery,sources,batteries,boards,fastened,inside,defaults,beside,alone,shaped,openings,openings_others,held,presets,components,library,covers,edges").split(","):
+        {"basics": basics, "closures": clips_and_screws, "latches": latches, "springs": springs, "shared": shared_closures, "names": names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "alone": alone, "shaped": shaped, "openings": cut_open, "openings_others": cut_others, "held": held_down, "presets": ready_made, "components": every_component, "library": own_components, "covers": rain_covers, "edges": edged}[name]()
 except Exception:
     failures += 1
     traceback.print_exc()

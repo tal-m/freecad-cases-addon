@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Openings and mounting posts in every wall.  Run with freecadcmd; PART=walls,grills,posts,holders,limits"""
+"""Openings and mounting posts in every wall.  Run with freecadcmd; PART=walls,grills,posts,behind,holders,limits"""
 
 import os
 import sys
@@ -164,7 +164,7 @@ def grills():
 def posts():
     for wall, floor in ((2.0, 1.2), (1.2, 0.8), (4.0, 3.0)):
         body = tub(wall, floor)
-        for name in ("Bottom", "Front", "Back", "Left", "Right"):
+        for name in os.environ.get("WALLS", "Bottom,Front,Back,Left,Right").split(","):
             at, thick = frame(name), floor if name == "Bottom" else wall
             level = name == "Bottom"
             for inserts in (True, False):
@@ -180,6 +180,24 @@ def posts():
                     limit = 0.05 if level else thick * 20 + 4 * (8 + thick) * 0.75 * pocket  # the opening's and the screw holes' own ceilings
                     expect(r.shape.isValid() and len(r.shape.Solids) == 1 and solid and reach and over <= limit and not r.warnings,
                            f"posts M{d}, {name}, wall {thick}: overhang {over:.1f} of {limit:.1f}; {r.hardware} {r.warnings or ''}")
+
+
+def behind():
+    """A display right behind its opening: the wall is thicker where its posts would be too long, too short, or in the way."""
+    spots = [(2.49 + a * 13.97, -0.82 + b * 8.255) for a in (-1, 1) for b in (-1, 1)]
+    for printer in ({}, dict(nozzle=0.6, layer=0.3)):
+        for name in ("Bottom", "Front", "Left"):
+            for height, longest in ((4.5, 0), (8, 0), (1.6, 1.6), (4.5, 1.6)):
+                at, wall, up = frame(name), 1.2 if name == "Bottom" else 2.0, V(0, 0, 1)
+                wires = placed([rect(24.4, 7.6)] + [ring(1.25, *q) for q in spots], at)
+                r = op.build(tub(2.0, 1.2), wires, at, up, op.Params(style=op.BEVELLED, circles=op.POSTS, inserts=False, height=height, longest=longest, **printer))
+                way = placed([Part.Face(rect(24.39, 7.59)).extrude(V(0, 0, -20))], at)[0]
+                # Beside a post and a slope: the wall's depth there, and that of the post
+                thick, top = (through(r.shape, at, *q) for q in ((2.49, 8.5), (spots[1][0], spots[1][1] + 1.4)))
+                post = top - thick
+                good = r.shape.isValid() and len(r.shape.Solids) == 1 and not r.warnings and r.shape.common(way).Volume < 1e-3
+                good = good and top >= wall + height - 0.01 and (not longest or post < longest + 0.01) and float(r.hardware.split("at most ")[1].split(" mm")[0]) > 3.99
+                expect(good, f"display in {name}, {height} mm posts of at most {longest}: wall {thick:.2f}, posts {post:.2f}; {r.hardware} {r.warnings or ''}")
 
 
 def holders():
@@ -266,12 +284,12 @@ def limits():
     tray, latch = Part.makeBox(60, 50, 3, V(17.5, 5, H / 2)), Part.makeBox(3, 6, 6, V(L, W / 2, H / 2))
     r = make([rect(10, 6)], others=[("battery tray", tray), ("latch", latch)])
     expect(any("battery tray is right behind" in w for w in r.warnings) and any("latch is in front" in w for w in r.warnings), f"others: {r.warnings}")
-    r = make([ring(1.6)], others=[("battery tray", tray)], circles=op.POSTS)
-    expect(any("runs into the battery tray" in w for w in r.warnings), f"post: {r.warnings}")
+    refused("runs into the battery tray", [ring(1.6)], others=[("battery tray", tray)], circles=op.POSTS)
     # Into the walls beside, or out of the case
     for name, x in (("Bottom", 38.5), ("Front", 38.5)):
-        r = make([ring(1.6, x, 0)], frame(name), circles=op.POSTS)
-        expect(any("A post runs into a wall" in w for w in r.warnings), f"post at a wall, {name} {x}: {r.warnings}")
+        refused("mounting post", [ring(1.6, x, 0)], frame(name), circles=op.POSTS)
+    refused("does not fit on this wall", [ring(1.6, 0, 18.5)], circles=op.POSTS)
+    refused("too close to an opening", [rect(10, 6), ring(1.6, 0, 5)], circles=op.POSTS)
     spots = [(q * 30, w) for q in (-1, 1) for w in (-24, 24)]
     for x, close in ((0, False), (5.5, True)):  # the posts are clear of the wall, but the edge of the display is not
         r = make([ring(1.6, a + x, b) for a, b in spots], frame("Bottom"), circles=op.POSTS, inserts=False)
@@ -310,8 +328,8 @@ def limits():
 
 
 try:
-    for name in os.environ.get("PART", "walls,grills,posts,holders,limits").split(","):
-        {"walls": walls, "grills": grills, "posts": posts, "holders": holders, "limits": limits}[name]()
+    for name in os.environ.get("PART", "walls,grills,posts,behind,holders,limits").split(","):
+        {"walls": walls, "grills": grills, "posts": posts, "behind": behind, "holders": holders, "limits": limits}[name]()
 except Exception:
     failures += 1
     traceback.print_exc()

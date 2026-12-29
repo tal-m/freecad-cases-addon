@@ -66,6 +66,11 @@ PARAMETERS = [
         "Height of the posts above the inside of the wall. With a bracket they are at least as high as the part is thick",
     ),
     Parameter(
+        "MaxPostLength", "Circles", 0.0, "Longest post (0 = any)",
+        "For a display right behind its opening: how far its front is above its board. "
+        "Where the posts would be longer than this, or too short for their screws, the wall is thicker instead",
+    ),
+    Parameter(
         "PostScrewDiameter", "Circles", 0.0, "Screw diameter (0 = smallest)",
         "Nominal diameter of the screws, e.g. 2 for M2; 0 for the smallest whose head does not slip through a hole like the circle, "
         "or M2 in a strain relief",
@@ -99,7 +104,7 @@ class Openings(Proxy):
         params = cutouts.Params(
             **parameters.values(
                 obj, style="Style", bevel="BevelWidth", pane="PaneThickness", ledge="PaneLedge",
-                skin="SkinThickness", height="PostHeight", held="HeldThickness",
+                skin="SkinThickness", height="PostHeight", longest="MaxPostLength", held="HeldThickness",
                 wire="WireDiameter", way="WireWay", circles="CirclesAre",
                 pattern="GrillPattern", gap="GrillGap", bar="GrillBar",
                 screw="PostScrewDiameter",
@@ -135,6 +140,7 @@ class Openings(Proxy):
             "WireDiameter": kind in (LOOPS, RELIEF),
             "WireWay": kind == LOOPS,
             "PostHeight": posts,
+            "MaxPostLength": kind == POSTS,
             **dict.fromkeys(("PostScrewDiameter", "PostFastener"), screws),
             **dict.fromkeys(("PostInsertHole", "PostInsertLength"), screws and obj.PostFastener == INSERTS),
         }

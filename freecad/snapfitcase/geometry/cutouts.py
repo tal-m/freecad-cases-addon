@@ -23,8 +23,10 @@ CUT, POSTS, HOLD, LOOPS, RELIEF = CIRCLES = [
 ]
 FOLLOW, ACROSS, UPWARD = WAYS = ["From circle to circle", "Sideways", "Up and down"]
 EPS = 0.01
+SHORT = 2.0  # a post in a side wall that is not longer prints without a slope below it
 NEAR = 2.0  # how far behind and in front of an opening to look for obstacles
 STANDING = {CUT: "A window frame", POSTS: "A post or window frame", HOLD: "A post", LOOPS: "A loop", RELIEF: "The strain relief"}
+POST = "A mounting post"
 HALF_TURN = App.Placement(V(), App.Rotation(V(1, 0, 0), 180))
 
 
@@ -40,6 +42,7 @@ class Params:
     gap: float = 3.0
     bar: float = 0.0  # between the gaps, zero for the usual width
     height: float = 5.0  # of the posts
+    longest: float = 0.0  # that posts may be, the wall is thicker below higher ones; zero for no limit
     held: float = 3.0  # thickness of what the bracket holds down
     wire: float = 0.0  # diameter of a wire or cable, zero for that of its circle
     way: str = FOLLOW  # of the wires
@@ -110,6 +113,8 @@ class _Work:
         self.thinnest = max(2 * p.nozzle, 0.8) if self.upright else max(3 * p.layer, 0.6)
         self.adds, self.cuts, self.panes, self.paths, self.screws = [], [], [], [], []
         self.free = []  # (what it is, solid) of what nothing else may be in the way of
+        self.thick = self.wall  # of the wall where the posts stand
+        self.length = p.stands  # of the posts from there on
         self.margins = {}  # {(x, y) of a circle: how far what it became reaches}
         self.stand = holders.Wall(self.wall, self.root(), self.upright, p.nozzle, p.layer)
 
@@ -129,12 +134,13 @@ class _Work:
     def run(self):
         p, result = self.p, self.result
         opening = {OPEN: self.open, BEVELLED: self.bevelled, SKIN: self.skin, WINDOW: self.window, GRILL: self.grill}[p.style]
-        for face in self.faces:
-            opening(face)
+        behind = self.thicken() if self.holes and p.posts else []
+        for i, face in enumerate(self.faces):
+            opening(face, self.thick if i in behind else self.wall)
         if self.holes:
             {POSTS: self.posts, HOLD: self.hold, LOOPS: self.loops, RELIEF: self.relief}[p.circles]()
         self.look_around()
-        result.wall, result.top = self.wall, self.wall + p.stands if p.posts else None
+        result.wall, result.top = self.wall, self.thick + self.length if p.posts else None
         result.spots = [self.spot(i, wire) for i, wire in sorted(enumerate(self.wires), key=lambda q: q[1].BoundBox.DiagonalLength)]
         result.hardware = ", ".join(self.hardware())
         shape = self.shape
@@ -150,25 +156,25 @@ class _Work:
 
     # The styles
 
-    def open(self, face):
-        self.cuts.append(_solid(face, -EPS, self.wall + EPS))
+    def open(self, face, wall):
+        self.cuts.append(_solid(face, -EPS, wall + EPS))
 
-    def bevelled(self, face):
-        p, wall = self.p, self.wall
+    def bevelled(self, face, wall):
+        p = self.p
         most = wall - max(p.nozzle, 2 * p.layer)
         need(most > 0, "The wall is too thin for a bevel.")
-        bevel = min(p.bevel or most, most)
+        bevel = min(p.bevel or self.beside_screws(face, most), most)
         if p.bevel > most + 1e-6:
             self.warn(f"The bevel is limited to {most:.2f} mm by the wall.")
         self.cuts += [_solid(face, -EPS, bevel, bevel + EPS, 0), _solid(face, bevel - EPS, wall + EPS)]
 
-    def skin(self, face):
-        p, wall = self.p, self.wall
+    def skin(self, face, wall):
+        p = self.p
         skin = p.skin or (p.nozzle if self.upright else 2 * p.layer)
         need(skin < wall - 1e-6, f"The wall is only {wall:.2f} mm thick, so a skin of {skin:.2f} mm changes nothing.")
         self.cuts.append(self.pocket(face, skin, wall + EPS))
 
-    def grill(self, face):
+    def grill(self, face, wall):
         p = self.p
         need(p.gap > 0, "The gaps of a grill must be more than zero.")
         bar = p.bar or max(1.2, 3 * p.nozzle)
@@ -178,22 +184,22 @@ class _Work:
         box = face.BoundBox
         up = V(self.rising.x, self.rising.y) if self.upright else V(0, 1) if box.XLength >= box.YLength else V(1, 0)
         turn = App.Placement(V(), App.Rotation(V(0, 1), up))
-        self.cuts += [_solid(hole, -EPS, self.wall + EPS) for hole in _grill(face, turn, p.pattern, p.gap, bar)]
+        self.cuts += [_solid(hole, -EPS, wall + EPS) for hole in _grill(face, turn, p.pattern, p.gap, bar)]
 
-    def window(self, face):
-        p, wall, lip = self.p, self.wall, self.thinnest
+    def window(self, face, wall):
+        p, lip = self.p, self.thinnest
         need(p.pane > 0 and p.ledge > 0, "The pane and its ledge must be more than zero.")
         deep, around = lip + p.pane, p.ledge + p.clearance
         if deep > wall + 0.01:  # a frame inside, on a slope of 45 degrees
             out = around + (p.pane if self.upright else 0.0) + max(1.2, 3 * p.nozzle)
-            low = self.root()
+            low = max(0.1, wall - 0.2)
             self.adds.append(_solid(face, low, deep, out + deep - low, out))
         else:
             deep = wall
         pocket = self.pocket(face, lip, deep + EPS, around)
         self.cuts += [_solid(face, -EPS, deep + EPS), pocket]
         if self.holes:  # the pane has to get past the posts
-            self.paths.append(_solid(face, deep, max(deep, wall + p.stands) + 1, around, around))
+            self.paths.append(_solid(face, deep, max(deep, self.thick + self.length) + 1, around, around))
             self.cuts.append(self.paths[-1])
         pane = _solid(face, lip, lip + p.pane, p.ledge, p.ledge)
         if pane.common(pocket).Volume < pane.Volume - 0.01:
@@ -222,37 +228,145 @@ class _Work:
             self.post(circle.Center, 2 * circle.Radius)
         if len(self.holes) > 2:  # what is on them is at least as large as this
             points = [circle.Center for circle in self.holes]
-            more, top = max(circle.Radius for circle in self.holes) + 1.0, self.wall + self.p.stands
+            more, top = max(circle.Radius for circle in self.holes) + 1.0, self.thick + self.length
             x, y = ([q[i] for q in points] for i in (0, 1))
             self.free.append(("What is screwed to the posts", block(min(x) - more, max(x) + more, min(y) - more, max(y) + more, top + 0.1, top + 1)))
 
-    def post(self, centre, diameter):
-        """Returns its Fastener."""
-        p, height = self.p, self.p.stands
+    def screw_for(self, diameter):
+        """The Fastener for a mounting hole."""
+        p = self.p
         d = p.screw or smallest_holding(diameter)
         need(d, f"A mounting hole of {diameter:.2f} mm is too small; the smallest screw is M2.")
         if p.circles == POSTS:
             need(d <= diameter + 1e-6, f"M{d:g} screws do not go through a mounting hole of {diameter:.2f} mm.")
             if not holds(d, diameter):
                 self.warn(f"The head of an M{d:g} screw may slip through a hole of {diameter:g} mm; use a washer or larger screws.")
-        need(height > 0, "The posts need a height.")
-        f = self.fastener(d)
-        most = height + self.wall - self.thinnest
-        deep = min(most, max(height, f.deep))
+        return self.fastener(d)
+
+    def core(self, f):
+        """Radius of what a post needs at least around its screw."""
+        return f.radius + max(0.8, 2 * self.p.nozzle)
+
+    def thicken(self):
+        """Make the wall thicker where the posts would be too long, too short for their screws, or in the way of an opening.
+
+        Returns the indices of the openings that go through that part."""
+        p = self.p
+        need(p.height > 0, "The posts need a height.")
+        posts = [(circle.Center, self.screw_for(2 * circle.Radius)) for circle in self.holes]
+        for centre, f in posts:
+            for face in self.faces:
+                need(self.apart(face, centre) >= self.core(f), "A mounting post is too close to an opening: nothing would be left around its screw.")
+        if p.circles == HOLD:  # what they hold lies on the wall between them, so that cannot be thicker
+            clear = self.longest_clear(posts) >= p.stands - 1e-6
+            need(clear, "A post, or the slope below it, is in the way of an opening. Move the circles, or put them side by side.")
+            return []
+        self.length = min(p.height, p.longest or p.height)
+        higher = p.height - self.length
+        if p.longest:  # otherwise the note about screws that are too long for the posts is enough
+            higher = max([higher] + [f.deep + self.thinnest - self.wall - self.length for _centre, f in posts])
+        top = self.wall + self.length + higher
+        self.length = min(self.length, self.longest_clear(posts))
+        thicker = top - self.wall - self.length
+        if thicker < 0.01:
+            return []
+        self.thick = self.wall + thicker
+        return self.plate(posts, thicker)
+
+    @property
+    def levelled(self):
+        """The placement of a frame whose X is level when printed, and whose Y goes up along a side wall."""
+        return App.Placement(V(), App.Rotation(self.level, UP.cross(self.level), UP, "ZXY"))
+
+    def flat(self, shape):
+        """The BoundBox in that frame."""
+        return turned(shape, self.levelled.inverse()).BoundBox
+
+    @staticmethod
+    def apart(face, centre):
+        return face.distToShape(Part.Vertex(centre.x, centre.y, 0))[0]
+
+    def longest_clear(self, posts):
+        """How long posts can be with nothing in front of an opening: with a slope below them, or so short that they need none, or none at all."""
+        clear = float("inf")
+        for centre, f in posts:
+            if any(self.apart(face, centre) < f.around for face in self.faces):
+                return 0.0
+            if self.upright:
+                down = UP.cross(self.level) * -1
+                corners = [V(centre.x, centre.y) + self.level * x + down * y for x, y in ((-f.around, 0), (f.around, 0), (f.around, FAR), (-f.around, FAR))]
+                below = Part.Face(Part.makePolygon(corners + corners[:1]))
+                for face in self.faces:
+                    part = self.flat(face.common(below)) if face.BoundBox.intersect(below.BoundBox) else None
+                    if part and part.isValid():
+                        clear = min(clear, self.flat(Part.Vertex(centre.x, centre.y, 0)).YMax - part.YMax - f.around)
+        return max(SHORT, clear)
+
+    def plate(self, posts, thicker):
+        """The thicker part of the wall, around the posts and the openings between them.  Returns the indices of those."""
+        flat, box = self.flat, App.BoundBox()
+        for centre, f in posts:
+            box.add(flat(cylinder(centre.x, centre.y, 0, 1, f.around)))
+        inside = []
+        for i, face in enumerate(self.faces):
+            around = flat(face)
+            if around.intersect(box):
+                inside.append(i)
+        for i in inside:
+            around = flat(self.faces[i])
+            around.enlarge(thicker + max(1.2, 3 * self.p.nozzle))
+            box.add(around)
+        low, below = self.wall - 0.2, thicker + 0.2 if self.upright else 0.0
+        side = [V(box.XMin, box.YMin - below, low), V(box.XMin, box.YMax, low), V(box.XMin, box.YMax, self.thick), V(box.XMin, box.YMin, self.thick)]
+        # Only where the wall is: not above its upper edge, for example
+        wall = [shifted(Part.Face(w), 0, 0, -self.wall).extrude(V(0, 0, 2 * self.thick)) for w in self.body.slice(UP, self.wall / 2)]
+        wall = [solid for solid in wall if any(solid.isInside(V(c.x, c.y, self.wall / 2), 1e-6, True) for c, _f in posts)]
+        need(wall, "A mounting post does not fit on this wall.")
+        self.adds.append(turned(prism(side, V(box.XLength, 0, 0)), self.levelled).common(max(wall, key=lambda solid: solid.Volume)))
+        return inside
+
+    def beside_screws(self, face, bevel):
+        """The widest bevel, up to this one, that leaves enough around the screws of the posts."""
+        if not self.p.posts:
+            return bevel
+        for circle in self.holes:
+            f = self.screw_for(2 * circle.Radius)
+            low = self.thick + self.length - self.depth(f)[1]
+            bevel = min(bevel, max(low, self.apart(face, circle.Center) - self.core(f) + low))
+        return bevel
+
+    def depth(self, f):
+        """(the most that a hole in a post can have, what it gets)"""
+        most = self.thick + self.length - self.thinnest
+        return most, min(most, max(self.thick + self.length - self.wall, f.deep))
+
+    def standing(self, centre, around, start, length):
+        """A post on a wall that is this thick, with a slope below it if it needs one."""
+        low, top = max(0.1, start - 0.2), start + length
+        post = cylinder(centre.x, centre.y, low, top, around)
+        return post.fuse(self.slope_below(centre, around, low, top)) if self.upright and length > SHORT + 1e-6 else post
+
+    def post(self, centre, diameter):
+        """(its Fastener, depth of the hole)"""
+        p, f = self.p, self.screw_for(diameter)
+        most, deep = self.depth(f)
         if most < f.length - 1e-6:
             kind = "inserts" if p.inserts else "screws"
-            self.warn(f"The posts are too short for M{d:g} {kind}; {round_up(height + f.length - most):.1f} mm or more would do.")
-        low, top = self.root(), self.wall + height
-        post = cylinder(centre.x, centre.y, low, top, f.around)
-        self.adds.append(post.fuse(self.slope_below(centre, f.around, low, top)) if self.upright else post)
-        self.free.append(("A post", cylinder(centre.x, centre.y, self.wall + 0.05, top, f.around)))
-        self.margins[centre.x, centre.y] = 4 + height
-        core = cylinder(centre.x, centre.y, low, top, f.radius + max(0.8, 2 * p.nozzle))
+            self.warn(f"The posts are too short for M{f.d:g} {kind}; {round_up(p.stands + f.length - most):.1f} mm or more would do.")
+        low, top = max(0.1, self.thick - 0.2), self.thick + self.length
+        foot = cylinder(centre.x, centre.y, 0.3 * self.wall, 0.7 * self.wall, f.around)
+        fits = self.body.common(foot).Volume > 0.98 * foot.Volume
+        need(fits, "A mounting post does not fit on this wall. Move it away from the edge or the opening there.")
+        if self.length > 0.01:
+            self.adds.append(self.standing(centre, f.around, self.thick, self.length))
+        self.free.append((POST, cylinder(centre.x, centre.y, self.wall + 0.05, top, f.around)))
+        self.margins[centre.x, centre.y] = 4 + p.stands
+        core = cylinder(centre.x, centre.y, low, top, self.core(f))
         if any(_touch(core, path) for path in self.paths):
             self.warn("A post is weakened to let the pane past it. A smaller ledge or window would help.")
         self.cuts.append(cylinder(centre.x, centre.y, top - deep, top + EPS, f.radius))
         if p.circles == POSTS:
-            self.screws.append((f"M{d:g}", f", at most {deep:.3g} mm into the post", f.insert))
+            self.screws.append((f"M{f.d:g}", f", at most {deep:.3g} mm into the post", f.insert))
         return f, deep
 
     # What holds loose parts, wires and cables
@@ -352,14 +466,18 @@ class _Work:
             room = self.local(_outside(self.shape, self.up))
             self.adds = [a.common(room) for a in self.adds]
             hit = [name for name, other in self.others if any(_touch(other, a) for a in self.adds)]
+            text = f" runs into the {' and the '.join(hit)}."
+            need(not (hit and self.holes and self.p.posts), f"{POST}, or the wall made thicker for it,{text} Move the circles, or make room there.")
             if hit:
-                self.warn(f"{STANDING[self.p.circles]} runs into the {' and the '.join(hit)}.")
+                self.warn(STANDING[self.p.circles] + text)
             for what, shape in self.free:
                 if _touch(self.body, shape) or shape.cut(room).Volume > 0.02:
-                    self.warn(f"{what} runs into a wall or something else of this part. Move the circles away from it.")
+                    text = f"{what} runs into a wall or something else of this part. Move the circles away from it."
+                    need(what != POST, text)
+                    self.warn(text)
         for what, shape in self.free:
             hit = [name for name, other in self.others if _touch(other, shape)]
-            if hit and what != "A post":  # which is one of the adds
+            if hit and what != POST:  # which is one of the adds
                 self.warn(f"{what} runs into the {' and the '.join(hit)}.")
 
     def spot(self, i, wire):

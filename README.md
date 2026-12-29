@@ -10,7 +10,7 @@ The **Case Workbench** has five buttons:
   [Battery cases](#battery-cases).
 - **Rain cover** makes a cover that slides over any part or assembly. See [Rain covers](#rain-covers).
 - **Openings** cuts holes and windows in any of these, and adds mounting posts, hold-down brackets, wire loops and strain relief for cables. See [Openings](#openings).
-- **Connector, light, button, knob or display** makes such openings from a list. See [Presets](#presets).
+- **Component from library** makes such openings for a connector, light, button, knob or display from a list, which you can add your own to. See [Component library](#component-library).
 
 Everything updates when a sketch or a parameter changes, and nothing needs supports. Your own defaults, such as
 the nozzle diameter or the size of screws, go into [the preferences](#your-own-defaults).
@@ -467,24 +467,42 @@ On the floor or the lid the clamp's screws lie sideways, so leave room for a scr
 slip through the circle, or set *Screw diameter*. The screws go
 into heat-set inserts or, as self-tapping ones, straight into the plastic.
 
+**Displays right behind their opening.** Set *Longest post* to how far the display's front is above its board. If its posts would be
+longer, or too short for their screws, the wall behind the display gets thicker instead, with the opening through all of it.
+The wall also gets thicker, and the posts shorter, where the slope below a post on a side wall would be in the way of the opening.
+Posts of up to 2 mm have no slope.
+A post that does not fit on the wall, leaves no room around its screw beside an opening, or runs into another wall or part is an error.
+
 Posts, frames and pockets in side walls have 45° slopes, so they print without supports. The upper edge
 of an opening in a side wall is a bridge, so very wide ones are better in the bottom or top.
 Notes in the panel tell when an opening is not on a flat wall, when a rib, latch, lid or the battery tray is
 right behind or in front of it, and when a post, loop or bracket runs into another part
 or a wall. With three or more posts, this includes the board or display on them, as far as its outer holes reach.
 
-### Presets
+### Component library
 
 Select a flat outside face of a case's Base or Lid, or one of the planes of a case from a sketch, and click
-**Connector, light, button, knob or display**. Choose what it is for, where its middle goes and its rotation.
-You get a fully constrained sketch with openings in the usual style, and with posts for a display.
-Both can be changed like any others: to place it in another way, delete the constraints *X* and *Y* in the
-sketch. Choosing another preset or rotation draws the sketch again.
+**Component from library**. Choose the component, where its middle goes and its rotation.
+You get a copy of the component's sketch, with its usual style, and with posts for a display.
+Both can be changed like any others. The sketch's origin is the component's middle; to place it with a formula, use the
+sketch's *Attachment Offset*. Choosing another component draws the sketch again.
 
 On the walls of a case with a board, a USB socket starts at the height for a board that has it on the side
 facing the bottom. For the other side, set *Middle, Y* to the board's thickness plus half the socket's height.
 
-| Preset | Size without gaps, mm | From |
+**Your own components.** Cut openings from a sketch as above, set them up until they are right, and click **Save to library...**
+in their panel. The sketch and its settings go to *My components.FCStd*, and the component is in the list from then on, in every case.
+Saving under an existing name replaces your own component, or hides the add-on's.
+
+The library is made of ordinary FreeCAD files: *components.FCStd* in the add-on, and any file you put into
+`SnapFitCase/Components` in FreeCAD's user data folder (the tooltip of the list shows the whole path). Each sketch in them is a component:
+
+- Its label is the name in the list, and its origin the component's middle. X and Y are as seen from outside.
+- Its properties in the groups *Opening* and *Circles* are the settings, such as **Longest post** for a display:
+  how far its front is above its board. *About* is what the panel tells about it. A sketch without these properties works too, as plain openings.
+- *To Board* is for components on the edge of the case's board, like the USB sockets: the distance from the middle up to the board.
+
+| Component | Size without gaps, mm | From |
 |---|---|---|
 | USB-C, Micro USB, Mini USB, USB-A socket | 8.94 x 3.16, 7.8 x 2.7, 7.7 x 4, 14.5 x 7.12 | Drawings of GCT USB4215, USB3075, USB2066, USB1046 |
 | USB-C, Micro USB, whole plug | 12.35 x 6.5, 10.6 x 8.5 | *Not checked against a drawing* |
@@ -504,7 +522,7 @@ The nut of an encoder clamps the wall, so check that its bushing is long enough:
 nut and washer.
 
 Similar-looking parts differ, above all displays from other makers, so measure yours first. Use the *whole
-plug* presets when the wall is so thick, or the socket so far inside, that the plug itself has to go into the wall.
+plug* components when the wall is so thick, or the socket so far inside, that the plug itself has to go into the wall.
 The posts are for self-tapping screws, as there is rarely room for inserts beside a display.
 
 ## Rain covers
@@ -623,7 +641,7 @@ own size: the radius, or the width and height of the chamfer. For the upright ed
 ## Code
 
 - `freecad/snapfitcase/geometry/`: numbers and outlines in, solids out, without documents. Its `__init__.py` lists the modules.
-- `sketch_case.py`, `battery_case.py`, `rain_cover.py`, `openings.py`, `presets.py`: the document objects. What they share is in
+- `sketch_case.py`, `battery_case.py`, `rain_cover.py`, `openings.py`, `presets.py`: the document objects. `library.py` reads and writes the component library. What they share is in
   `parameters.py`, `case.py`, `closures.py`, `faces.py` (planes to sketch on), `assembly.py` (bodies), `joints.py` (moving parts), `source.py` (reading sketches) and `naming.py` (stable
   names for faces and edges).
 - `commands.py`, `panels.py`, `views.py`: the buttons, the panels and the tree.

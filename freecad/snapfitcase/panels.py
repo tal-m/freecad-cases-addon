@@ -5,7 +5,8 @@ import FreeCAD as App
 import FreeCADGui as Gui
 from PySide import QtCore, QtWidgets
 
-from . import joints, presets, rain_cover
+from . import joints, library, presets, rain_cover
+from .geometry.solids import CaseError
 from .openings import Openings
 from .parameters import DISTANCE, has_formula, number
 from .preferences import PATH
@@ -308,7 +309,7 @@ class CasePanel:
 
 
 class OpeningsPanel(CasePanel):
-    """The same for the openings of one sketch, which may be a preset."""
+    """The same for the openings of one sketch, which may be a component from the library."""
 
     def __init__(self, obj):
         self.sketch = obj.Sketch
@@ -317,14 +318,21 @@ class OpeningsPanel(CasePanel):
         self.place = {}
         if self.is_preset:
             self.add_preset()
+        save = QtWidgets.QPushButton("Save to library...")
+        save.setObjectName("SaveComponent")
+        save.setToolTip("Keep a copy of this sketch, with these settings, in your own library of components, to use it in other cases")
+        save.clicked.connect(self.save)
+        self.form.layout().addWidget(save)
 
     def add_preset(self):
-        """Fields for the ready-made sketch, above the others."""
-        section = Section("Preset")
+        """Fields for the component, above the others."""
+        section = Section("Component")
         rows = section.rows
         self.form.layout().insertWidget(1, section)
-        rows.addRow("For", self.choice("Preset", list(presets.PRESETS), lambda text: self.redraw(name=text)))
-        self.form.findChild(QtWidgets.QComboBox, "Preset").setToolTip("Draws the sketch again, so changes made in it are lost")
+        rows.addRow("For", self.choice("Preset", list(library.components()), self.sketch.Preset, self.redraw))
+        self.form.findChild(QtWidgets.QComboBox, "Preset").setToolTip(
+            f"Draws the sketch again, so changes made in it are lost. Your own components are in {library.folder()}"
+        )
         for axis, value in zip("XY", presets.position(self.sketch)):
             self.place[axis] = widget = quantity_field(minimum=-9999.0, singleStep=0.5)
             widget.setObjectName("Preset" + axis)
@@ -332,43 +340,60 @@ class OpeningsPanel(CasePanel):
                 "Seen from outside. On a case from a sketch, 0 is the origin of that sketch, or of the board's; "
                 "for a board, on its side that faces the bottom"
             )
-            if value is None:
-                widget.setEnabled(False)  # placed in another way, in the sketch
-            else:
-                widget.setProperty("value", App.Units.Quantity(value, App.Units.Length))
+            widget.setProperty("value", App.Units.Quantity(value, App.Units.Length))
             connect(widget, "valueChanged(double)", lambda _value, axis=axis: self.move(axis))
             rows.addRow(f"Middle, {axis}", widget)
-        rows.addRow("Rotation (degrees)", self.choice("PresetRotation", presets.ROTATIONS, lambda text: self.redraw(rotation=text)))
+        rows.addRow("Rotation (degrees)", self.choice("PresetRotation", presets.ROTATIONS, f"{presets.rotation(self.sketch):g}", self.turn))
 
-    def choice(self, name, items, action):
-        """A field for a property of the sketch."""
+    @staticmethod
+    def choice(name, items, now, action):
         widget = QtWidgets.QComboBox()
         widget.setObjectName(name)
-        widget.addItems(items)
-        widget.setCurrentText(getattr(self.sketch, name))
+        widget.addItems(items if now in items else [*items, now])
+        widget.setCurrentText(now)
         widget.currentTextChanged.connect(action)
         return widget
 
     def move(self, axis):
-        self.sketch.setDatum(axis, self.place[axis].property("value"))
+        presets.place(self.sketch, **{axis.lower(): number(self.place[axis].property("value"))})
         self.timer.start()
 
-    def redraw(self, name=None, rotation=None):
+    def turn(self, degrees):
+        presets.place(self.sketch, degrees=float(degrees))
+        self.timer.start()
+
+    def redraw(self, name):
+        if name not in library.components():
+            return
         old = self.sketch.Preset
-        presets.apply(self.case, name, rotation)
-        if name and self.case.Label.rstrip("0123456789") == old:  # not renamed by the user
+        presets.apply(self.case, name)
+        if self.case.Label.rstrip("0123456789") == old:  # not renamed by the user
             self.case.Label = name
-        for widget in self.place.values():
-            widget.setEnabled(True)
-        for key in ("Style", "CirclesAre", "PostFastener"):
-            set_silently(self.inputs[key], "currentText", getattr(self.case, key))
+        for key, widget in self.inputs.items():
+            if isinstance(widget, QtWidgets.QComboBox):
+                set_silently(widget, "currentText", getattr(self.case, key))
         self.show_changes()
         self.enable()
         self.timer.start()
 
+    def save(self):
+        name, chosen = QtWidgets.QInputDialog.getText(self.form, "Save to library", "Name of the component:", text=self.case.Label)
+        if not chosen:
+            return
+        try:
+            path = library.save(self.case, name)
+        except (CaseError, OSError) as exc:
+            QtWidgets.QMessageBox.warning(self.form, "Save to library", str(exc))
+            return
+        combo = self.form.findChild(QtWidgets.QComboBox, "Preset")
+        if combo and combo.findText(name.strip()) < 0:
+            combo.addItem(name.strip())
+        self.message.setText(f"Saved as \"{name.strip()}\" in {path}")
+        self.message.show()
+
     def summary(self):
         text = super().summary()
-        return f"{presets.about(self.sketch.Preset)} {text}" if self.is_preset else text
+        return f"{presets.about(self.sketch)} {text}" if self.is_preset else text
 
 
 class CoverPanel(CasePanel):

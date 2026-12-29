@@ -2,6 +2,7 @@
 """Drives the real command and panel.  Run with: freecad tests/test_gui.py"""
 
 import faulthandler
+import math
 import os
 import time
 import traceback
@@ -642,7 +643,7 @@ def ready_made():
     expect(bool(Gui.Control.activeDialog()) and port.isValid() and port.Sketch.AttachmentSupport[0][0] == doc.RightPlane, "it opens the panel, on the wall's plane")
     field("PresetX").setProperty("value", App.Units.Quantity("20 mm"))
     settle()
-    expect(port.isValid() and abs(port.Sketch.getDatum("X").Value - 20) < 1e-6, "it can be moved")
+    expect(port.isValid() and abs(port.Sketch.AttachmentOffset.Base.x - 20) < 1e-6, "it can be moved")
     button(QtWidgets.QDialogButtonBox.Ok)
     Gui.Selection.clearSelection()
     Gui.Selection.addSelection(doc.BottomPlane)
@@ -657,10 +658,17 @@ def ready_made():
     field("PresetRotation").setCurrentText("90")
     field("PresetY").setProperty("value", App.Units.Quantity("-22 mm"))
     settle()
-    expect(screen.isValid() and screen.Sketch.PresetRotation == "90" and abs(screen.Sketch.getDatum("Y").Value + 22) < 1e-6, "turned and moved")
+    expect(screen.isValid() and abs(screen.Sketch.AttachmentOffset.Rotation.Angle - math.pi / 2) < 1e-6 and abs(screen.Sketch.AttachmentOffset.Base.y + 22) < 1e-6, "turned and moved")
     for name in ("Lid", "Tray", "Contents", "Spacers", "Gasket"):
         doc.getObject(name).ViewObject.Visibility = False
     shot("presets", "viewIsometric")
+    from freecad.snapfitcase import library
+
+    library.folder = lambda: "/tmp/components"
+    QtWidgets.QInputDialog.getText = staticmethod(lambda *args, **kwargs: ("My display", True))
+    field("SaveComponent").click()
+    settle()
+    expect("My display" in library.components() and field("Preset").findText("My display") >= 0 and App.ActiveDocument == doc, "saved to the library")
     button(QtWidgets.QDialogButtonBox.Ok)
     screen.ViewObject.Proxy.doubleClicked(screen.ViewObject)
     wait(300)
