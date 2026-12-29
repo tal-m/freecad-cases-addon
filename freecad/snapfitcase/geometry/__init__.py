@@ -15,15 +15,15 @@ The shared parts, from the bottom up:
 
 What is built from them:
 
-- enclosure: a base and lid around an outline or a rectangle; from outline_rim (with a hinged lid like that
-  of a battery case) and outline_covers (with one that slides off, a cover over the base, or none)
-- battery_case: from batteries (sizes and parameters), battery_layout (where everything is),
-  battery_inside (rails, dividers and wires), battery_plan (heights and footprint for each kind of
-  closure), and battery_closures and battery_rim (base and lid)
-- sketch_case: an enclosure around an outline, a circuit board, or both; from boards (parameters and screws),
-  board_shape (the hollow), board_parts (posts, hardware and notes) and board_faces (planes and lines to
-  measure from).  The batteries are in a tray (tray_place, tray_shape, tray), which is a battery case without
-  lid, or beside the board (board_beside), or there are none (without_batteries)
+- enclosure: a base and lid around an outline or a rectangle; from outline_rim (with a lid that lifts or turns;
+  rim_snaps and rim_slots are what it has inside the wall) and outline_covers (with one that slides off, a
+  cover over the base, or none; slide_off finds the side)
+- battery_case: an enclosure around batteries on its bottom; from batteries (sizes and parameters),
+  battery_layout (where everything is) and battery_inside (rails, dividers and wires)
+- sketch_case: a case around an outline, a circuit board, or both, or a battery_case if there is neither; from
+  boards (parameters and screws), board_shape (the hollow), board_parts (posts, hardware and notes) and
+  board_faces (planes and lines to measure from).  The batteries are in a tray (tray_place, tray_shape, tray),
+  or beside the board (board_beside), or there are none (without_batteries)
 - rain_cover: a cover that slides over any shape, from hull (the shell around it)
 - cutouts: openings in the walls of any of these, and posts; from holders (brackets, loops for wires,
   strain relief)

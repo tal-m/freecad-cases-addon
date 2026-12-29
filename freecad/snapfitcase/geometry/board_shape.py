@@ -3,14 +3,18 @@
 
 import math
 
+import numpy as np
+
 import FreeCAD as App
 import Part
 
 from . import enclosure
-from .outline import Outline, outline_face, rect_around
+from .outline import Outline, Sampled, outline_face, rect_around
 from .solids import UP, V, CaseError, block
 
 SAME = 1.005  # sizes this close are the same
+STEP = 0.5  # of the search for a place, or more in a large outline
+SLACK = 0.05  # between what is put there and the walls
 
 
 def upright(wire):
@@ -83,3 +87,19 @@ def to_edge(hole, room):
     if isinstance(room, Outline):
         return Part.Vertex(hole.x, hole.y, 0).distToShape(room.face.OuterWire)[0]
     return min(hole.x - room.x0, room.x1 - hole.x, hole.y - room.y0, room.y1 - hole.y)
+
+
+def nearest_place(hollow, size, point, allowed=None):
+    """(how far from the point, x, y) of the middle of a Rect of this size where it is inside an Outline, or None.
+
+    allowed: whether each of an array of middles will do"""
+    box, edge = hollow.bounds, Sampled(hollow.face)
+    step = max(STEP, max(box.wide, box.high) / 160)
+    spots = np.stack([a.ravel() for a in np.meshgrid(np.arange(box.x0, box.x1, step), np.arange(box.y0, box.y1, step), indexing="ij")], axis=1)
+    for good in (allowed, edge.encloses, lambda found: edge.clear_of(found, 0.0, size.around(SLACK))):
+        spots = spots[good(spots)] if good and len(spots) else spots
+    if not len(spots):
+        return None
+    far = np.round(np.hypot(*(spots - (point.x, point.y)).T), 3)
+    best = int(np.argmin(far))
+    return (float(far[best]), *spots[best].tolist())

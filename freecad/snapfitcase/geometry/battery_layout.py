@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Where the batteries, contacts and wires are inside a battery case.
+"""Where the batteries, contacts and wires are inside their box.
 
 The batteries lie side by side along X, on a floor at z = 0.  Contact plates stand in slots at both
 ends.  Ends are numbered -1 and 1, as the sign of their x.
@@ -10,9 +10,8 @@ from dataclasses import dataclass
 
 import Part
 
-from .batteries import BARE, CURVED, EDGES
 from .outline import Rect
-from .shell import check_printing
+from .snaps import MAX_STRAIN, percent, strain
 from .solids import V, need, need_not_negative, need_positive, round_up, shifted, solid_on
 
 ROOM = 0.5  # play of a battery in its bay, on the diameter
@@ -35,20 +34,15 @@ def _check(p):
         Battery_diameter=p.diameter, Battery_length=p.length, Contact_width=p.plate_width, Double_contact_width=p.double_width,
         Contact_height=p.plate_height, Contact_thickness=p.plate_thickness, Dimple_height=p.dimple, Metal_thickness=p.metal,
         Contact_tab_width=p.tab, Spring_diameter=p.spring_width, Dimple_base_diameter=p.dimple_base, Fitted_spring_length=p.fitted,
-        Nozzle_diameter=p.nozzle, Layer_height=p.layer, Tab_width=p.tab_width, Tab_spacing=p.tab_spacing,
-        Snap_engagement=p.engagement, Side_wall_thickness=p.side,
+        Nozzle_diameter=p.nozzle, Layer_height=p.layer, Snap_engagement=p.engagement,
     )
     need_not_negative(
         Divider_height=p.divider, Wire_diameter=p.wire, Wire_hole=p.wire_hole, Nub_height=p.nub, Contact_tab_length=p.tab_length,
-        Case_length=p.length_total, Case_width=p.width_total, Case_height=p.height_total,
     )
     need(1 <= p.count <= 6, "A battery case holds 1 to 6 batteries.")
-    check_printing(p)
     need(p.plate_width > 3 * OVERLAP + 1, "The contacts are too narrow to hold.")
     need(p.metal <= p.plate_thickness, "Contact thickness includes the metal, so it cannot be less.")
     need(p.dimple > p.metal, "Dimple height is measured from the back of the contact, so it must exceed the metal.")
-    need(p.edge in EDGES, "Unknown hinge edge.")
-    need(p.bare in BARE, "Unknown side for the cover's opening.")
 
 
 class Layout:
@@ -56,8 +50,6 @@ class Layout:
 
     def __init__(self, p, warnings):
         _check(p)
-        if p.side < 2 * p.nozzle - 1e-6:
-            warnings.append(f"The side wall is {p.side:.2f} mm, less than two nozzle widths, so it may be weak or leak.")
         if p.fitted >= p.spring:
             warnings.append("The springs are not compressed: the fitted spring length should be below the free one.")
         if p.fitted <= p.solid:
@@ -72,6 +64,8 @@ class Layout:
             short = self.seat + p.floor + 1.5 - p.tab_length
             if short > 1e-6:
                 warnings.append(f"The contact tabs barely reach through the floor; they should be {round_up(short):.1f} mm longer.")
+        if p.parallel and p.count > 1:
+            warnings.append("Batteries in parallel must be the same type and equally charged, or one can overheat the other.")
 
     def _across(self, p):
         """The bays of the batteries."""
@@ -82,7 +76,7 @@ class Layout:
             f"Battery spacing must be at least {round_up(self.bay + p.nozzle):.2f} mm to leave a wall between the batteries.",
         )
         self.ys = [(i - (p.count - 1) / 2) * p.pitch for i in range(p.count)]
-        self.grip = Grip(p, self.bay, self.wall) if p.closure == CURVED else None
+        self.grip = Grip(p, self.bay, self.wall) if p.curved else None
         self.divider = 0.0 if self.grip else p.divider  # the curved walls divide them
 
     def _along(self, p, warnings):
@@ -114,15 +108,13 @@ class Layout:
         self.seat = self.axis - p.plate_height / 2
         self.plate_top = self.axis + p.plate_height / 2
         self.bump = PLAY + 0.25
-        self.rim = self.plate_top + 0.1 + 2 * self.bump + 0.15  # lowest edge of the base
+        self.rim = self.plate_top + 0.1 + 2 * self.bump + 0.15  # least height of the walls
         self.ceiling = self.axis + p.diameter / 2 + 0.3
 
     def _contacts_and_wires(self, p):
         """Wires are laid from above: behind the contacts is a trench that is open at the top, and so
         is the way past them along the side wall."""
-        # The wires leave where a hinge or the front of a drawer is, if possible.
-        way = p.edge if p.hinged else p.bare if p.drawer else ""
-        self.out = 1 if way == "Right end" else -1
+        self.out = 1 if p.wires_right else -1
         self.plates = self._plates(p)
         self.channels = p.channels and p.wire > 0
         self.run = self.channels and (p.parallel or p.count % 2 == 1)  # a wire from the far end
@@ -146,6 +138,11 @@ class Layout:
                 R, r = p.diameter / 2, p.wire / 2 + 0.05
                 beside = 2 * math.sqrt(R * r) - R + r - ROOM / 2
             self.y1 = max(self.half, edge + 2 * p.nozzle + self.duct, self.ys[-1] + self.bay / 2 + beside)
+
+    @property
+    def walls(self):
+        """Height of the box."""
+        return max(self.rim, self.divider + self.lift, self.axis + (self.grip.rise + self.grip.thick if self.grip else 0.0))
 
     @property
     def inside(self):
@@ -206,6 +203,7 @@ class Grip:
 
     def __init__(self, p, bay, wall):
         radius, start = p.diameter / 2, bay / 2
+        self.start = start  # from the battery's axis
         # Beyond the play, or a battery thinner than the largest could fall out.
         self.bite = p.engagement + ROOM / 2
         edge = radius - self.bite  # half the opening
@@ -240,6 +238,16 @@ class Grip:
         a, b = V(0, a0.y, low), V(0, b0.y, low)
         edges = [Part.makeLine(a, a0), one, Part.makeLine(a1, b1), two, Part.makeLine(b0, b), Part.makeLine(b, a)]
         return shifted(solid_on(Part.Wire(Part.sortEdges(edges)[0]), V(2 * half, 0, 0)), -half, 0)
+
+    def note_bending(self, p, result):
+        """How far the walls bend, into the result."""
+        thick = self.thick if p.count == 1 or self.double else max(self.thick, p.pitch - 2 * self.start)
+        result.bend, result.strain = self.bite, strain(thick, self.bite, self.length)
+        if result.strain > MAX_STRAIN:
+            result.warnings.append(
+                f"The curved walls bend {self.bite:.2f} mm and may crack with frequent use {percent(result.strain)}. "
+                "A lower snap engagement helps."
+            )
 
     def walls(self, lay, low):
         half = lay.rail - self.slit

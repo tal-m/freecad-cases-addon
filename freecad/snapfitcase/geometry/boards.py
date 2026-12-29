@@ -22,7 +22,9 @@ THROUGH = "From below the case into the tray"
 NUT_BELOW = "From the tray, nut under the board"
 ROUTES = [UNIT, POSTS, THROUGH, NUT_BELOW]
 ROOF = 1.2  # least plastic between the board and a nut or screw head in a post below it
-STACKED, ONE_LID, TWO_LIDS, ALONE = LAYOUTS = ["Stacked", "Side by side, one lid", "Side by side, separate battery lid", "No batteries"]
+STACKED, ONE_LID, TWO_LIDS, ALONE, LYING = LAYOUTS = [
+    "Stacked", "Side by side, one lid", "Side by side, separate battery lid", "No batteries", "Batteries on the bottom"
+]
 SIDES = {"Left": V(-1, 0, 0), "Right": V(1, 0, 0), "Front": V(0, -1, 0), "Back": V(0, 1, 0)}
 
 
@@ -39,7 +41,7 @@ class Hole:
 
 @dataclass
 class Drawing:
-    """What a case is built around, in the XY plane: an outline, a board, or a board inside an outline."""
+    """What a case is built around, in the XY plane: an outline, a board, or a board inside an outline.  Or nothing, around batteries."""
 
     outline: Part.Wire = None  # of the hollow; None for one that follows from the contents
     board: Part.Wire = None  # its edge, with the free space beside it
@@ -59,12 +61,12 @@ class Drawing:
     @property
     def middle(self):
         """Which the places of batteries are measured from."""
-        return rect_around(self.board or self.outline).centre
+        return rect_around(self.shape).centre if self.shape else V()
 
 
 @dataclass
 class BoardParams:
-    cells: BatteryParams  # the tray is a battery case without lid
+    cells: BatteryParams
     shell: Params  # base and lid; the heights are filled in by build()
     thickness: float = 1.6  # of the board
     below: float = 8.0  # from the board to the floor
@@ -91,6 +93,11 @@ class BoardParams:
     battery_side: str = ""  # of the board, one of SIDES; empty to choose one
     toward: bool = None  # whether the batteries point at the board; None to choose
 
+    battery_shell: Params = None  # base and lid of the batteries' half, if they have a lid of their own
+
+    # With only batteries
+    curved: bool = False  # the sides curve over the batteries to hold them
+
     # Without batteries
     on_lid: bool = False  # the board is fixed to the lid instead of the base
 
@@ -101,7 +108,7 @@ class BoardParams:
 
     @property
     def trayless(self):
-        """Whether the board is screwed directly onto posts."""
+        """Whether a board is screwed directly onto posts."""
         return self.layout != STACKED
 
     @property

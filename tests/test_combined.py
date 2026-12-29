@@ -32,6 +32,9 @@ CLOSURES = {
     "out_snap": dict(outside_snap=True, **HINGE), "hinge_screws": dict(hinge_screws=True, **HINGE),
     "slide": dict(slide=True), "slide_screw": dict(slide=True, slide_screw=True), "cover": dict(cover=True, grip=2.5), "cover_gasket": dict(cover=True, gasket=1.6),
     "drawer": dict(cover=True, drawer=True), "screws": dict(screws=True, lip=1.2), "open": dict(lidless=True),
+    "screws_wall": dict(screws=True, screw_place="Through the wall"), "screws_in": dict(screws=True, screw_place="Inside"),
+    "hinge_screws_wall": dict(hinge_screws=True, screw_place="Through the wall", **HINGE),
+    "hinge_screws_in": dict(hinge_screws=True, screw_place="Inside", **HINGE),
 }
 BIG = lambda: poly((-20, -15), (125, -15), (125, 85), (-20, 85))
 SMALL_ELL = lambda: poly((-25, -20), (100, -20), (100, 70), (40, 70), (40, 90), (-25, 90))
@@ -43,6 +46,8 @@ WHAT = {
     "tray": (lambda: drawn(None, outline=PLAIN()), boards.STACKED, dict(above=20.0)),
     "tray_screwed": (lambda: drawn(None, outline=PLAIN()), boards.STACKED, dict(above=20.0, holder=2.0)),
     "tray_round": (lambda: drawn(None, outline=_circle(48)), boards.STACKED, dict(above=20.0)),
+    "lying": (lambda: drawn(None, outline=PLAIN()), boards.LYING, {}),
+    "lying_round": (lambda: drawn(None, outline=_circle(48)), boards.LYING, dict(height_total=40.0)),
     "alone": (lambda: drawn(*BARE), boards.ALONE, dict(above=10.0)),
     "on_lid": (lambda: drawn(*BARE), boards.ALONE, dict(above=10.0, on_lid=True)),
     "stacked": (lambda: drawn(*BARE), boards.STACKED, {}),
@@ -90,7 +95,7 @@ def ways(r):
 def check(what, closure):
     make, layout, more = WHAT[what]
     drawing, bad, t0 = make(), [], time.time()
-    channels = layout in (boards.ONE_LID, boards.TWO_LIDS)
+    channels = layout in (boards.ONE_LID, boards.TWO_LIDS, boards.LYING)
     cells = params("AA", count=2, channels=channels)
     if channels:
         cells = replace(cells, tab_length=0.0)

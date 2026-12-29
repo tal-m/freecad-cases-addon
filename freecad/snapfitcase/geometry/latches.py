@@ -12,7 +12,7 @@ import Part
 from . import pivots
 from .shell import gasket_room, join
 from .snaps import MAX_STRAIN, TARGET_STRAIN, percent
-from .solids import V, finished, need, need_split, need_total, placed, turned, upside_down, wall_prism
+from .solids import V, finished, need_split, need_total, placed, turned, upside_down, wall_prism
 
 
 class Sizes(pivots.Pivot):
@@ -73,18 +73,16 @@ def hang_beside(p, ceiling):
     return top - p.top, drop
 
 
-def build(outline, p, result, blanks, side, hinge, latches=None):
-    """Mounts on the base and lid, and the latch.  latches: Tabs, if their places are already known."""
-    need(p.latch_count >= 1, "At least one latch is needed.")
+def build(outline, p, result, blanks, side, hinge):
+    """Mounts on the base and lid, and the latch."""
     z = Sizes(p)
     pivots.check(p, z, result, "latches")
     level = p.parting - p.latch_drop
     rise, tail = _rise_and_tail(p, z, level, result)
     length = p.screw_length
-    if latches is None:
-        # Free space on the head's side to push the screw in.
-        free = -1.5 * length - 4, length / 2 + 2, z.outer + z.spring / 2 + 5
-        latches = side.opposite(p, result, length, z.width, free, "latches", "shorter screws")
+    # Free space on the head's side to push the screw in.
+    free = -1.5 * length - 4, length / 2 + 2, z.outer + z.spring / 2 + 5
+    latches = side.opposite(p, result, length, z.width, free, "latches", "shorter screws")
     result.tabs = latches
 
     gap = _swing_room(p, side, latches, result.lid_motion.Base.z)
@@ -98,8 +96,7 @@ def build(outline, p, result, blanks, side, hinge, latches=None):
     cuts = z.cuts(-rise)
 
     def everywhere(shapes):
-        flipped = [q.mirror(V(0, 0, 0), V(1, 0, 0)) for q in shapes] if any(t.flip for t in latches) else []
-        return [placed(q, t, level) for t in latches for q in (flipped if t.flip else shapes)]
+        return [placed(q, t, level) for t in latches for q in shapes]
 
     join(
         outline, p, result, blanks, z.reach + 15,

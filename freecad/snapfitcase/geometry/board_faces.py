@@ -43,7 +43,7 @@ def _level(place, from_below, outer, drawing, p, result):
     lay = result.layout
     back = place.inverse()
     rects = [("Outer", outer), ("Inner", result.inside)] if not result.shape else []
-    if p.beside:
+    if p.trayless and lay:
         rects.append(("Batteries", lay.inside.turned(result.turn)))
     elif not p.trayless:
         tray = lay.inside.around(p.cells.side)

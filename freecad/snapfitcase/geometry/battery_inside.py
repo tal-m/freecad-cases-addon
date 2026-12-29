@@ -1,18 +1,19 @@
 # SPDX-License-Identifier: MIT
-"""What stands on the floor of a battery case: rails for the contacts, dividers and ways for wires."""
+"""A box for batteries that lie side by side: what stands on its floor, holes, and the contents."""
 
 import math
 
 import Part
 
 from .battery_layout import ENDS
+from .screws import counted
 from .solids import V, block, polygon, x_prism, y_prism
 
 MERGE = 0.2  # overlap with the walls, so that everything becomes one solid
 
 
 def build(p, lay, split):
-    """(solid to add to the empty base, solids to cut from it).  split: height of the rim."""
+    """(solid to add to the empty box, solids to cut from it).  split: height of the walls."""
     y0, y1 = lay.y0 - MERGE, lay.y1 + MERGE
     if lay.run:
         y1 = lay.y1 - lay.duct  # the rest is left open for the wire
@@ -133,29 +134,34 @@ def exit_height(p, split, low):
     return radius + 0.2 if low else max(radius + 0.2, split - 0.8 - math.sqrt(2) * radius)
 
 
-def wire_exit(p, lay, y, z, thick):
-    """The hole for the wires through walls this thick, pointed so that it prints without a bridge.
+def wire_exit(p, wall, z, thick, side):
+    """The hole for the wires along X, through what is this thick from a wall's inner side on, pointed so that it prints without a bridge.
 
-    Only the innermost wall is a closed hole.  What is outside it gets a groove that is open
+    Only the wall itself, `side` thick, has a closed hole.  What is outside it gets a groove that is open
     below, so that a wire never has to go through a long bore.
     """
-    radius, out = p.wire_hole / 2, lay.out
-    wall = lay.x0 if out < 0 else lay.x1
-    side = radius / math.sqrt(2)
-    a, b = wall - out * 0.01, wall + out * (thick + 1)
-    hole = Part.makeCylinder(radius, abs(b - a), V(min(a, b), y, z), V(1, 0, 0))
-    cuts = [hole.fuse(x_prism([(y - side, z + side), (y, z + 2 * side), (y + side, z + side), (y, z)], a, b))]
-    if thick > p.side + 1.5:
-        half, top, low = radius + 0.3, z + side - 0.3, -p.bottom - 1
-        cuts.append(
-            x_prism([(y - half, low), (y + half, low), (y + half, top), (y, top + half), (y - half, top)], wall + out * p.side, wall + out * 300)
-        )
+    radius = p.wire_hole / 2
+    half = radius / math.sqrt(2)
+    a, b = wall - 0.01, wall + thick + 1
+    hole = Part.makeCylinder(radius, b - a, V(a, 0, z), V(1, 0, 0))
+    cuts = [hole.fuse(x_prism([(-half, z + half), (0, z + 2 * half), (half, z + half), (0, z)], a, b))]
+    if thick > side + 1.5:
+        wide, top, low = radius + 0.3, z + half - 0.3, -p.bottom - 1
+        cuts.append(x_prism([(-wide, low), (wide, low), (wide, top), (0, top + wide), (-wide, top)], wall + side, wall + 300))
     return cuts
 
 
 # --------------------------------------------------------------------------
 # To look at
 # --------------------------------------------------------------------------
+
+
+def needed(p, lay):
+    """The contacts to buy."""
+    if p.parallel:
+        return f"{p.count} spring and {p.count} dimple contacts"
+    doubles = sum(len(plate.cells) == 2 for plate in lay.plates)
+    return "1 spring and 1 dimple contact" + (f", {counted(doubles, 'double contact')}" if doubles else "")
 
 
 def contents(p, lay):

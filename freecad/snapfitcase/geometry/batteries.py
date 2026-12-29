@@ -1,17 +1,10 @@
 # SPDX-License-Identifier: MIT
-"""Battery sizes, the usual contacts for them, and the parameters of a battery case."""
+"""Battery sizes, the usual contacts for them, and the parameters of a box for them."""
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, replace
 
 import numpy as np
-
-import FreeCAD as App
-import Part
-
-from .edges import Edge
-from .outline import Rounding
-from .shell import Result
 
 # Largest diameter and length (mm) of common cylindrical batteries; lithium ones without a
 # protection circuit, which makes them up to 5 mm longer.
@@ -41,36 +34,6 @@ BATTERIES = {
 }
 # How far the plus nub stands out at least, IEC 60086.  Rechargeable lithium ones may be flat.
 NUBS = {"AAAA": 0.7, "AAA": 0.8, "AA": 1.0, "A": 1.0, "C": 1.5, "D": 1.5, "N": 0.5, "A23": 0.5, "A27": 0.5, "CR2": 0.6, "CR123A": 0.6}
-
-SCREWS = "Screws"
-SLIDE_SNAP = "Sliding lid, snap"
-SLIDE_SCREW = "Sliding lid, screw"
-HINGE_SCREW = "Hinged lid, screws"
-HINGE_IN = "Hinged lid, inside snap"
-HINGE_OUT = "Hinged lid, outside snap"
-HINGE_LATCH = "Hinged lid, latch"
-HINGE_SPRING = "Hinged lid, spring catch"
-COVER = "Cover over the box"
-OPEN = "No lid"
-CURVED = "No lid, curved sides"
-CLOSURES = [SCREWS, SLIDE_SNAP, SLIDE_SCREW, HINGE_SCREW, HINGE_IN, HINGE_OUT, HINGE_SPRING, HINGE_LATCH, COVER, OPEN, CURVED]
-LIDLESS = (OPEN, CURVED)
-SLIDING = (SLIDE_SNAP, SLIDE_SCREW)
-SCREWED = (SCREWS, SLIDE_SCREW, HINGE_SCREW)
-HINGED = (HINGE_SCREW, HINGE_IN, HINGE_OUT, HINGE_SPRING, HINGE_LATCH)
-SNAPPED = (SLIDE_SNAP, HINGE_IN, HINGE_OUT, HINGE_SPRING, COVER)
-EDGES = {"Back": 90, "Front": 270, "Left end": 180, "Right end": 0}  # where the hinge is, in degrees
-BARE = ["Bottom", *EDGES]  # the side of the box that a cover leaves bare
-
-
-def is_drawer(closure, bare):
-    """Whether the box pulls out of its cover sideways."""
-    return closure == COVER and bare != BARE[0]
-
-
-def is_sealable(closure, bare):
-    """Whether this closure can have a gasket."""
-    return closure not in SLIDING + LIDLESS and not is_drawer(closure, bare)
 
 
 def contact_defaults(d):
@@ -127,75 +90,22 @@ class BatteryParams:
     channels: bool = False  # wires inside the box, instead of tabs through its floor
     wire: float = 1.6
     wire_hole: float = 3.6
-    # Smallest outside dimensions; zero for as small as possible
-    length_total: float = 0.0  # along the batteries
-    width_total: float = 0.0
-    height_total: float = 0.0
-    # Case
+    wires_right: bool = False  # they leave at the right end instead of the left one
+    curved: bool = False  # thin walls that curve over the batteries hold them
+    # The box, see within()
     side: float = 2.0
     bottom: float = 1.2
-    top: float = 1.6
-    gasket: float = 0.0
+    floor: float = 1.2  # the same without what raises the batteries
     nozzle: float = 0.4
     layer: float = 0.2
     clearance: float = 0.15
-    corner: float = 0.0  # radius of the upright edges outside, zero for as round as the wall is thick
-    bottom_edge: Edge = None  # around the bottom of the case; None for a sharp one
-    top_edge: Edge = None
-    lip: float = 0.0  # height of the one on the base's rim, if there is no gasket
-    lip_width: float = 0.0
-    grip: float = 0.0  # how far the base stands out below a cover that lifts off, if little of it is left bare
-    floor: float = 0.0  # set by build(): the bottom thickness before raising the floor
-    # Closure
-    closure: str = SCREWS
-    edge: str = "Back"  # with the hinge
-    bare: str = "Bottom"  # side of the box that the cover leaves bare, and leaves by
-    slots: bool = False  # tongues on the lid in slots in the wall, instead of hooks outside
-    curved_tabs: bool = False  # the tabs and slots are bent around the line that the lid turns about
-    open_slots: bool = False  # they go through the wall, which is thinner for that
-    pins: bool = False  # hinge on screws instead
     engagement: float = 0.4
-    tab_width: float = 12.0
-    tab_spacing: float = 40.0
-    screw: float = 2.0
-    screw_length: float = 8.0
-    socket_head: bool = False
-    nuts: bool = False
-    insert_hole: float = 3.2
-    insert_length: float = 4.0
-    nut_clearance: float = 0.15
-    latch_count: int = 1
-    flat_latch: bool = False
-    latch_screw_length: float = 12.0  # and of the hinge's screws
-
-    @property
-    def rounding(self):
-        """For the Outlines of the case."""
-        return Rounding(self.corner, self.side) if self.corner > 0 else None
-
-    @property
-    def drawer(self):
-        return is_drawer(self.closure, self.bare)
-
-    @property
-    def sealable(self):
-        return is_sealable(self.closure, self.bare)
-
-    @property
-    def hinged(self):
-        return self.closure in HINGED
 
     @property
     def tabs_below(self):
         """Whether solder tabs come out of the floor."""
         return not self.channels and self.tab_length > 0
 
-
-@dataclass
-class BatteryResult(Result):
-    contents: Part.Shape = None  # batteries and contacts, to look at
-    contacts: str = ""
-    layout: object = None
-    size: tuple = ()  # outside: length, width, height
-    rim: float = 0.0  # height of the base's rim; a slot hinge or rails for a lid may go higher
-    turn: object = field(default_factory=App.Placement)  # from the closure's frame
+    def within(self, shell, **more):
+        """The same for a box that is a part of a case with these Params."""
+        return replace(self, nozzle=shell.nozzle, layer=shell.layer, clearance=shell.clearance, engagement=shell.engagement, **more)

@@ -1,44 +1,48 @@
 # SPDX-License-Identifier: MIT
-"""Cases around an outline with a hinged lid like that of a battery case.
+"""Cases around an outline with a hinged lid that lies on the rim, and does not only have hooks and latches outside.
 
 What holds the lid, or the hinge, is inside thicker walls: the outside is that of the outline, stretched
 at the front or back.  Or snaps or screws are opposite the hinge.
 """
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 import FreeCAD as App
+import Part
 
-from . import battery_rim, gasket, rim_lip
-from .batteries import HINGE_IN, HINGE_LATCH, HINGE_OUT, HINGE_SCREW, HINGE_SPRING, BatteryParams
-from .battery_case import turn_back
-from .battery_closures import Box
-from .battery_plan import BESIDE, Levels, Plan, pocket_depth, raised_wall
+from . import gasket, hinges, latches, rim_lip, rim_slots, rim_snaps, screw_posts, springs
 from .hinges import Tongue, straight_sides
-from .outline import Sampled, profile, stretching_line
-from .shell import Result, check_printing, note_rounding
-from .solids import UP, V, finished, need, need_total, placeholder, x_prism
+from .outline import Outline, Sampled, profile, stretching_line
+from .rim_snaps import BESIDE, STOP, pocket_depth
+from .shell import Blanks, Params, Result, check_printing, note_rounding
+from .solids import FAR, UP, V, block, finished, fused, need, need_total, placeholder, turned, x_prism
 
 
-def as_batteries(p, closure=None):
-    """The same parameters for the code of the battery case."""
-    kinds = {HINGE_IN: p.inside_snap, HINGE_SPRING: p.inside_spring, HINGE_OUT: p.outside_snap, HINGE_SCREW: p.hinge_screws, HINGE_LATCH: True}
-    return BatteryParams(
-        diameter=0.0, length=0.0, closure=closure or next(kind for kind, on in kinds.items() if on), slots=p.slots_inside, pins=p.pins,
-        curved_tabs=p.curved_tabs, open_slots=p.open_slots,
-        side=p.side, corner=p.corner, bottom=p.bottom, floor=p.bottom, top=p.top, gasket=p.gasket, nozzle=p.nozzle, layer=p.layer, clearance=p.clearance,
-        engagement=p.engagement, tab_width=p.tab_width, tab_spacing=p.tab_spacing, screw=p.screw, screw_length=p.lid_screw_length,
-        socket_head=p.socket_head, nuts=p.nuts, insert_hole=p.insert_hole, insert_length=p.insert_length, nut_clearance=p.nut_clearance,
-    )
+@dataclass
+class Rim:
+    """What the case is built from, with the hinge at the back."""
+
+    p: Params
+    hollow: Outline
+    outline: Outline  # that the outside is one side wall from, without a raised wall behind the lid
+    cavity: Part.Shape
+    dome: Part.Shape  # the hollow in the lid
+    front: tuple  # (first, last x) of the straight part of the front
+    result: Result
+
+    @property
+    def shell(self):
+        return self.outline.bounds
 
 
 def rooms(p):
     """How much the walls are thicker at the (front, back) for what is inside them."""
-    cells = as_batteries(p)
-    front = pocket_depth(cells)
+    front = pocket_depth(p)
     if front:  # behind it is a wall, on which a gasket may lie
         front += p.side if p.inside_spring and p.gasket > 0 else 2 * p.nozzle
-    return front, sum(raised_wall(cells)) - p.side if p.slots_inside else 0.0
+    if p.hinge_screws:
+        front = screw_posts.front_room(p)
+    return front, sum(rim_slots.raised_wall(p)) - p.side if p.slots_inside else 0.0
 
 
 def _to_back(angle):
@@ -50,6 +54,8 @@ def least_front(p):
     """Length of the straight wall that is needed opposite the hinge."""
     if p.outside_snap and not p.slots_inside:
         return 8.0
+    if p.hinge_screws:
+        return 2 * screw_posts.head(p).radius
     return 2 * BESIDE + 8 if p.inside_snap or p.inside_spring or p.outside_snap else 0.0
 
 
@@ -83,31 +89,66 @@ def build(outline, p):
         angle = usable[p.hinge_side % len(usable)]
     to = _to_back(angle)
     hollow = outline.turned(to)
-    front, _back = rooms(p)
-    main = hollow.stretched(front=front)  # the raised wall behind the lid is added later
-    cells, bounds = as_batteries(p), main.bounds
-    level = Levels(p.split_height, p.parting, p.total_height, p.roof, p.latch_drop)
-    box = Box(
-        p=cells, shared=replace(p, hinge_angle=90.0), lay=None, levels=level, plan=Plan(bounds, (p.side,) * 4), inner=hollow.bounds, head=None,
-        cavity=hollow.prism(0, 0, level.top + 1), dome=hollow.prism(0, level.parting - 1, level.ceiling), result=result,
-        hollow=hollow, outline=main, front=main.flat(back=False) or (), back=main.flat(back=True) or (),
-    )
-    result.base, result.lid = battery_rim.build(box)
+    main = hollow.stretched(front=rooms(p)[0])  # the raised wall behind the lid is added later
+    rim = Rim(replace(p, hinge_angle=90.0), hollow, main, *p.hollows(hollow, to), main.flat(back=False) or (main.bounds.x0, main.bounds.x1), result)
+    result.base, result.lid = _parts(rim, main.flat(back=True) or (main.bounds.x0, main.bounds.x1))
     if p.outside_snap and p.slots and not rim_lip.size(p)[0]:
-        result.lid = result.lid.fuse(_stops(box))
+        result.lid = result.lid.fuse(_stops(rim))
     ring = hollow if p.inside_spring or p.hinge_screws else main
-    gasket.build(ring, box.shared, result)
-    result.skin = main.stretched(back=rooms(p)[1]) if result.skin is None or p.slots_inside else result.skin
+    gasket.build(ring, rim.p, result)
+    result.skin = main.stretched(back=rooms(p)[1])
     finish(result, to)
     return result
 
 
-def _stops(box):
+def _parts(rim, back):
+    """(base, lid) without a gasket.  back: (first, last x) of the straight part of the wall with the hinge"""
+    p, result, outline = rim.p, rim.result, rim.outline
+    s = rim.shell
+    place = hinges.place(replace(s, x0=back[0], x1=back[1]).outline(p.rounding), p)
+    if not outline.rect:
+        place = replace(place, sampled=Sampled(outline.at(p.side)))
+    if p.slots_inside:
+        base, lid, hinge, outline = rim_slots.build(rim, place.hooks)
+    else:
+        base, lid = outline.prism(p.side, p.bed, p.split_height), outline.prism(p.side, p.parting, p.roof)
+        hinge = hinges.build(p, result, place.hooks)
+    front = rooms(p)[0]
+    if p.gasket > 0 and front > 0 and (p.inside_spring or p.hinge_screws):  # the gasket is not in the front wall, but behind it
+        base = fused(base, _squeeze_stop(rim, outline))
+    blanks = Blanks(base, rim.cavity, lid, rim.dome)
+    if p.latches or p.spring:
+        (springs if p.spring else latches).build(rim.outline, p, result, blanks, place, hinge)
+        return result.base, result.lid
+    below, above = (block(-FAR, FAR, -FAR, FAR, *z) for z in ((p.bed - 60, p.bed), (p.roof, p.roof + 60)))
+    if p.hinge_screws:
+        screw_posts.build(rim.hollow, p, result, blanks, rim.outline)
+        base_hinge = [q.cut([rim.cavity, below, *hinge.cuts]) for q in hinge.base]
+        base = result.base.cut(hinge.cuts) if hinge.cuts else result.base
+        return fused(base, base_hinge), fused(result.lid, [q.cut([rim.dome, above]) for q in hinge.lid])
+    motion = result.lid_motion.Base
+    base_cuts, lid_cuts, tabs = (rim_snaps.catches if p.inside_spring else rim_snaps.tabs)(rim, (motion.y, motion.z))
+    base = fused(base, hinge.base).cut([rim.cavity, *hinge.cuts, *base_cuts, below])
+    lid = fused(lid, hinge.lid).cut([rim.dome, *lid_cuts, above])
+    return base, fused(lid, tabs)
+
+
+def _squeeze_stop(rim, outline):
+    """Beyond the gasket the base is higher and stops the lid, so that it cannot be squeezed too far."""
+    p, s, inner = rim.p, rim.shell, rim.hollow.bounds
+    side = p.side
+    room = lambda extra: side + 0.3 if extra > 0.3 + 2 * p.nozzle else extra + side + 99
+    r = inner.grown(room(inner.x0 - s.x0), room(s.x1 - inner.x1), room(inner.y0 - s.y0), room(s.y1 - inner.y1))
+    plate = outline.prism(side, p.split_height - 1, p.parting)
+    return plate.cut(block(r.x0, r.x1, r.y0, r.y1, p.split_height - 2, p.parting + 1)).Solids
+
+
+def _stops(rim):
     """Two small ribs on the lid, inside the front wall, that keep it from being pulled forward off its slots.
 
     With a lip on the base there is no need for them."""
-    p, front, parting = box.shared, box.plan.shell.y0, box.levels.parting
-    motion = box.result.lid_motion.Base
+    p, front, parting = rim.p, rim.shell.y0, rim.p.parting
+    motion = rim.result.lid_motion.Base
     deep, thick = p.gasket + 3 * p.nozzle, 3 * p.nozzle
     # The front of the lid swings out a little as it rises, so they lean back.
     lean = min(0.5, (motion.z - parting + deep / 2) / (motion.y - front))
@@ -116,8 +157,8 @@ def _stops(box):
         (front - 0.3, 0), (y, 0), (y + lean * deep, -deep), (y + lean * deep + thick, -deep), (y + lean * deep + thick, 0),
         (front - 0.3, y + lean * deep + thick - front + 0.3),
     ]
-    a, b = box.front
-    wide = min(battery_rim.STOP, (b - a) / 4)
+    a, b = rim.front
+    wide = min(STOP, (b - a) / 4)
     return [x_prism([(y, parting + z) for y, z in ribs], x, x + wide) for x in (a + 0.5, b - 0.5 - wide)]
 
 
@@ -127,6 +168,10 @@ def finish(result, to):
     if result.clip is None:
         result.clip, result.clip_placements = placeholder(), [App.Placement()]
     back = to.inverse()
-    turn_back(result, back)
+    result.base, result.lid, result.gasket = (turned(shape, back) for shape in (result.base, result.lid, result.gasket))
+    if not back.isIdentity():
+        result.clip_placements = [back * placement for placement in result.clip_placements]
+        result.lid_motion = back * result.lid_motion
     result.hooks, result.tabs = ([replace(t, placement=back * t.placement) for t in tabs] for tabs in (result.hooks, result.tabs))
+    result.posts = [post.turned(back) for post in result.posts]
     result.skin = result.skin.turned(back)

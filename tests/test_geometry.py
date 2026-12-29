@@ -68,7 +68,7 @@ VARIANTS = {
     "lip_snap_thin": dict(gasket=0, lip=1.2, side=1.2),
     "lip_clips": dict(gasket=0, lip=1.2, clips=True),
     "lip_latches": dict(gasket=0, lip=1.2, hooks=True, teardrop=True),
-    "lip_slots": dict(gasket=0, lip=1.2, hooks=True, slots=True, teardrop=True, latch_count=2),
+    "lip_slots": dict(gasket=0, lip=1.2, hooks=True, slots=True, teardrop=True, count=2),
     "lip_spring": dict(gasket=0, lip=1.2, hooks=True, spring=True),
     "lip_screws": dict(gasket=0, lip=1.2, screws=True),
     "lip_n06": dict(gasket=0, lip=1.2, nozzle=0.6, layer=0.3, engagement=0.6, side=2, clearance=0.15),
@@ -81,18 +81,18 @@ VARIANTS = {
     "short_nogasket": dict(split_height=4, gasket=0),
     "thin_clips": dict(clips=True, side=0.6),
     "clips": dict(clips=True),
-    "latch": dict(hooks=True, latch_count=2),
+    "latch": dict(hooks=True, count=2),
     "latch_nogasket": dict(hooks=True, gasket=0),
-    "latch_m2": dict(hooks=True, screw_diameter=2, screw_length=12, latch_count=2),
+    "latch_m2": dict(hooks=True, screw_diameter=2, screw_length=12, count=2),
     "latch_n06": dict(hooks=True, nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=2.4),
     "latch_short": dict(hooks=True, screw_length=8),
-    "flat": dict(hooks=True, flat_latch=True, latch_count=2),
+    "flat": dict(hooks=True, flat_latch=True, count=2),
     "flat_nogasket": dict(hooks=True, flat_latch=True, gasket=0),
     "flat_m2": dict(hooks=True, flat_latch=True, screw_diameter=2, screw_length=12),
     "flat_n06": dict(hooks=True, flat_latch=True, nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=2.4),
-    "drop": dict(hooks=True, teardrop=True, latch_count=2),
-    "down": dict(hooks=True, latch_on_base=True, latch_count=2),
-    "down_flat_m2": dict(hooks=True, latch_on_base=True, teardrop=True, flat_latch=True, screw_diameter=2, screw_length=12, latch_count=2),
+    "drop": dict(hooks=True, teardrop=True, count=2),
+    "down": dict(hooks=True, latch_on_base=True, count=2),
+    "down_flat_m2": dict(hooks=True, latch_on_base=True, teardrop=True, flat_latch=True, screw_diameter=2, screw_length=12, count=2),
     "down_drop": dict(hooks=True, latch_on_base=True, teardrop=True, flat_latch=True, screw_diameter=2, screw_length=12, pins=True, latch_drop=4.0),
     "drop_flat_m2": dict(hooks=True, teardrop=True, flat_latch=True, screw_diameter=2, screw_length=12),
     "drop_m4": dict(hooks=True, teardrop=True, screw_diameter=4, screw_length=20, gasket=0),
@@ -102,17 +102,17 @@ VARIANTS = {
     "drop_n06": dict(hooks=True, teardrop=True, nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=2.4),
     "latch_side1": dict(hooks=True, hinge_side=1, side=1.2),
     # Slots instead of hooks, and spring catches instead of latches
-    "slots": dict(hooks=True, slots=True, teardrop=True, latch_count=2),
+    "slots": dict(hooks=True, slots=True, teardrop=True, count=2),
     "slots_flat_m2": dict(hooks=True, slots=True, teardrop=True, flat_latch=True, screw_diameter=2, screw_length=12, gasket=0),
     "slots_n06": dict(hooks=True, slots=True, teardrop=True, nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=2.4),
     "spring": dict(hooks=True, spring=True),
-    "spring_nogasket": dict(hooks=True, spring=True, gasket=0, latch_count=2),
+    "spring_nogasket": dict(hooks=True, spring=True, gasket=0, count=2),
     "spring_n06": dict(hooks=True, spring=True, nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=2.4),
     "spring_low": dict(hooks=True, spring=True, split_height=10, total_height=16, gasket=0, tab_width=8),
     "spring_slots": dict(hooks=True, spring=True, slots=True),
     "spring_slots_n06": dict(hooks=True, spring=True, slots=True, gasket=0, nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=1.2),
     # Hinges on screws
-    "pins": dict(hooks=True, pins=True, teardrop=True, latch_count=2),
+    "pins": dict(hooks=True, pins=True, teardrop=True, count=2),
     "pins_bridged": dict(hooks=True, pins=True, gasket=0),
     "pins_flat": dict(hooks=True, pins=True, teardrop=True, flat_latch=True, gasket=3, side=1.4),
     "pins_m3": dict(hooks=True, pins=True, teardrop=True, screw_diameter=3, screw_length=16),
@@ -124,8 +124,8 @@ VARIANTS = {
     "screws_nuts": dict(screws=True, nuts=True, gasket=0),
     "screws_socket": dict(screws=True, nuts=True, socket_head=True, side=3),
     "screws_m3": dict(screws=True, screw=3, insert_hole=4, insert_length=5, lid_screw_length=16, socket_head=True, gasket=0, side=1),
-    "screws_long": dict(screws=True, lid_screw_length=16, screw_count=6),
-    "screws_n06": dict(screws=True, nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=2.4, screw_count=3),
+    "screws_long": dict(screws=True, lid_screw_length=16, count=6),
+    "screws_n06": dict(screws=True, nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=2.4, count=3),
     "screws_thick": dict(screws=True, side=5, gasket=0),
     "clips_nogasket": dict(clips=True, gasket=0),
 }
@@ -213,7 +213,7 @@ def pinned(r, p, expect):
 def screwed(name, r, p, expect):
     """The lid lies on stops, lifts off freely, and its screws fit and hold."""
     roof = p.total_height + p.top
-    expect(len(r.tabs) == (p.screw_count or 4), f"{len(r.tabs)} screws")
+    expect(len(r.tabs) == (p.count or 4), f"{len(r.tabs)} screws")
     box, spots = r.gasket.BoundBox, [t.placement.Base for t in r.tabs]
     if name.split("/")[0] in ("rect", "rounded") and len(spots) == 4:
         expect(all(min(math.hypot(q.x - x, q.y - y) for q in spots) < max(6, 1.5 * p.side) for x in (box.XMin, box.XMax) for y in (box.YMin, box.YMax)), "not at the corners")

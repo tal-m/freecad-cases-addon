@@ -591,9 +591,10 @@ class Sampled:
         return []
 
 
-def place_tabs(face, width, spacing, max_sag, margin, reach, slide, min_width=5.0):
+def place_tabs(face, width, spacing, max_sag, margin, reach, slide, count=0, min_width=5.0):
     """Spread tabs over the straight-enough parts of the outline: (tabs, whether they are all around).
 
+    count: at most this many instead, as evenly as possible; zero to go by the spacing
     margin: free wall wanted either side of a tab.  slide: extra free length on
     the +X side, for clips.  Narrower tabs are tried where the full width does
     not fit; clips all share one width.
@@ -619,6 +620,13 @@ def place_tabs(face, width, spacing, max_sag, margin, reach, slide, min_width=5.
         for i in np.flatnonzero(sampled.sags(window) <= max_sag):
             frame = sampled.frame(i, window)
             good[i] = frame is not None and not sampled.blocked(*frame[:2], -window / 2, window / 2 + slide_length, reach)
+        if count:
+            picks = sampled.spread(np.flatnonzero(good), count, w, pitch)
+            if len(picks) > len(chosen):
+                chosen = [(i * sampled.step, sampled.tab(i, window, w)) for i in picks]
+            if len(picks) == count:
+                break
+            continue
         found = []
         for centre in _centres(good, sampled, w, spacing, pitch):
             # Tabs from an earlier, wider pass already serve their neighbourhood.

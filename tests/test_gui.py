@@ -129,9 +129,9 @@ def run():
     expect(doc.Clip.ViewObject.Visibility and sum(o.TypeId == "App::Link" for o in doc.Objects) == case.TabCount - 1, "clips shown")
     shot("clips", "viewIsometric")
     field("Closure").setCurrentText("Hooks and latches")
-    field("LatchCount").setProperty("value", 2)
+    field("FastenerCount").setProperty("value", 2)
     settle()
-    expect(case.LatchCount == 2 and doc.Clip.Label == "Latch" and case.isValid(), "latches from the panel")
+    expect(case.FastenerCount == 2 and doc.Clip.Label == "Latch" and case.isValid(), "latches from the panel")
     shot("latches", "viewIsometric")
     field("LatchStyle").setCurrentText("Flat")
     settle()
@@ -161,7 +161,7 @@ def battery_cases():
     doc = App.ActiveDocument
     case = doc.BatteryCase
     expect(bool(Gui.Control.activeDialog()) and case.isValid(), "command makes a document and opens the panel")
-    expect(field("InsertHole").isVisible() and not field("LatchCount").isVisible() and not field("NutClearance").isVisible(), "only fields for this closure are shown")
+    expect(field("LidInsertHole").isVisible() and field("FastenerCount").isVisible() and not field("NutClearance").isVisible(), "only fields for this closure are shown")
     shot("battery", "viewIsometric")
     field("BatteryType").setCurrentText("AAA")
     expect(abs(field("BatteryLength").property("value").Value - 44.5) < 1e-6 and abs(field("DoubleContactWidth").property("value").Value - 21) < 1e-6, "choosing a type fills in the fields")
@@ -171,7 +171,7 @@ def battery_cases():
     settle()
     expect(abs(case.ContactWidth.Value - 9) < 1e-6 and case.isValid(), "a contact size can be typed")
     field("BatteryCount").setProperty("value", 4)
-    field("ScrewInto").setCurrentText("Nuts")
+    field("LidScrewInto").setCurrentText("Nuts")
     settle()
     expect(case.BatteryCount == 4 and case.isValid() and "nuts" in case.Hardware, f"count and nuts: {case.Hardware}")
     expect(not field("WireHole").isVisible() and field("ContactTabLength").isVisible(), "fields for the solder tabs")
@@ -179,10 +179,10 @@ def battery_cases():
     field("CaseLength").setProperty("value", App.Units.Quantity("90 mm"))
     settle()
     expect(field("WireHole").isVisible() and case.Size.startswith("90.0 x ") and case.isValid(), f"wires and total length: {case.Size}")
-    expect(field("NutClearance").isVisible() and not field("InsertHole").isVisible(), "nut field replaces the insert fields")
+    expect(field("NutClearance").isVisible() and not field("LidInsertHole").isVisible(), "nut field replaces the insert fields")
     button(QtWidgets.QDialogButtonBox.Ok)
     expect(not Gui.Control.activeDialog() and case.isValid(), "OK closes the panel")
-    doc.Batteries.ViewObject.Proxy.doubleClicked(doc.Batteries.ViewObject)
+    doc.Contents.ViewObject.Proxy.doubleClicked(doc.Contents.ViewObject)
     wait(300)
     field("BatteryType").setCurrentText("D")
     settle()
@@ -191,41 +191,40 @@ def battery_cases():
 
 
 def battery_closures():
-    from freecad.snapfitcase.geometry import batteries
+    from freecad.snapfitcase import closures
 
     Gui.runCommand("BatteryCase_Create")
     wait(500)
     doc = App.ActiveDocument
     case = doc.BatteryCase
-    for closure in batteries.CLOSURES:
+    for closure in closures.CLOSURES:
         field("Closure").setCurrentText(closure)
         settle()
         expect(case.isValid() and case.Closure == closure, closure)
     expect(not doc.Clip.ViewObject.Visibility and not doc.Lid.ViewObject.Visibility, "no latch and lid with curved sides")
-    expect(not field("HingeEdge").isVisible() and not field("TopThickness").isVisible() and field("SnapEngagement").isVisible(), "nor their fields")
+    expect(not field("HingeSide").isVisible() and not field("TopThickness").isVisible() and field("SnapEngagement").isVisible(), "nor their fields")
     shot("battery_curved", "viewIsometric")
-    field("Closure").setCurrentText(batteries.COVER)
-    field("CoverOpening").setCurrentText("Right end")
+    field("Closure").setCurrentText(closures.COVER)
+    field("BareSide").setCurrentText(closures.SIDE)
     settle()
-    expect(case.isValid() and field("CoverOpening").isVisible() and not field("GasketThickness").isEnabled() and "solder tabs" in case.Notes, "a cover that opens at the right end")
+    expect(case.isValid() and field("ExitSide").isVisible() and not field("GasketThickness").isEnabled() and "solder tabs" in case.Notes, "a cover that opens at a side")
     shot("battery_drawer", "viewIsometric")
-    field("Closure").setCurrentText(batteries.HINGE_SPRING)
+    field("Closure").setCurrentText(closures.INSIDE_SPRING)
     field("HingeStyle").setCurrentText("Slots inside")
-    field("HingeEdge").setCurrentText("Left end")
+    field("HingeSide").setProperty("value", 2)
     settle()
     expect(doc.Lid.ViewObject.Visibility, "the lid is back")
-    expect(case.isValid() and case.HingeEdge == "Left end" and field("HingeEdge").isVisible(), "slot hinge at the left end")
+    expect(case.isValid() and case.HingeSide == 2 and field("HingeSide").isVisible(), "slot hinge at the left end")
     shot("battery_spring", "viewIsometric")
-    field("Closure").setCurrentText(batteries.HINGE_LATCH)
+    field("Closure").setCurrentText(closures.LATCHES)
     settle()
-    expect(doc.Clip.ViewObject.Visibility and field("LatchCount").isVisible() and not field("ScrewLength").isVisible(), "latch shown")
+    expect(doc.Clip.ViewObject.Visibility and field("ScrewLength").isVisible() and not field("LidScrewLength").isVisible(), "latch shown")
     shot("battery_latch", "viewIsometric")
 
 
 def outline_closures():
     """All closures around an outline, and those greyed out where the outline has no sides for them."""
     from freecad.snapfitcase import closures
-    from freecad.snapfitcase.geometry import batteries
 
     Gui.activateWorkbench("CaseWorkbench")
     doc = App.newDocument("GuiOutline")
@@ -244,14 +243,14 @@ def outline_closures():
     select_and_run(sk)
     case = doc.SketchCase
     settle()
-    expect(usable("Closure") == set(closures.CLOSURES), "everything can be chosen for a rectangle")
-    for closure in closures.CLOSURES:
+    expect(usable("Closure") == set(closures.CLOSURES) - {closures.CURVED}, "everything can be chosen for a rectangle")
+    for closure in (c for c in closures.CLOSURES if c != closures.CURVED):
         field("Closure").setCurrentText(closure)
         settle()
         expect(case.isValid() and case.Closure == closure, closure)
         shot("outline_" + "".join(c for c in closure if c.isalnum()), "viewIsometric")
     expect(not doc.Lid.ViewObject.Visibility and not field("SplitHeight").isVisible() and not field("TopThickness").isVisible(), "no lid, and no fields for it")
-    field("Closure").setCurrentText(batteries.COVER)
+    field("Closure").setCurrentText(closures.COVER)
     expect(field("BareSide").isVisible() and not field("ExitSide").isVisible() and field("GripLip").isVisible(), "a cover can lift off, and has a lip to hold on to")
     field("BareSide").setCurrentText(closures.SIDE)
     settle()
@@ -260,14 +259,14 @@ def outline_closures():
     field("Closure").setCurrentText(closures.INSIDE_SPRING)
     field("HingeStyle").setCurrentText(closures.SLOTS_INSIDE)
     settle()
-    expect(case.isValid() and not field("LatchCount").isVisible() and field("SplitHeight").isVisible(), "an inside spring catch with slots inside")
+    expect(case.isValid() and field("FastenerCount").isVisible() and field("SplitHeight").isVisible(), "an inside spring catch with slots inside")
     button(QtWidgets.QDialogButtonBox.Ok)
 
     select_and_run(circle)
     settle()
     case = next(o for o in doc.Objects if o.Name.startswith("SketchCase") and o.Outline[0] == circle)
     left = usable("Closure")
-    expect(case.isValid() and not set(closures.INSIDE) & left and {closures.SNAP, batteries.COVER, batteries.OPEN} <= left, f"for a circle only {sorted(left)}")
+    expect(case.isValid() and not set(closures.INSIDE) & left and {closures.SNAP, closures.COVER, closures.OPEN} <= left, f"for a circle only {sorted(left)}")
     shot("outline_circle", "viewIsometric")
     button(QtWidgets.QDialogButtonBox.Ok)
 
@@ -371,7 +370,7 @@ def board_cases():
     wait(500)
     case = doc.SketchCase
     expect(bool(Gui.Control.activeDialog()) and case.isValid(), "command opens the panel")
-    expect(not field("TrayX").isVisible() and field("InsertHole").isVisible() and not field("LatchCount").isVisible(), "only fields in use are shown")
+    expect(not field("TrayX").isVisible() and field("InsertHole").isVisible() and not field("LatchStyle").isVisible(), "only fields in use are shown")
     shot("board", "viewIsometric")
     now = lambda name: field("Actual" + name).text() if field("Actual" + name).isVisible() else ""
     expect(now("CaseLength") == f"now {case.ActualLength.UserString}" and case.Size.startswith(f"{case.ActualLength.Value:.1f} x {case.ActualWidth.Value:.1f}"), f"actual size beside the field: {now('CaseLength')}, split {now('SplitHeight')}")
@@ -387,7 +386,7 @@ def board_cases():
     field("FastenWith").setCurrentText("Nuts")
     field("GasketThickness").setProperty("value", App.Units.Quantity("1.6 mm"))
     settle()
-    expect(case.isValid() and "4 nuts M2.5" in case.Hardware and field("LatchCount").isVisible() and not field("LatchStyle").isVisible(), f"nuts and spring catch: {case.Hardware}")
+    expect(case.isValid() and "4 nuts M2.5" in case.Hardware and field("FastenerCount").isVisible() and not field("LatchStyle").isVisible(), f"nuts and spring catch: {case.Hardware}")
     field("BoardScrews").setCurrentText("From the tray into the case")
     settle()
     expect(case.isValid() and "4 nuts M2.5" in case.Hardware and not field("TrayHeldBy").isVisible() and not field("HoldingScrewDiameter").isVisible(), "screws into posts, which need nothing else to hold the tray")
@@ -405,18 +404,18 @@ def board_cases():
     field("Connections").setCurrentText("Wire channels")
     settle()
     expect(case.isValid() and field("WireDiameter").isVisible() and len(choices()) == 3, "wire channels in the tray")
-    field("Connections").setCurrentText("Tabs through bottom of tray")
+    field("Connections").setCurrentText("Tabs through the floor")
     field("Layout").setCurrentText("Side by side, one lid")
     settle()
     expect(case.isValid() and choices() == ["Wire channels", "No contact wiring"] == case.getEnumerationsOfProperty("Connections"), f"no tabs without a tray: {choices()}")
     expect(field("Connections").currentText() == case.Connections == "Wire channels", "but wires")
     field("Closure").setCurrentText("Screws")
-    field("LidScrewPlaces").setCurrentText("Inside, nothing sticks out")
+    field("LidScrewPlaces").setCurrentText("Inside")
     settle()
     expect(case.isValid() and field("LidScrewPlaces").isVisible() and "for the lid 4 screws" in case.Hardware, f"lid screws inside: {case.Size}")
     field("Closure").setCurrentText("Hinge and inside spring catch")
     settle()
-    expect(case.isValid() and not field("LatchCount").isVisible() and not field("LidScrewPlaces").isVisible(), "inside spring catch")
+    expect(case.isValid() and field("FastenerCount").isVisible() and not field("LidScrewPlaces").isVisible(), "inside spring catch")
     shot("board_catch", "viewIsometric")
     field("Layout").setCurrentText("Stacked")
     field("Closure").setCurrentText("Hinge and spring catch")
@@ -466,7 +465,7 @@ def board_cases():
 
 def defaults():
     """The page in FreeCAD's preferences"""
-    from freecad.snapfitcase import battery_case, preferences
+    from freecad.snapfitcase import preferences, sketch_case
 
     group = App.ParamGet(preferences.PATH)
 
@@ -495,7 +494,7 @@ def defaults():
     in_dialog(fill)
     stored = sorted(key for _kind, key, _value in group.GetContents() or ())
     expect(stored == ["LatchStyle", "NozzleDiameter", "ScrewDiameter"], f"only what was changed is stored: {stored}")
-    case = battery_case.create(App.newDocument("GuiDefaults"))
+    case = sketch_case.create_for_batteries(App.newDocument("GuiDefaults"))
     expect(abs(case.NozzleDiameter.Value - 0.6) < 1e-9 and case.LatchStyle == "Pull lip", "a new case takes them")
     in_dialog(lambda dialog: dialog.findChild(QtWidgets.QPushButton, "BuiltInDefaults").click())
     expect(not group.GetContents(), "and the button brings the built-in ones back")

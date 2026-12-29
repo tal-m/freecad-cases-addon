@@ -61,7 +61,8 @@ A case has two sketches, and you can change both in the panel: select one in the
 
 | Outline | Board | Result |
 |---|---|---|
-| Set | None | The case follows the outline. It is empty, or holds batteries in a tray: set *Layout* to *Stacked* |
+| Set | None | The case follows the outline. It is empty, or holds batteries: set *Layout* to *Stacked* for a tray, or to *Batteries on the bottom* |
+| None | None | Only batteries, in a box as small as they allow: *Layout* is *Batteries on the bottom*. The button **Battery case** makes one |
 | Automatic | Set | The case is as small as the board and batteries allow |
 | Set | Set | The case follows the outline, with the board where it is drawn. The board must be inside the outline |
 
@@ -77,7 +78,7 @@ Base, Lid, Gasket and Clip are ordinary PartDesign bodies, so you can add holes,
 after the generated feature.
 
 You can sketch on the case's faces. Walls, floor, rim, top and bottom keep their identity when
-parameters change: walls follow the line of your sketch they come from, or in battery cases their
+parameters change: walls follow the line of your sketch they come from, or without one their
 side. Small faces are identified by the hook, latch, tab or contact they belong to and their order
 there, so a sketch on one may move or break when such details change; prefer the large faces. If a
 face disappears, for example because a sketch line is deleted, FreeCAD marks the sketch as broken.
@@ -100,19 +101,21 @@ Those for a board and batteries are [below](#boards-and-batteries).
 | Fit clearance | Gap per side between mating parts |
 | Closure type | See [Closures](#closures). Those that do not fit the case's shape or layout are greyed out |
 | Cover leaves bare | *Cover over the box:* *Bottom*, so that it lifts off, or *Side*, so that the box pulls out like a drawer |
-| Grip lip | *A cover that lifts off, also of a battery case:* how far the base sticks out below the cover, to hold on to while opening it; 2.5 mm by default, 0 for none. Only if less than 5 mm of the base is left bare |
+| Grip lip | *A cover that lifts off:* how far the base sticks out below the cover, to hold on to while opening it; 2.5 mm by default, 0 for none. Only if less than 5 mm of the base is left bare |
 | Exit side | *Sliding lid, or a cover that leaves a side bare:* 0 for the narrowest suitable side, 1 for the next, and so on |
 | Tab, clip or hook width, spacing | Narrower tabs are used automatically on tight curves |
 | Snap engagement | How far a snap or latch flexes to close; more holds harder. Follows the nozzle by default |
 | Hinge side | *With a hinge:* 0 puts the hinge on the longest suitable side, 1 on the next, and so on |
 | Hinge style | *With a hinge:* hooks, tabs on the lid that go into slots behind it or inside the wall, or screws |
-| Number of latches or catches | *Hooks and latches, or hinge and spring catch:* how many opposite the hinge |
+| Number of fasteners | Tabs, snaps, clips, latches, spring catches or screws that hold the lid, without the hinges. 0 for automatic: one latch or outside spring catch, two screws opposite a hinge, four or more around a lid, and tabs by their spacing. If there is no room for all, a note says how many there are |
 | Latch style | *Hooks and latches:* *Flat* (default) is level with its mounts; *Pull lip* is a little shorter and sticks out for an easy grip |
 | Screw diameter, length | *Latches, or a hinge on screws:* length is without the head, and sets the width of latches and hinges. M2 x 12 by default |
 | Nut clearance | *Latches, or a hinge on screws:* gap per side around the nuts. Follows the fit clearance by default |
 | Teardrop holes | *Latches, or a hinge on screws:* screw holes come to a 45 degree point in each part's printing direction, and nut pockets have a corner there. Turn off for short bridges instead |
 
 ### Closures
+
+The same for every kind of case.
 
 ![Closures of a case from a sketch](docs/outline-closures.png)
 
@@ -123,13 +126,14 @@ Those for a board and batteries are [below](#boards-and-batteries).
 | Hooks and latches | See [below](#hooks-and-latches) | A flat place for the hinge |
 | Hinge and spring catch | A straight spring in a housing on the outside | A flat place for the hinge |
 | Hinge and inside snap | Snap tabs inside the wall, which is about 3 mm thicker there | Straight ones for the hinge and, at least 17 mm long, opposite |
-| Hinge and inside spring catch | The V-shaped spring of the battery cases; push its pad in to open. The wall is about 5 mm thicker there | The same |
+| Hinge and inside spring catch | A V-shaped spring; push its pad in to open. The wall is about 5 mm thicker there | The same |
 | Hinge and outside snap | Snap tabs outside the wall | The same, but 8 mm is enough with hooks or screws |
-| Hinge and screws | Two screws opposite the hinge | A straight one for the hinge |
+| Hinge and screws | Screws opposite the hinge; see [Screws](#screws) | A straight one for the hinge |
 | Sliding lid, snap or screw | Slides off in grooves | The outline must not get narrower toward the exit |
 | Cover over the box | Goes over all of the base, and lifts off or lets the box out at a side | Any; at a side, an end that is not much narrower than the rest |
 | Screws | See [Screws](#screws) | Any |
 | No lid | Only the base | Any |
+| No lid, curved sides | *Only batteries, without an outline:* thin walls along each battery curve over it a little; push the battery in and it is held | |
 
 - For **snaps and spring catches inside**, and for **slots inside**, the outside is the outline made longer at that side;
   your enclosed volume stays as it is.
@@ -145,18 +149,19 @@ Those for a board and batteries are [below](#boards-and-batteries).
 For a case that is rarely opened, such as one for a circuit board: the fewest and simplest parts. The lid is
 held by countersunk or socket cap screws, in posts at the wall. They go to the corners first.
 
-**Places** decides where the posts are:
+**Position** decides where the posts are, with and without a hinge:
 
-- **Where the case is smallest** (default): around a board they use the space inside that the board, batteries and wires
-  leave free, and stick out for the rest, by up to about 5 mm. They are never above the board, as it could not be taken out then,
-  so a stacked case with little free space beside its board gets them outside. Beside the board and batteries, a screw may
-  be up to 45 mm from its corner if that makes the case smaller. A gasket has to go around everything
-  inside, so with one they are outside too, as they are in an empty case, where nothing is known of the contents.
-- **Inside, nothing sticks out:** the case is larger instead, with straight sides.
+- **Outside** (default): the case is as small as possible. Around a board or batteries, posts use the space inside that these and the
+  wires leave free, and stick out for the rest, by up to about 5 mm. They are never above a board, as it could not be taken out then,
+  so a stacked case with little free space beside its board gets them outside. Beside a board and batteries, a screw may
+  be up to 45 mm from its corner if that makes the case smaller. In an empty case, where nothing is known of the contents, they are outside.
+- **Through the wall:** the wall is thicker around each screw, partly inside and partly outside, so less sticks out.
+- **Inside** (default of the button *Battery case*): nothing sticks out, and the case is larger instead.
+
+A gasket has to go around everything inside, so with one, posts that are not *Inside* are all outside, and a note says so for *Through the wall*.
 
 | Lid screws | Meaning |
 |---|---|
-| Number of screws | 0 for four, or more on a large case |
 | Screw diameter, length | M2 x 8 by default. In a deep lid the heads are sunk as far as needed; with longer screws less |
 | Screw into | Heat-set inserts in the base from above, or nuts that slide in from the side |
 | Insert hole, length | 0 for the usual ones |
@@ -190,8 +195,8 @@ must turn freely. A drop of thread locker keeps the nuts in place.
   behind the case if it is not higher than the base, and otherwise until its edge reaches the table. The
   screws are the same size as those of the latches. Tighten them only until snug.
 - **Spring catch:** a spring on the lid clicks into a housing on the outside of the base. It needs no
-  screws. Push the pad in to open it. Its spring is a straight one. For the V-shaped one of the battery
-  cases, choose *Hinge and inside spring catch*.
+  screws. Push the pad in to open it. Its spring is a straight one. For a V-shaped one inside the wall,
+  choose *Hinge and inside spring catch*.
 - **Slots inside** the wall make it 1 to 2.5 mm thicker at the hinge, and nothing sticks out. The back of the lid is
   flush with that of the base, apart from a gap at each slot for the lid to turn. Turn off *Lid flush with the base at the back* to
   have the base higher along the whole back instead, with the lid in front of that.
@@ -205,7 +210,10 @@ must turn freely. A drop of thread locker keeps the nuts in place.
 
 ![Closures](docs/battery-closures.png)
 
-Click **Battery case**; nothing needs to be selected. Choosing a battery type fills in the usual
+Click **Battery case**; nothing needs to be selected. It is a [case from a sketch](#case-from-a-sketch) without the sketch: all
+parameters and closures are the same, and you can add an outline or a board later. It starts with screws inside. Its *Frame* sets where it stands.
+
+Choosing a battery type fills in the usual
 sizes of the battery and its contacts. You can change all of them, or choose *Custom*. Choosing
 another type fills them in again, except where you entered a formula.
 
@@ -219,15 +227,15 @@ scaled from them. **Measure your own contacts before printing.**
 - **Parallel:** all batteries point the same way, with single contacts for you to join. Use
   batteries of the same type and charge only.
 
-There are three ways to connect the case:
+There are three ways to connect the batteries:
 
 - **Tabs through the floor** (default): the solder tab of each single contact goes through a
   hole in the floor and sticks out below.
-- **Wire channels:** wires run inside, to one hole in an end wall. The case is a few mm longer.
+- **Wire channels:** wires run inside, to one hole in a wall. The case is a few mm longer.
   Contacts with their wires drop in from above: a slit behind each contact lets the wire, or the
   tab bent backward, into a trench. With an odd number in series, or in parallel, a wire
   also runs along the side wall from the far end. All of this is open at the top or toward the
-  batteries, so wires are laid in after printing; only the end wall has a closed hole.
+  batteries, so wires are laid in after printing; only the wall has a closed hole.
 - **No contact wiring:** the contacts still have their slots, but there are no holes or channels.
 
 | Parameter | Meaning |
@@ -242,47 +250,22 @@ There are three ways to connect the case:
 | Dimple height | From the *back* of the contact to the top of the dimple |
 | Spring lengths | Measured from the plate: free, fully compressed, and with a battery |
 | Spring to dimple distance | On a double contact. It also sets the distance between the batteries |
-| Wire diameter, wire hole | *Wire channels:* for the trenches, and the hole in the end wall |
-| Total length, width, height | Outside size, with latches and everything else except the solder tabs. 0 for the smallest; the panel shows the actual size beside the field |
-| Hinge edge | Back or front (along the batteries), or the left or right end |
-| Hinge style | Hooks outside, tabs on the lid that go into slots in the wall, or screws outside. For curved tabs, and slots through the wall, see [Hinge styles](#hinge-styles-and-spring-catch) |
-| Top thickness | The lid gets thicker where a screw head needs it |
-| Screw length | Without the head for a socket cap, with it for a countersunk screw |
-| Insert hole, length | Follow the screw diameter; check your inserts' data sheet |
-
-The rest is as for a [case from a sketch](#parameters).
-
-| Closure | Notes |
-|---|---|
-| Screws | Four, into heat-set inserts or nuts |
-| Sliding lid, snap or screw | Slides off at the end without wires. No gasket |
-| Hinged lid, screws | Two screws opposite the hinge |
-| Hinged lid, inside or outside snap | Snap tabs opposite the hinge |
-| Hinged lid, spring catch | A V-shaped spring on the lid clicks into the wall; push its pad in to open |
-| Hinged lid, latch | Latches on screws opposite the hinge |
-| Cover over the box | Goes over the whole box and snaps in near the bottom, or opens at a side: see below |
-| No lid | An open box |
-| No lid, curved sides | Thin walls along each battery curve over it a little; push the battery in and it is held |
+| Wire diameter, wire hole | *Wire channels:* for the trenches, and the hole in the wall. The hole follows the wire by default |
 
 ![A box that pulls out of its cover](docs/battery-drawer.png)
 
-*Cover leaves bare* sets the side by which the box leaves its cover. With *Bottom* the cover lifts off.
-With any other side the box pulls out like a drawer; hold it by the front, which stands out a little.
+**Cover over the box:** with *Cover leaves bare: Bottom* the cover lifts off. With *Side* the box pulls out like a drawer, at the side that
+*Exit side* sets; hold it by the front, which stands out a little.
 If solder tabs or wires come out through a covered side, the cover gets slots for them, open toward
-the bare side, and a note says so. *Left end* and *Right end* lead the wires out through the drawer's
-front instead.
+the bare side, and a note says so.
 
 Curved walls get their thickness from the battery size. *Snap engagement* sets how far they reach over
 the battery: raise it for thinner batteries that fall out, lower it if they are hard to push in.
 
-![Slots inside, a hinge at the end, and latches beside the batteries](docs/battery-hinges.png)
-
-Hooks and slots let go when the lid is open, so the lid comes off completely. With screws it stays on.
+![Slots inside: a spring catch, the same with the hinge at the end, and screws through the wall](docs/battery-hinges.png)
 
 **Total size:** a larger size than needed is filled up with solid plastic, which the slicer fills
-sparsely. The batteries stay at the top, and centred. Extra length or width is also used to move
-screws, latches and spring catches beside the batteries if that makes the case smaller in the
-other direction; two latches then sit in cut-out corners. If a size is too small, the smallest
+sparsely. The batteries stay at the top, and centred. If a size is too small, the smallest
 possible one is used and a note says so. With extra height the solder tabs end in pockets below the
 case.
 
@@ -294,7 +277,7 @@ first layer bridges past the hole on two sides, the second across, and the round
 This is the [overhanging counterbore trick](https://blog.rahix.de/design-for-3d-printing/#the-overhanging-counterbore-trick),
 as in the FusedFilamentDesign add-on. It needs *Layer height* to match your slicer's.
 
-*Batteries and contacts* in the tree only shows how they fit; don't print it.
+*Board, screws and batteries* in the tree only shows how they fit; don't print it.
 
 ## Boards and batteries
 
@@ -339,7 +322,7 @@ case about 10 mm longer or wider, so if you want no snaps, first consider screws
 | Screw length | 0 picks the shortest common length that fits; the panel shows it |
 | Tray position | *Automatic*, or *Manual* with a rotation and an offset from the board's centre |
 | Bottom of the case on the other side | Turns the case over |
-| Contact wiring | *Tabs through bottom of tray*: the solder tabs of the end contacts stick out above the board. *Wire channels*: wires run inside the tray to one hole above the board; the tray is a few mm longer. *No contact wiring*: only the slots |
+| Contact wiring | *Tabs through the floor*: the solder tabs of the end contacts stick out above the board. *Wire channels*: wires run inside the tray to one hole above the board; the tray is a few mm longer. *No contact wiring*: only the slots |
 
 **Automatic position:** without an outline, the case is made as small as possible first. For that size, the tray goes
 where the nuts, inserts or screw heads need no extra height; otherwise the batteries are raised, and a note says
@@ -375,7 +358,7 @@ Nothing else depends on it, and the base is still printed with its floor on the 
 All [closures](#closures) are possible. With these, almost nothing sticks out:
 
 - **Hinge and inside snap:** snap tabs inside the wall opposite the hinge. That wall is about 3 mm thicker.
-- **Hinge and inside spring catch:** the V-shaped spring of the battery cases, in a pocket in that wall; push its pad in to
+- **Hinge and inside spring catch:** a V-shaped spring in a pocket in that wall; push its pad in to
   open. The wall is about 5 mm thicker.
 - **Slots inside**, a hinge style for all of these: the slots are in the wall, which is
   1 to 2.5 mm thicker. With inside snaps, prefer another hinge style if you open the case often: the lid swings forward on

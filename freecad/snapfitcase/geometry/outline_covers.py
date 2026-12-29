@@ -11,17 +11,16 @@ from dataclasses import dataclass, replace
 
 import FreeCAD as App
 
-from . import battery_closures, gasket, lid_screws
-from .batteries import COVER, SLIDE_SCREW, SLIDE_SNAP, BatteryParams
-from .battery_closures import Box
-from .battery_plan import DRAWER_GRIP, DRAWER_PLATE, Levels, Plan, cover_edge, grip, groove_depth, sleeve, sliding_rail, tail_beyond
+from . import gasket, lid_screws, slide_off
 from .hinges import straight_sides
-from .outline import Outline, Sampled, is_open, place_tabs, profile, square_from
-from .outline_rim import as_batteries, finish
-from .shell import Result, check_printing, note_rounding
-from .snaps import note_bending, tab_length
+from .outline import Outline, Sampled, is_open, profile, square_from
+from .outline_rim import finish
+from .shell import Result, check_printing, note_rounding, tabs_around
+from .slide_off import DRAWER_GRIP, DRAWER_PLATE, Box, sleeve
+from .snaps import groove_depth, note_bending, tab_length, tail_beyond
 from .solids import UP, V, block, finished, need, need_total, placed, placeholder
 
+ENOUGH_TO_HOLD = 5.0  # height of the base that a cover should leave bare
 FILLED = 0.3  # share of the outline that may be filled up for an end to leave by
 
 
@@ -96,7 +95,7 @@ def build(outline, p):
     if dropped:
         result.warnings.append("A sliding lid or drawer would drag the gasket along, so there is none.")
     if p.lidless:
-        result.base = finished(outline.prism(p.side, p.bed, p.total_height).cut(outline.prism(0, 0, p.total_height + 1)), "base")
+        result.base = finished(outline.prism(p.side, p.bed, p.total_height).cut(p.hollows(outline)[0]), "base")
         result.lid, result.clip, result.clip_placements = placeholder(), placeholder(), [App.Placement()]
         gasket.build(outline, p, result)
         result.skin = outline
@@ -124,64 +123,51 @@ class _Way:
     to: App.Placement  # the frame that they are in
     outside: Outline  # that the outside is one wall from
     start: float  # from here on, that is as wide as the case
-    plan: Plan
-    level: Levels
-    cells: BatteryParams  # the same parameters for the code of the battery case
+    reach: tuple  # of the case beyond it: left, right, front, back
     wall: float  # thickness of the side walls
     head: object = None  # of the screw
 
 
 def _way(outline, p):
     angle = exit_angle(outline, p)
-    cells = as_batteries(p, COVER if p.drawer else SLIDE_SCREW if p.slide_screw else SLIDE_SNAP)
-    cells = replace(cells, bare="Back" if p.drawer else "Bottom")
-    total, wall = p.total_height, p.side
-    to_back = _to(90, angle)
+    wall, to_back = p.side, _to(90, angle)
     if p.drawer:
         outside, start = outline.turned(to_back).squared()
-        cover = wall + p.clearance + sleeve(cells)
-        reach = (cover + DRAWER_GRIP, cover + DRAWER_GRIP, cover, wall + DRAWER_PLATE)
-        level = Levels(total, total, total, p.roof, under=p.clearance + sleeve(cells))
-        return _Way(to_back, outside, start, Plan(outside.bounds, reach), level, cells, wall)
+        cover = wall + p.clearance + sleeve(p)
+        return _Way(to_back, outside, start, (cover + DRAWER_GRIP, cover + DRAWER_GRIP, cover, wall + DRAWER_PLATE), wall)
     # A lid slides along X.
-    head = lid_screws.head(cells) if p.slide_screw else None
-    thick, rail = sliding_rail(cells, head)
-    wall = max(wall, rail + p.clearance * math.sqrt(2) + 2 * p.nozzle)
-    outside, start = outline.turned(to_back).squared(max(0.0, 2 * lid_screws.end_radius(cells, head) - wall) if head else 0.0)
+    head = lid_screws.head(p) if p.slide_screw else None
+    wall = max(wall, slide_off.rail(p, head)[1] + p.clearance * math.sqrt(2) + 2 * p.nozzle)
+    outside, start = outline.turned(to_back).squared(max(0.0, 2 * lid_screws.end_radius(p, head) - wall) if head else 0.0)
     outside = outside.turned(_to(0, 90))
     if p.rounding:  # this wall is thicker
         outside = Outline(None, outside.face, replace(p.rounding, wall=wall))
-    return _Way(_to(0, angle), outside, start, Plan(outside.bounds, (wall,) * 4), Levels(total, total, total, total + thick), cells, wall, head)
+    return _Way(_to(0, angle), outside, start, (wall,) * 4, wall, head)
 
 
 def outside(outline, p):
     """The Rect around the whole case."""
     if p.sideways:
         way = _way(outline, p)
-        return way.plan.total().turned(way.to.inverse())
+        return way.outside.bounds.grown(*way.reach).turned(way.to.inverse())
     return outline.bounds.around(p.side + (beyond(p) if p.cover else 0.0))
 
 
 def beyond_inside(p):
     """How far the case reaches (below its bottom, above the inside)."""
-    cells = as_batteries(p, COVER)
     if p.slide:
-        return 0.0, sliding_rail(cells, lid_screws.head(cells) if p.slide_screw else None)[0]
-    return p.clearance + sleeve(cells) if p.drawer else 0.0, p.roof - p.total_height
+        return 0.0, slide_off.rail(p, lid_screws.head(p) if p.slide_screw else None)[0]
+    return p.clearance + sleeve(p) if p.drawer else 0.0, p.roof - p.total_height
 
 
 def _sideways(outline, p, result):
     """A sliding lid or a drawer; returns the frame that it is in."""
     way = _way(outline, p)
     if p.slide:
-        result.shell = replace(p, side=way.wall, top=way.level.top - way.level.ceiling)
-    hollow = outline.turned(way.to)
-    box = Box(
-        p=way.cells, shared=p, lay=None, levels=way.level, plan=way.plan, inner=hollow.bounds, head=way.head,
-        cavity=hollow.prism(0, 0, way.level.top + 1), dome=None, result=result, hollow=hollow, outline=way.outside,
-        straight=None if p.drawer else (way.start + way.outside.bounds.x1) / 2,
-    )
-    result.base, result.lid = battery_closures.build(box)
+        result.shell = replace(p, side=way.wall, top=beyond_inside(p)[1])
+    straight = (way.start + way.outside.bounds.x1) / 2
+    box = Box(p, way.outside, way.wall, p.hollows(outline.turned(way.to), way.to)[0], result, straight, way.head)
+    result.base, result.lid = (slide_off.drawer if p.drawer else slide_off.sliding)(box)
     result.skin = way.outside
     return way.to
 
@@ -191,32 +177,33 @@ def _sideways(outline, p, result):
 # --------------------------------------------------------------------------
 
 
-def thickness(p):
-    """Of a cover's walls."""
-    return sleeve(as_batteries(p, COVER))
+def cover_edge(p):
+    """How high above the bottom a cover ends that lifts off."""
+    return max(1.0, 3 * p.layer)
+
+
+def grip(p):
+    """How far the base stands out below such a cover, if there is too little of it to hold on to."""
+    return p.grip if cover_edge(p) + p.bottom < ENOUGH_TO_HOLD else 0.0
 
 
 def beyond(p):
     """How far the base stands out from its walls below a cover that lifts off."""
-    return p.clearance + thickness(p) + grip(p, p.bottom)
+    return p.clearance + sleeve(p) + grip(p)
 
 
 def _cover(outline, p, result):
     """Over the whole base, down to a flange, with snaps near its edge."""
-    cells = as_batteries(p, COVER)
-    c, side, wall, slit = p.clearance, p.side, sleeve(cells), 2 * p.nozzle
+    c, side, wall, slit = p.clearance, p.side, sleeve(p), 2 * p.nozzle
     outer, flange = side + c + wall, cover_edge(p)
-    depth = groove_depth(cells, p.engagement, "these snaps")
-    ridge = flange + tail_beyond(cells) + depth
+    depth = groove_depth(p, p.engagement, "these snaps")
+    ridge = flange + tail_beyond(p) + depth
     room = p.parting - 1.0 - ridge
     need_total(2.0 - room, p.total_height, "a cover with snaps")
     length = tab_length(wall, p.engagement, room)
     note_bending(result, wall, p.engagement, length)
-    tabs, balanced = place_tabs(outline.at(side), p.tab_width, p.tab_spacing, wall / 2, slit, 2 * outer + p.engagement, slide=False)
-    need(len(tabs) >= 2, "Could not find two places flat enough for a snap; try narrower tabs.")
-    if not balanced:
-        result.warnings.append("The snaps are bunched on one side of the case; try narrower tabs.")
-    result.tabs, result.lid_wall = tabs, outer
+    tabs = tabs_around(outline, p, result, "snaps", "flat enough for a snap; try narrower tabs.", wall / 2, slit, 2 * outer + p.engagement)
+    result.lid_wall = outer
 
     groove = ridge - min(c, 0.1)
     ridges, grooves, slits = [], [], []
@@ -226,7 +213,7 @@ def _cover(outline, p, result):
         ridges.append(placed(block(-half, half, -c - 0.3, back, ridge - depth, ridge + depth), t))
         grooves.append(placed(block(-wide, wide, -1, back, groove - depth, groove + depth), t))
         slits += [placed(block(x, x + slit, -c - wall - 1, t.sag, flange - 1, ridge + length), t) for x in (-half - slit, half)]
-    base = outline.prism(outer + grip(p, p.bottom), p.bed, flange).fuse(outline.prism(side, p.bed, p.split_height))
-    result.base = base.cut([outline.prism(0, 0, p.parting + 1), *outline.wedges(grooves, side, depth, groove)])
+    base = outline.prism(outer + grip(p), p.bed, flange).fuse(outline.prism(side, p.bed, p.split_height))
+    result.base = base.cut([p.hollows(outline)[0], *outline.wedges(grooves, side, depth, groove)])
     lid = outline.prism(outer, flange, p.roof).cut([outline.prism(side + c, flange - 1, p.parting), *slits])
     result.lid = lid.fuse(outline.wedges(ridges, side + c, depth, ridge))

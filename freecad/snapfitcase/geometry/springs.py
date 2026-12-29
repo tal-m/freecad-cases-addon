@@ -15,7 +15,7 @@ from .hinges import swing
 from .latches import ridge_groove
 from .shell import gasket_room, join
 from .snaps import length_for, percent, risk, strain, tooth
-from .solids import V, block, need, need_split, placed, placeholder, wall_prism
+from .solids import V, block, need_split, placed, placeholder, wall_prism
 
 
 class Sizes:
@@ -39,7 +39,6 @@ class Sizes:
 
 
 def build(outline, p, result, blanks, side, hinge):
-    need(p.latch_count >= 1, "At least one spring catch is needed.")
     s = Sizes(p)
     around = 2 * (s.cheek + 1.0)
     places = side.opposite(

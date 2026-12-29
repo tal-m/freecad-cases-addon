@@ -32,9 +32,12 @@ SETTINGS = [
     ),
     *_pick(
         HINGE, "LatchStyle", "ScrewDiameter", "ScrewLength", "TeardropHoles",
-        ScrewDiameter=dict(tip="Nominal diameter of the screws of latches and hinges; in a battery case also of those of the lid"),
+        ScrewDiameter=dict(tip="Nominal diameter of the screws of latches and hinges"),
     ),
-    *_pick(LID_SCREWS, "LidScrewPlaces", "LidScrewDiameter", "LidScrewLength", "LidScrewHead", "LidScrewInto"),
+    *_pick(
+        LID_SCREWS, "LidScrewPlaces", "LidScrewDiameter", "LidScrewLength", "LidScrewHead", "LidScrewInto",
+        LidScrewPlaces=dict(tip="Where the screws of a lid are. Unless it is changed here, they are inside in battery cases"),
+    ),
     *_pick(
         "Board and displays", "FastenWith", "BoardScrewDiameter", "HoldingScrewDiameter",
         FastenWith=dict(tip="What the screws of boards and displays hold on to"),

@@ -53,7 +53,7 @@ def _nut_corner(p):
 
 
 def _tip(p, head, top):
-    return top - head.recess - p.screw_length
+    return top - head.recess - p.lid_screw_length
 
 
 def _nut_seat(p, tip):
@@ -83,17 +83,17 @@ def cuts(p, head, centres, parting, top, result, sides=None, nut_turn=0.0):
     kind = "socket head" if p.socket_head else "countersunk (Phillips)"
     fastener = counted(count, "nut") if p.nuts else counted(count, "heat-set insert", size + f"{p.insert_length:g} mm")
     hinge = f", for the hinge {result.hardware}" if result.hardware else ""
-    result.hardware = f"{counted(count, 'screw', size + f'{p.screw_length:g} mm')}, {kind}, and {fastener}{hinge}"
+    result.hardware = f"{counted(count, 'screw', size + f'{p.lid_screw_length:g} mm')}, {kind}, and {fastener}{hinge}"
     return base, lid
 
 
 def _need_tip(p, tip, lowest):
-    longest = p.screw_length + tip - lowest
+    longest = p.lid_screw_length + tip - lowest
     if tip < lowest - 1e-6:
         text = f"The screws can be at most {round_down(longest):.1f} mm long for this case."
         # Far too long ones are rather a mistake than a reason for a higher case.
-        need(longest > p.screw_length / 2, text)
-        raise TooLow(text, f"screws of {p.screw_length:g} mm", split=lowest - tip, total=lowest - tip)
+        need(longest > p.lid_screw_length / 2, text)
+        raise TooLow(text, f"screws of {p.lid_screw_length:g} mm", split=lowest - tip, total=lowest - tip)
 
 
 def _lowest(p):
@@ -106,7 +106,7 @@ def _nut_cuts(p, head, tip, parting, turn):
     bed, radius = -p.bottom, clearance_radius(p.screw, p.clearance)
     seat = _nut_seat(p, tip)
     _need_tip(p, tip + 0.5, bed)
-    shortest = p.screw_length + seat + 2.0 - parting
+    shortest = p.lid_screw_length + seat + 2.0 - parting
     need(seat + 2.0 <= parting + 1e-6, f"The screws must be at least {round_up(shortest, 10):.1f} mm long to reach the nuts.")
 
     def at(x, y, side):
@@ -126,7 +126,7 @@ def _insert_cuts(p, tip, parting, result):
     under_insert = _below_insert(p, parting)
     need(under_insert >= lowest - 1e-6, "The inserts are too long for this case.")
     grip = parting - tip
-    need(grip > 0.5, f"The screws must be at least {round_up(p.screw_length - grip + 1.0, 10):.1f} mm long to reach the inserts.")
+    need(grip > 0.5, f"The screws must be at least {round_up(p.lid_screw_length - grip + 1.0, 10):.1f} mm long to reach the inserts.")
     if grip < 0.75 * p.insert_length:
         result.warnings.append(f"The screws reach only {grip:.1f} mm into the {p.insert_length:g} mm inserts; use longer ones.")
 

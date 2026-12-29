@@ -21,7 +21,7 @@ import test_geometry
 from test_geometry import BASE, common, enclosed, overhang, poly
 
 from freecad.snapfitcase import naming
-from freecad.snapfitcase.geometry import batteries, battery_case, boards, screw_posts, sketch_case
+from freecad.snapfitcase.geometry import boards, screw_posts, sketch_case
 from freecad.snapfitcase.geometry.edges import CHAMFER, FILLET, Edge
 from freecad.snapfitcase.geometry.outline import Outline, Rect
 from freecad.snapfitcase.geometry.shell import Params
@@ -69,7 +69,7 @@ OUTLINE = {
     "pins": dict(hooks=True, pins=True, teardrop=True), "spring": dict(hooks=True, spring=True), "screws": dict(screws=True),
     "slots_low": dict(hooks=True, inside_spring=True, slots_inside=True, flush_back=False, gasket=0, total_height=22, split_height=18),
     "flush_low": dict(hooks=True, inside_spring=True, slots_inside=True, flush_back=True, gasket=0, total_height=22, split_height=18),
-    "screws_in": dict(screws=True, screws_inside=True, gasket=0, corner=4.0),
+    "screws_in": dict(screws=True, screw_place="Inside", gasket=0, corner=4.0),
     **{n: test_closures.VARIANTS[n] for n in ("corner", "corner_sharp", "slots_out", "lip_pins", "flush_screws", "slide", "slide_screw", "cover_grip", "drawer", "none")},
 }
 
@@ -105,26 +105,25 @@ def as_high_behind(p):
 
 
 def cells():
-    for closure in batteries.CLOSURES:
-        for edge in (Edge(CHAMFER, 0.8), Edge(FILLET, 1.0)):
+    for closure in test_battery.CLOSURES:
+        for edge in (Edge(CHAMFER, 0.8), Edge(FILLET, 0.8 if closure == "snaps" else 1.0)):  # there the skirt limits it
             yield f"{closure}/{edge.kind}", lambda expect, closure=closure, edge=edge: battery(closure, edge, expect)
-
-
-    for closure in (batteries.HINGE_IN, batteries.HINGE_SPRING, batteries.HINGE_SCREW):
+    for closure in ("in_snap", "in_catch", "hinge_screws"):
         for edge in (Edge(CHAMFER, 0.8), Edge(FILLET, 1.5)):  # with a wall behind the lid that is as high
-            yield f"{closure}, slots/{edge.kind}", lambda expect, closure=closure, edge=edge: battery(closure, edge, expect, slots=True)
+            yield f"{closure}, slots/{edge.kind}", lambda expect, closure=closure, edge=edge: battery(closure, edge, expect, slots_inside=True)
 
 
 def battery(closure, edge, expect, **more):
-    p = test_battery.params("AA", count=2, closure=closure, channels=True, **more)
-    plain, made = battery_case.build(p), battery_case.build(replace(p, bottom_edge=edge, top_edge=edge))
+    p = test_battery.case("AA", count=2, channels=True, **test_battery.CLOSURES[closure], **more)
+    build = lambda p: sketch_case.build(boards.Drawing(), p)
+    plain, made = build(p), build(replace(p, shell=replace(p.shell, bottom_edge=edge, top_edge=edge)))
     where = {"Bottom": ("base",)}
-    if closure not in batteries.LIDLESS:
-        where["Top"] = ("base", "lid") if closure in batteries.SLIDING or more else ("lid",)
+    if not p.shell.lidless:
+        where["Top"] = ("base", "lid") if p.shell.slide or more else ("lid",)
     x, y, _z = made.size
     behind = x if more else 0  # along the back, both the lid and the wall behind it have one
-    compare(plain, made, edge, 2 * (x + y) + behind - 10, where, expect, 0.6)
-    names = naming.for_batteries(made, p)
+    compare(plain, made, edge, 2 * (x + y) + behind - 10, where, expect, 0.5 if p.shell.clips else 0.6)
+    names = naming.for_sketch_case(made, p)
     expect(all(sum(v.startswith("Face") for v in names[n].values()) == len(getattr(made, n).Faces) for n in ("base", "lid")), "not all faces have names")
 
 
@@ -148,6 +147,7 @@ def on_boards():
 def board(where, sh, other, edge, expect):
     drawing = test_board.drawn(*where)
     p = boards.BoardParams(cells=test_battery.params("AA", count=2, channels=other.get("layout", boards.ALONE) != boards.ALONE), shell=test_board.shell(**sh), **other)
+    p = replace(p, battery_shell=replace(p.shell, hooks=False, screws=True))
     q = replace(p, shell=replace(p.shell, bottom_edge=edge, top_edge=edge))
     plain, made = sketch_case.build(drawing, p), sketch_case.build(drawing, q)
     x, y, _z = made.size
@@ -191,7 +191,7 @@ def posts():
     for shape, wire, contents in (("rect", RECT, None), ("contents", RECT, [Rect(3, 57, 3, 37)]), ("low", RECT, [Rect(6, 54, 6, 34)]), ("ell", ELL, None)):
         for corner in (0.0, 1.0, 4.0, 8.0):
             for inside in (False, True):
-                more = dict(screws=True, screws_inside=inside, corner=corner, contents=contents, gasket=0, total_height=30, split_height=20, side=2.4, nozzle=0.6, layer=0.3)
+                more = dict(screws=True, screw_place="Inside" if inside else "Outside", corner=corner, contents=contents, gasket=0, total_height=30, split_height=20, side=2.4, nozzle=0.6, layer=0.3)
                 yield f"{shape}/{corner:g}/{'in' if inside else 'out'}", lambda expect, wire=wire, more=more: at_corners(wire(), more, expect)
 
 
@@ -203,7 +203,7 @@ def at_corners(wire, more, expect):
         s = getattr(r, n)
         expect(s.isValid() and len(s.Solids) == 1, f"{n} is not a valid solid")
         fine = skin.prism(p.side, z0, z1)
-        if not p.screws_inside:
+        if p.screw_place != "Inside":
             fine = fine.fuse([replace(q, ways=[way for way in q.ways if way[0].dot(q.out) < -0.999]).column(z0, z1, 0.01) for q in r.posts])
         more = sum(q.Volume for q in s.cut(fine).Solids)
         expect(more < 0.02, f"{more:.2f} mm3 of the {n} stick out")

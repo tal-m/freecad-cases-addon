@@ -74,6 +74,7 @@ class _Search:
         self.board = outline.XLength, outline.YLength
         self.centre = outline.Center.x, outline.Center.y
         self.problem = None  # with the first place that did not work
+        self.outsides = {}  # results of _outer(), as each size is needed for hundreds of options
 
     def run(self):
         options = self._options()
@@ -138,10 +139,12 @@ class _Search:
 
     def _outer(self, wide, high):
         """((outside length, width), pinned parameters) for a hollow of this size."""
-        shell, room = self.p.shell, Rect(0, wide, 0, high)
-        shell = replace(shell, contents=None, least_size=(0.0, 0.0))  # nothing is known yet of the space inside
-        whole = enclosure.outside(room, shell)
-        return (whole.wide, whole.high), enclosure.pinned(room, shell)
+        if (wide, high) not in self.outsides:
+            shell, room = self.p.shell, Rect(0, wide, 0, high)
+            shell = replace(shell, contents=None, least_size=(0.0, 0.0))  # nothing is known yet of the space inside
+            whole = enclosure.outside(room, shell)
+            self.outsides[wide, high] = (whole.wide, whole.high), enclosure.pinned(room, shell)
+        return self.outsides[wide, high]
 
     def _settle(self, place, step=STEP):
         """Find the tray's best position for this rotation and size."""

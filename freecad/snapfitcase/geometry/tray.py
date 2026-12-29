@@ -6,10 +6,9 @@ from dataclasses import replace
 
 import Part
 
-from . import battery_case, tray_plate
+from . import battery_inside, tray_plate
 from .battery_inside import tab_hole
 from .battery_layout import ENDS, ROOM
-from .battery_plan import levels
 from .boards import NUT
 from .solids import V, block, cylinder, finished, turned, without
 
@@ -18,12 +17,11 @@ RIB = 2.5  # room for the ribs at the walls
 
 
 def build(p, sizes, lay, screws, result):
-    """(tray, the battery case it is made from).  screws: all Fixings and Holders."""
+    """The tray.  screws: all Fixings and Holders."""
     lev, floor = result.levels, p.floor
     under = lev.tray
     # Not from the differences of heights in the case, whose rounding errors would split faces.
     bottom = floor + result.raised
-    made = battery_case.build(replace(p.cells, height_total=levels(p.cells, lay).top + bottom))
     cells = replace(p.cells, bottom=bottom)
     put = lambda shape: turned(shape, result.turn)
 
@@ -43,8 +41,16 @@ def build(p, sizes, lay, screws, result):
         cuts += [put(cut) for contact, y in lay.terminals() for cut in tab_hole(cells, lay, contact, y)]
     if lay.channels:
         cuts.append(put(_wire_hole(p, lay, bottom, screws, result)))
-    solid = put(made.base).fuse([plate, *fingers, *bosses]).cut(cuts)
-    return finished(solid, "tray"), made
+    solid = put(_box(cells, lay)).fuse([plate, *fingers, *bosses]).cut(cuts)
+    return finished(solid, "tray")
+
+
+def _box(cells, lay):
+    """For the batteries, open at the top."""
+    r = lay.inside
+    solid, cuts = battery_inside.build(cells, lay, lay.walls)
+    empty = r.outline().prism(cells.side, -cells.bottom, lay.walls).cut(block(r.x0, r.x1, r.y0, r.y1, 0, lay.walls + 1))
+    return without(empty.fuse(solid), cuts)
 
 
 def _fingers(p, sizes, result):

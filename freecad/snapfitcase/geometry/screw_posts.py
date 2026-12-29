@@ -4,8 +4,9 @@
 The posts hang on the wall: they are only as high as the screws need, with a 45 degree slope to the
 wall, below in the base and above in the lid, so they print without support.
 
-They take the space inside that the contents leave free.  The rest of them stands out from the wall,
-where that enlarges the case least, or the wall is thicker there, so that nothing stands out.
+Outside, they take the space inside that the contents leave free, and the rest of them stands out from the
+wall, where that enlarges the case least.  Through the wall, the screws are in the middle of it.  Inside, the
+wall is so thick that nothing stands out.
 """
 
 import math
@@ -17,7 +18,9 @@ import FreeCAD as App
 import Part
 
 from . import lid_screws
+from .lid_screws import head
 from .outline import Outline, Rect, Tab
+from .shell import IN_WALL, INSIDE, OUTSIDE
 from .solids import UP, V, block, cylinder, fused, need, need_total, placed, upside_down, wall_prism, without, z_prism
 
 SPACING = 120.0  # of the screws, if their number is not given
@@ -25,15 +28,6 @@ REACH = 3.0  # a post inside may be this far from the wall
 OVERHANG = 45.0  # how far a screw may be from its corner, if that makes the case smaller
 WORTH = 0.02  # by at least this much for each mm
 STEP = 0.5  # of the search
-
-
-def head(p):
-    return lid_screws.head(_named(p))
-
-
-def _named(p):
-    """The parameters as lid_screws knows them: `screw_length` is that of the latches here."""
-    return replace(p, screw_length=p.lid_screw_length)
 
 
 @dataclass
@@ -55,6 +49,10 @@ class Post:
         """Its place, looking away from the inside."""
         turn = App.Rotation(UP, math.degrees(math.atan2(self.out.x, -self.out.y)))
         return Tab(App.Placement(V(self.x, self.y), turn), 2 * self.radius, 0.0)
+
+    def turned(self, to):
+        at, turn = to.multVec(V(self.x, self.y)), to.Rotation.multVec
+        return replace(self, x=at.x, y=at.y, out=turn(self.out), ways=[(turn(way), far) for way, far in self.ways], walls=self.walls and self.walls.turned(to))
 
     def column(self, low, high, more=0.0):
         """All of it from above, or by `more` larger, for the room that it needs."""
@@ -89,26 +87,46 @@ class Post:
 # --------------------------------------------------------------------------
 
 
+def placed_as(p):
+    """Where the posts are.  A gasket goes around the inside, so that no screw can be in the wall there."""
+    return OUTSIDE if p.gasket > 0 and p.screw_place == IN_WALL else p.screw_place
+
+
+def _to_outside(p, radius):
+    """From the middle of a post to the outside of the case."""
+    return {INSIDE: radius, IN_WALL: p.side / 2}[placed_as(p)]
+
+
 def arrange(outline, p):
     """(Posts, the Outline or Rect that is one side wall inside the outside of the case)"""
-    p = _named(p)
-    seat = head(p)
+    seat, place = head(p), placed_as(p)
     around, radius = _distance(p, seat), seat.radius
-    hollow = outline.rect
+    hollow, reaches_in = outline.rect, place == IN_WALL and not p.crowded
+    if reaches_in:
+        around = p.side / 2
     plain = Outline(None, outline.face)  # places at rounder corners would be too close to the hollow
     centres = _places(plain, p, around, radius)
     if hollow:
-        centres = _least_outside(centres, hollow, p, around - radius, radius)
+        if reaches_in:
+            taken, gap = [hollow.around(around - radius)], 0.0
+        elif p.contents is None or p.gasket > 0 or p.hinge_screws:  # with a gasket, the screws are outside it
+            taken, gap = [hollow], around - radius
+        else:
+            taken, gap = p.contents, p.clearance + 0.1
+            if place == IN_WALL:  # not further inside than that
+                taken = [*taken, hollow.around(p.side / 2 - radius - gap)]
+        centres = _least_outside(centres, hollow, p, taken, gap, radius)
         walls = Outline(None, hollow.outline(p.rounding).at(p.side))
         posts = [_at_rect(x, y, hollow, radius, p.side, walls) for x, y in centres]
-        if not p.screws_inside:
+        if place == OUTSIDE:
             return posts, hollow
-        r, side = hollow, radius - p.side
+        r, more = hollow, _to_outside(p, radius) - p.side
         r = Rect(
-            min([r.x0] + [q.x - side for q in posts]), max([r.x1] + [q.x + side for q in posts]),
-            min([r.y0] + [q.y - side for q in posts]), max([r.y1] + [q.y + side for q in posts]),
+            min([r.x0] + [q.x - more for q in posts]), max([r.x1] + [q.x + more for q in posts]),
+            min([r.y0] + [q.y - more for q in posts]), max([r.y1] + [q.y + more for q in posts]),
         )
-        r = r.around(_for_round_corners(posts, r, p))
+        if place == INSIDE:
+            r = r.around(_for_round_corners(posts, r, p))
         more = [max(0.0, (wanted - size) / 2 - p.side) for wanted, size in zip(p.least_size, (r.wide, r.high))]
         return posts, r.grown(more[0], more[0], more[1], more[1])
     posts = []
@@ -116,7 +134,31 @@ def arrange(outline, p):
         nearest = Part.Vertex(x, y, 0).distToShape(outline.face.OuterWire)[1][0][1]
         out = (V(x, y) - nearest).normalize()
         posts.append(Post(x, y, radius, out, around, [(out * -1, around - min(0.3, p.side / 2))]))
-    return posts, Outline(plain.at(around + radius - p.side).OuterWire) if p.screws_inside else outline
+    thicker = 0.0 if place == OUTSIDE else around + _to_outside(p, radius) - p.side
+    return posts, Outline(plain.at(thicker).OuterWire) if thicker > 1e-6 else outline
+
+
+def front_room(p):
+    """How much thicker the wall opposite a hinge is for its screws."""
+    place, seat = placed_as(p), head(p)
+    if place == OUTSIDE or place == IN_WALL and not p.crowded:
+        return 0.0
+    return _distance(p, seat) + _to_outside(p, seat.radius) - p.side
+
+
+def _in_front(main, p, result):
+    """Posts in the straight wall opposite a hinge, which is at the back.  main: the Outline one side wall inside the outside"""
+    radius = head(p).radius
+    y = main.bounds.y0 - p.side + _to_outside(p, radius)
+    x0, x1 = main.flat(back=False)
+    beside = radius if main.rect is None else radius - p.side + max(0.0, _corner_radius(main.bounds, p) - radius)
+    x0, x1 = x0 + beside, x1 - beside
+    wanted = p.count or 2
+    count = min(wanted, int(max(0.0, x1 - x0) // (2 * radius + 1)) + 1)
+    result.note_count(count, wanted, "screws")
+    spots = np.linspace(x0, x1, count) if count > 1 else [(x0 + x1) / 2]
+    beyond = main.bounds.y0 - y
+    return [Post(float(x), y, radius, V(0, -1), beyond, [(V(0, 1), max(beyond, 0.0))]) for x in spots]
 
 
 def _at_rect(x, y, r, radius, side, walls):
@@ -165,28 +207,26 @@ def _distance(p, seat):
     return max(least, p.side + 0.3 + 2 * p.nozzle + hole)
 
 
-def _least_outside(targets, hollow, p, gap, radius):
-    """Move the screws from these places to nearby ones that enlarge the outside of the case least."""
+def _least_outside(targets, hollow, p, taken, gap, radius):
+    """Move the screws from these places to nearby ones that enlarge the outside of the case least.
+
+    taken: Rects that the posts stay this gap away from"""
     outer = hollow.around(p.side)
-    # A gasket goes around everything inside, so there the screws stay outside it.
-    if p.contents is None or p.gasket > 0:
-        taken = [hollow]
-    else:
-        taken, gap = p.contents, p.clearance + 0.1
-    options = [_shifted(targets, hollow, outer, taken, gap, radius, p, weights) for weights in ((1000, 1), (1, 1000), (outer.high, outer.wide))]
+    reach = _to_outside(p, radius) if placed_as(p) == IN_WALL else radius
+    options = [_shifted(targets, hollow, outer, taken, gap, radius, reach, p, weights) for weights in ((1000, 1), (1, 1000), (outer.high, outer.wide))]
 
     def area(places):
         x, y = np.array(places).T
-        wide = max(outer.x1, x.max() + radius) - min(outer.x0, x.min() - radius)
-        return round(wide * (max(outer.y1, y.max() + radius) - min(outer.y0, y.min() - radius)), 1)
+        wide = max(outer.x1, x.max() + reach) - min(outer.x0, x.min() - reach)
+        return round(wide * (max(outer.y1, y.max() + reach) - min(outer.y0, y.min() - reach)), 1)
 
     return min(options, key=area)
 
 
-def _shifted(targets, hollow, outer, taken, gap, radius, p, weights):
+def _shifted(targets, hollow, outer, taken, gap, radius, reach, p, weights):
     """The best place near each, when standing out in x and y counts this much."""
     found = []
-    corner, rounding = outer.around(-radius), _corner_radius(hollow, p)
+    corner, rounding = outer.around(-reach), _corner_radius(hollow, p)
     for target in targets:
         xs = _lines(target[0], [corner.x0, corner.x1, *(v for r in [hollow, *taken] for v in (r.x0 - radius - gap, r.x1 + radius + gap))])
         ys = _lines(target[1], [corner.y0, corner.y1, *(v for r in [hollow, *taken] for v in (r.y0 - radius - gap, r.y1 + radius + gap))])
@@ -203,9 +243,9 @@ def _shifted(targets, hollow, outer, taken, gap, radius, p, weights):
             found.append(target)
             continue
         x, y = spots.T
-        out_x = np.maximum(0, outer.x0 + radius - x) + np.maximum(0, x + radius - outer.x1)
-        out_y = np.maximum(0, outer.y0 + radius - y) + np.maximum(0, y + radius - outer.y1)
-        away = np.hypot(x - target[0], y - target[1]) + 0.1 / WORTH * _beyond_corners(x, y, radius, outer, rounding)
+        out_x = np.maximum(0, outer.x0 + reach - x) + np.maximum(0, x + reach - outer.x1)
+        out_y = np.maximum(0, outer.y0 + reach - y) + np.maximum(0, y + reach - outer.y1)
+        away = np.hypot(x - target[0], y - target[1]) + 0.1 / WORTH * _beyond_corners(x, y, reach, outer, rounding)
         best = np.argmin(np.round(weights[0] * out_x + weights[1] * out_y + WORTH * min(weights) * away, 4))
         found.append((float(x[best]), float(y[best])))
     return found
@@ -235,8 +275,7 @@ def _apart(x, y, r):
 def _places(outline, p, around, radius):
     """[(x, y)] of the screws, in the corners first and otherwise as far from the others as possible."""
     face = outline.at(around)
-    count = p.screw_count or (2 if p.hinge_screws else 0) or max(4, math.ceil(face.OuterWire.Length / SPACING))
-    need(count >= (1 if p.hinge_screws else 2), "At least two screws are needed.")
+    count = p.count or (2 if p.hinge_screws else max(4, math.ceil(face.OuterWire.Length / SPACING)))
     middle = np.array(tuple(face.CenterOfMass)[:2])
     chosen = []
     box = outline.at(p.side).BoundBox
@@ -250,7 +289,7 @@ def _places(outline, p, around, radius):
             if chosen and room[best] < 2 * radius + 1:
                 break
             chosen.append(spots[best])
-    need(len(chosen) == count, f"There is only room for {len(chosen)} screws.")
+    need(chosen, "There is no room for screws there.")
     # Counter-clockwise from the front left, so that they keep their numbers
     chosen.sort(key=lambda q: round((math.atan2(*(q - middle)[::-1]) + math.pi) % (2 * math.pi), 4))
     return [(float(x), float(y)) for x, y in chosen]
@@ -286,50 +325,64 @@ def _candidates(face):
 # --------------------------------------------------------------------------
 
 
-def build(outline, p, result, blanks):
-    result.posts, skin = arrange(outline, p)
-    p = _named(p)
-    seat, posts = head(p), result.posts
+def build(outline, p, result, blanks, main=None):
+    """The base and lid with the screws.
+
+    outline: of the hollow; main: for a hinged lid, the Outline that the outside is one side wall from"""
+    place, seat = placed_as(p), head(p)
+    if place != p.screw_place:
+        result.warnings.append("The gasket goes around the inside of the wall, so the screws are outside the wall instead of in it.")
+    in_front = main and place != OUTSIDE
+    if in_front:
+        posts, skin = _in_front(main, p, result), main
+    else:
+        posts, skin = arrange(outline, p)
+        result.note_count(len(posts), p.count, "screws")
+    result.posts = posts
     need_total(seat.lid - (p.roof - p.parting), p.total_height, "these screw heads at this split height")
     result.tabs = [post.tab for post in posts]
     result.skin = skin.outline(p.rounding) if isinstance(skin, Rect) else skin
+    thick = place != OUTSIDE and not in_front  # the walls go around the posts, or their middles
 
     # The heads are as far above the lid's edge as their inserts ask for, or as low as possible for nuts.
     under = seat.lid - seat.recess
     if not p.nuts:
-        under = max(under, p.screw_length - p.insert_length - 1.5)
+        under = max(under, p.lid_screw_length - p.insert_length - 1.5)
     under = min(under, p.roof - p.parting - seat.recess)
     top = p.parting + under + seat.recess  # of the posts on the lid, if they are outside
     seat = replace(seat, recess=p.roof - p.parting - under)
     low = lid_screws.post_low(p, seat, p.parting, p.roof)
-    base = [post.bracket(low, p.split_height, p.side) for post in posts]
-    lid = [upside_down(post.bracket(-(p.roof if post.intrudes else top), -p.parting, p.side)) for post in posts]
+    standing = [] if in_front and place == INSIDE else posts  # the others are all in the wall
+    base = [post.bracket(low, p.split_height, p.side) for post in standing]
+    lid = [upside_down(post.bracket(-(p.roof if post.intrudes else top), -p.parting, p.side)) for post in standing]
     solid = lambda low, high: result.skin.prism(p.side, low, high)
     if p.gasket > 0:
         # Beyond the gasket the base is higher and stops the lid, so that it is not squeezed too far.
         rim = outline.prism(p.side + 0.3, p.split_height, p.parting + 1)
-        stops = [post.column(p.split_height - 1, p.parting) for post in posts]
-        if p.screws_inside:
+        stops = [post.column(p.split_height - 1, p.parting) for post in standing]
+        if thick:
             stops.append(solid(p.split_height - 1, p.parting))
         base += [stop.cut(rim) for stop in stops]
 
     # What the posts must leave free
-    if p.contents is None or p.gasket > 0:
+    if place == IN_WALL and not p.crowded:
+        free = []
+    elif p.contents is None or p.gasket > 0 or p.hinge_screws:
         free = [outline.prism(0, p.bed - 99, p.roof + 99)]
     else:
         free = [block(r.x0, r.x1, r.y0, r.y1, p.bed - 99, p.roof + 99) for r in p.contents]
-    trimmed = lambda shapes: [without(shape, free) for shape in shapes]
+    trimmed = lambda shapes: [without(shape, free) for shape in shapes] if free else shapes
     base_cuts, lid_cuts = lid_screws.cuts(p, seat, [(q.x, q.y) for q in posts], p.parting, p.roof, result, [_nut_way(q, p) for q in posts])
     far = outline.bounds.around(p.side + 50)
     slab = lambda z0, z1: block(far.x0, far.x1, far.y0, far.y1, z0, z1)
-    walls = blanks.base if not p.screws_inside else solid(p.bed, p.split_height)
-    cover = blanks.lid if not p.screws_inside else solid(p.parting, p.roof)
+    walls = blanks.base if not thick else solid(p.bed, p.split_height)
+    cover = blanks.lid if not thick else solid(p.parting, p.roof)
     result.base = walls.cut(blanks.hollow).fuse(trimmed(base)).cut([slab(p.bed - 99, p.bed), *base_cuts])
     result.lid = cover.cut(blanks.dome).fuse(trimmed(lid)).cut([slab(p.roof, p.roof + 99), *lid_cuts])
 
 
 def _nut_way(post, p):
     """The direction from which its nut goes in, in degrees: from inside the case if a hole there does no harm."""
-    inward = p.gasket <= 0 and (p.screws_inside or post.intrudes)
+    inward = p.gasket <= 0 and (placed_as(p) == INSIDE or post.intrudes)
     way = post.out * (-1 if inward else 1)
     return math.degrees(math.atan2(way.y, way.x))

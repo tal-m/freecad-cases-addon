@@ -154,7 +154,6 @@ LATCH_STYLE = Parameter(
     "LatchStyle", "Closure", LATCH_STYLES, "Latch style",
     "Flat: level with its mounts, opened with a finger behind its end. Pull lip: a lip that sticks out",
 )
-LATCH_COUNT = Parameter("LatchCount", "Closure", 1, "Number of latches or catches", "Number of latches or spring catches opposite the hinge")
 # For hinge slots inside a wall
 SLOTTED = [
     Parameter(

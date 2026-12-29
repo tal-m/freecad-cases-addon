@@ -7,8 +7,8 @@ from dataclasses import replace
 import FreeCAD as App
 
 from . import clips, edges, gasket, hinges, latches, outline_covers, outline_rim, screw_posts, springs
-from .outline import Outline, place_tabs
-from .shell import Blanks, Result, check_printing, note_rounding
+from .outline import Outline
+from .shell import OUTSIDE, Blanks, Result, check_printing, note_rounding, tabs_around
 from .snaps import MAX_STRAIN, TARGET_STRAIN, length_for, percent, risk, strain
 from .solids import UP, V, block, finished, need, need_positive, need_split, need_total, placed, placeholder
 
@@ -32,7 +32,7 @@ def pinned(room, p):
 
 def skin(room, p):
     """The Rect that is one side wall inside the outside of the case, or of its base, for a Rect or Outline of the hollow."""
-    if p.screws and p.screws_inside:
+    if p.screws and screw_posts.placed_as(p) != OUTSIDE:
         found = screw_posts.arrange(_outline(room, p), p)[1]
         return found.bounds if isinstance(found, Outline) else found
     if isinstance(room, Outline):
@@ -47,6 +47,26 @@ def skin(room, p):
 def outside(room, p):
     """The Rect around the whole case, without what stands out for hinges and the like."""
     return outline_covers.outside(_outline(room, p), p) if p.full_height else skin(room, p).around(p.side)
+
+
+def sized(room, p, length, width):
+    """(Rect of the hollow, its parameters) for at least this Rect inside, and these dimensions outside."""
+    p = pinned(room, p)
+    least = outside(room, p)
+    whole = least.at_least(length, width)
+    along, across = (whole.wide - least.wide) / 2, (whole.high - least.high) / 2
+    return room.grown(along, along, across, across), replace(p, contents=[room], least_size=(length, width))
+
+
+def least_beside(p):
+    """Width of a hollow that the closure needs, along the wall with the hinge."""
+    if not p.hooks:
+        return 0.0
+    latch, catch = p.screw_length + 2, p.tab_width + 12 * p.nozzle + 4
+    needs = outline_rim.least_front(p) if p.rim else catch if p.spring else latch
+    if p.pins:
+        needs = max(needs, 2 * p.screw_length + p.screw_diameter + 3)
+    return needs + 2 * max(0.0, p.corner - p.side)
 
 
 def height(p):
@@ -64,8 +84,6 @@ def build(room, p):
     result = Result(shell=p)
     _check(p, result)
     outline = _outline(room, p)
-    if not p.screws:
-        p = replace(p, contents=None)  # posts elsewhere stay outside
     if p.rim or p.full_height:
         if p.full_height:
             made = outline_covers.build(outline, p)
@@ -75,12 +93,12 @@ def build(room, p):
         return made
     result.skin = outline
     note_rounding(outline, result)
+    hollow, dome = p.hollows(outline)
     blanks = Blanks(
         base=outline.prism(p.side, p.bed, p.split_height),
-        hollow=outline.prism(0, 0, p.parting + 1),
+        hollow=hollow,
         lid=outline.prism(p.side, p.parting, p.roof),
-        # In the snap lid this must not reach down into the skirt's own cut.
-        dome=outline.prism(0, p.parting, p.total_height),
+        dome=dome,
     )
     if p.hooks:
         side = hinges.place(outline, p)
@@ -114,7 +132,7 @@ def trim(result, whole=True, ears=()):
         walls = around(p.side + (outline_covers.beyond(p) if p.cover else 0.0)) if whole else None
         if p.flush_back or not p.slots_inside:  # otherwise the lid stands before a wall of the base
             lid_walls = around(result.lid_wall or p.side)
-    lid_side = outline_covers.thickness(p) if p.cover else None
+    lid_side = outline_covers.sleeve(p) if p.cover else None
     edges.trim(result, p, walls, lid_walls, ears, sliding=p.slide, drawer=p.drawer, lid_side=lid_side)
 
 
@@ -161,11 +179,7 @@ def _snap(outline, p, result, blanks):
 
     slit, outer = 2 * n, c + skirt
     outline.at(wall + outer)  # refuses outlines with a gap that is too narrow
-    tabs, balanced = place_tabs(outline.at(wall), p.tab_width, p.tab_spacing, skirt / 2, slit, 2 * outer + p.engagement, slide=False)
-    need(len(tabs) >= 2, "Could not find two places flat enough for a tab; try narrower tabs.")
-    if not balanced:
-        result.warnings.append("The tabs are bunched on one side of the case; try narrower tabs.")
-    result.tabs = tabs
+    tabs = tabs_around(outline, p, result, "tabs", "flat enough for a tab; try narrower tabs.", skirt / 2, slit, 2 * outer + p.engagement)
 
     ridge = p.parting - length
     # The ridge's upper flank rests on the groove's, so the lid cannot rattle upward.

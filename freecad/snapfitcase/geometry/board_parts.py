@@ -51,6 +51,11 @@ def base_and_lid(room, shell, split, high, p, result, build=enclosure.build):
         result.warnings.append(f"The case height cannot be {p.height_total:g} mm; {least:.1f} mm is the least with these parameters.")
     if p.split and low and not shell.full_height and made.shell.split_height > p.split + 1e-6:
         result.warnings.append(f"Split height cannot be {p.split:g} mm; {made.shell.split_height:.2f} mm is the least for {low.reason}.")
+    return adopt(made, result)
+
+
+def adopt(made, result):
+    """Put the Result of enclosure.build() into that of the case.  Returns the hardware for the lid."""
     for name, value in vars(made).items():
         if name not in ("warnings", "hardware"):
             setattr(result, name, value)

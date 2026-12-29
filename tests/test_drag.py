@@ -13,8 +13,8 @@ import traceback
 import FreeCAD as App
 import FreeCADGui as Gui
 import Part
-from freecad.snapfitcase import battery_case, closures, joints, sketch_case
-from freecad.snapfitcase.geometry import batteries, boards
+from freecad.snapfitcase import closures, joints, sketch_case
+from freecad.snapfitcase.geometry import boards
 from PySide import QtCore, QtGui, QtWidgets
 
 V = App.Vector
@@ -91,7 +91,7 @@ def run():
         sk.Placement = App.Placement(V(5, 6, 7), App.Rotation(V(1, 0, 0), 90))
     doc.recompute()
     case = sketch_case.create(doc, sk)
-    case.GasketThickness, case.Closure, case.LatchCount = 1.6, KIND, 2
+    case.GasketThickness, case.Closure, case.FastenerCount = 1.6, KIND, 2
     case.LatchStyle = "Pull lip"  # a flat one is pulled in below()
     if KIND == closures.SPRINGS:
         case.HingeStyle = "Slots"
@@ -172,12 +172,12 @@ def battery_cases():
     """WHICH=slide, hinge, slots or pins: the lid of a battery case."""
     Gui.getMainWindow().resize(1300, 900)
     doc = App.newDocument("DragTest")
-    case = battery_case.create(doc)
-    case.Closure = {"slide": batteries.SLIDE_SNAP, "slots": batteries.HINGE_SPRING}.get(WHICH, batteries.HINGE_OUT)
+    case = sketch_case.create_for_batteries(doc)
+    case.Closure = {"slide": closures.SLIDE_SNAP, "slots": closures.INSIDE_SPRING}.get(WHICH, closures.OUTSIDE_SNAP)
     if WHICH == "slots":
         case.HingeStyle = "Slots inside"
     elif WHICH == "pins":
-        case.HingeStyle = "Screws outside"
+        case.HingeStyle = "Screws"
     doc.recompute()
     wait(500)
     view = Gui.ActiveDocument.ActiveView

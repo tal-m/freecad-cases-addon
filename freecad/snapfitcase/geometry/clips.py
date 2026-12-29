@@ -6,9 +6,8 @@ import math
 import FreeCAD as App
 import Part
 
-from .outline import place_tabs
-from .shell import gasket_room, join
-from .solids import V, finished, lifted, need, need_split, need_total, placed, turned, upside_down, wall_prism
+from .shell import gasket_room, join, tabs_around
+from .solids import V, finished, lifted, need_split, need_total, placed, turned, upside_down, wall_prism
 
 WEDGE = math.tan(math.radians(3))  # self-locking slope
 
@@ -36,11 +35,7 @@ def build(outline, p, result, blanks):
     need_total(depth - (p.roof - p.parting), p.total_height, "clips at this split height")
     reach = sizes.far + 1
     max_sag = 1.0  # the lugs are trimmed to the inside of the wall, however thin
-    tabs, balanced = place_tabs(outline.at(p.side), p.tab_width, p.tab_spacing, max_sag, 0.5, reach, slide=True)
-    need(len(tabs) >= 2, "Could not find two places with room to slide on a clip; try narrower tabs or snap tabs.")
-    if not balanced:
-        result.warnings.append("The clips are bunched on one side of the case; try narrower tabs.")
-    result.tabs = tabs
+    tabs = tabs_around(outline, p, result, "clips", "with room to slide on a clip; try narrower tabs or snap tabs.", max_sag, 0.5, reach, slide=True)
 
     sizes = Sizes(p, tabs[0].width)
     lug, groove, clip = _parts(p, sizes, max(t.sag for t in tabs))

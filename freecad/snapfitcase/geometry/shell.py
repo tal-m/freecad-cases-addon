@@ -7,8 +7,10 @@ import FreeCAD as App
 import Part
 
 from .edges import Edge
-from .outline import Rounding
-from .solids import TooLow, need, need_not_negative, wall_prism
+from .outline import Rounding, place_tabs
+from .solids import TooLow, need, need_not_negative, turned, wall_prism
+
+OUTSIDE, IN_WALL, INSIDE = PLACES = ["Outside", "Through the wall", "Inside"]  # of the posts for a lid's screws
 
 
 @dataclass
@@ -27,6 +29,7 @@ class Params:
     engagement: float
     tab_width: float
     tab_spacing: float
+    count: int = 0  # of what holds the lid, zero to choose it
     corner: float = 0.0  # radius of the upright edges outside, zero for as round as the wall is thick
     bottom_edge: Edge = None  # around the bottom of the case; None for a sharp one
     top_edge: Edge = None
@@ -54,7 +57,6 @@ class Params:
     exit_angle: float = None  # direction of that side, if already known
     spring: bool = False  # spring catches opposite the hinge instead of latches
     screws: bool = False  # the lid is screwed on
-    screw_count: int = 0  # zero to choose one
     screw: float = 2.0  # diameter of the lid's screws
     lid_screw_length: float = 8.0
     socket_head: bool = False  # instead of countersunk
@@ -62,11 +64,11 @@ class Params:
     insert_hole: float = 3.2
     insert_length: float = 4.0
     clear_side: float = None  # direction in which no posts may stand out
-    screws_inside: bool = False  # the outside goes around the posts, so that they do not stand out
+    screw_place: str = OUTSIDE  # inside, the outside of the case goes around the posts, so that they do not stand out
+    crowded: bool = False  # what is inside may be in the way of posts, so that the wall is thicker where they would reach in
     contents: list = None  # Rects inside that the posts must leave free; None for all of the hollow
     least_size: tuple = (0.0, 0.0)  # of the outside, if that goes around the posts
     hinge_side: int = 0
-    latch_count: int = 1
     flat_latch: bool = False  # a tail to pull from behind instead of a lip
     latch_on_base: bool = False  # for a case that stands on its lid: the latches turn on the base and close over the lid's screws
     screw_diameter: float = 2.0  # of latches and hinges
@@ -75,6 +77,9 @@ class Params:
     teardrop: bool = False  # pointed screw holes, and nut pockets with a corner at the top
     hinge_angle: float = None  # direction of the hinge side, if already known
     latch_drop: float = 0.0  # the latches' own parting plane lies this far below the lid's
+    # What is hollow in the base and in the lid, if not all inside the outline
+    cavity: Part.Shape = None
+    dome: Part.Shape = None
 
     @property
     def rounding(self):
@@ -126,6 +131,13 @@ class Params:
         """The outside of the bottom."""
         return -self.bottom
 
+    def hollows(self, outline, to=App.Placement()):
+        """What to cut from the base and from the lid.  outline: of the hollow, in the frame that `to` leads into"""
+        if self.cavity:
+            return turned(self.cavity, to), turned(self.dome, to)
+        high = self.roof if self.full_height else self.parting
+        return outline.prism(0, 0, high + 1), outline.prism(0, self.parting, max(self.total_height, self.parting + 0.1))
+
 
 @dataclass
 class Result:
@@ -136,6 +148,7 @@ class Result:
     clip: Part.Shape = None  # in printing orientation
     clip_placements: list = field(default_factory=list)
     tabs: list = field(default_factory=list)
+    held_by: int = 0  # how many snaps or catches there are at the front, which are not among the tabs
     hooks: list = field(default_factory=list)
     posts: list = field(default_factory=list)  # for the screws of a lid
     lid_wall: float = 0.0  # how far the lid's outside is from the outline, if not a side wall
@@ -150,6 +163,11 @@ class Result:
     strain: float = 0.0
     bend: float = 0.0  # how far snap tabs or springs flex
     warnings: list = field(default_factory=list)
+
+    def note_count(self, found, wanted, what):
+        """found: how many of the fasteners there are.  wanted: zero for any number"""
+        if found < wanted:
+            self.warnings.append(f"Only {found} of {wanted} {what} fit.")
 
     def ears(self, slots_inside, turn=App.Placement()):
         """Tabs where something stands out from the walls, turned; slots inside them do not."""
@@ -189,6 +207,19 @@ def join(outline, p, result, blanks, reach, base=(), lid=(), base_cuts=(), lid_c
     roof = outline.prism(p.side + reach, p.roof, p.roof + 60)
     result.base = blanks.base.fuse(list(base)).cut([blanks.hollow, bed, *base_cuts])
     result.lid = blanks.lid.fuse(list(lid)).cut([blanks.dome, roof, *lid_cuts])
+
+
+def tabs_around(outline, p, result, what, advice, max_sag, margin, reach, slide=False):
+    """The Tabs of a lid that is held all around by `what`, at the outline's side walls; see place_tabs()."""
+    tabs, balanced = place_tabs(outline.at(p.side), p.tab_width, p.tab_spacing, max_sag, margin, reach, slide, max(2, p.count) if p.count else 0)
+    need(len(tabs) >= 2, f"Could not find two places {advice}")
+    if p.count == 1:
+        result.warnings.append(f"There are two {what}, because one alone would not hold the lid.")
+    result.note_count(len(tabs), p.count, what)
+    if not balanced:
+        result.warnings.append(f"The {what} are bunched on one side of the case; try narrower tabs.")
+    result.tabs = tabs
+    return tabs
 
 
 def note_rounding(outline, result):

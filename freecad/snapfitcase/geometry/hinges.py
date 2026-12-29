@@ -51,7 +51,7 @@ class Side:
         length: of the wall that each needs; free: what must be clear of other walls, from and to
         along the wall, and outward; kind, advice: for messages.
         """
-        window = length + 2
+        window, count = length + 2, max(1, p.count)
         sags = self.sampled.sags(window)
         picks = []
         # Prefer flat places facing away from the hooks.  On a curved wall the mounts reach back.
@@ -64,16 +64,15 @@ class Side:
                     facing[int(i)] = toward
             for limit in (0.97, 0.3):
                 good = sorted(i for i, toward in facing.items() if toward >= limit)
-                found = self.sampled.spread(good, p.latch_count, length, 2 * length + 5)
+                found = self.sampled.spread(good, count, length, 2 * length + 5)
                 if len(found) > len(picks):
                     picks = found
-                if len(picks) == p.latch_count:
+                if len(picks) == count:
                     break
             if picks:
                 break
         need(picks, f"There is no flat enough place for {kind} opposite the hinge; choose another hinge side or {advice}.")
-        if len(picks) < p.latch_count:
-            result.warnings.append(f"Only {len(picks)} of {p.latch_count} {kind} fit.")
+        result.note_count(len(picks), count, kind)
         return [self.sampled.tab(i, window, width) for i in picks]
 
 

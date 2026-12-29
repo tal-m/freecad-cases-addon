@@ -253,6 +253,20 @@ def _walls(names, pieces, prefix, d, outline):
         names.give(name, [f for f in faces if f.index not in names.names])
 
 
+def _moved_walls(names, pieces, everywhere):
+    """Name the straight walls of a lid or box that slides, which are not where those of other cases are.  They may slope.
+
+    everywhere: also those that are not outside the hollow"""
+    for piece in pieces:
+        name = f"Outer_{piece.name}"
+        if piece.centre is None and name not in names.names.values():
+            beyond = lambda f: everywhere or (f.at - piece.middle).dot(piece.out) > -0.3
+            level = V(-piece.out.y, piece.out.x)
+            found = names.free(lambda f: f.kind == "Plane" and f.normal.dot(piece.out) > 0.5 and abs(f.normal.dot(level)) < 1e-6 and beyond(f))
+            if found:
+                names.give(name, _largest_first(found)[:1])
+
+
 def _edges(names, pieces, trimmed):
     """Name fillets and chamfers after the piece of the outline that they are along."""
     for prefix, (low, high) in trimmed.items():
@@ -302,6 +316,9 @@ def for_enclosure(result, p, outline, sources, more=()):
             q.level("Floor", 1, _at(0))
             q.level("Rim", 1, _at(p.split_height))
         _walls(q, outer, "Outer", part == "lid" and result.lid_wall or p.side, result.skin)
+        unused = part == "lid" and p.lidless  # a small cube then stands in; name its sides all the same
+        if p.sideways or unused:
+            _moved_walls(q, outer, everywhere=unused)
         _walls(q, pieces, "Inner", 0.0, outline)
         if part != "gasket":
             _edges(q, outer, result.trimmed)
@@ -335,7 +352,7 @@ def for_cover(result, p):
 
 
 # --------------------------------------------------------------------------
-# Battery cases
+# Batteries
 # --------------------------------------------------------------------------
 
 
@@ -350,47 +367,6 @@ def _in_cells(p, lay, placement, contact_top):
     for i, y in enumerate(lay.ys, 1):
         anchors.append(Anchor(f"Battery{i}", placement, (-lay.rail, y - half, -99), (lay.rail, y + half, 99)))
     return anchors
-
-
-def for_batteries(result, p, parts=("base", "lid", "gasket")):
-    """{part: element map} for battery_case.build()'s result, and the clip.  Sides are those of the batteries."""
-    lay, inside = result.layout, result.layout.inside
-    anchors = _along_walls("Latch", result.tabs, result.turn, 12, inside) + _along_walls("Hook", result.hooks, result.turn, 4, inside)
-    anchors += _in_cells(p, lay, HERE, lay.rim + 0.1)
-    walls = [(name, SIDES[name], edge) for name, edge in (("Front", -lay.y0), ("Back", lay.y1), ("Left", -lay.x0), ("Right", lay.x1))]
-    maps = {"clip": alone(result.clip)}
-    for part in parts:
-        q = Names(getattr(result, part))
-        low, high = q.shape.BoundBox.ZMin, q.shape.BoundBox.ZMax
-        if part == "lid":
-            q.level("Top", 1, lambda z: z > high - NEAR)
-            if p.drawer:
-                q.level("Bottom", -1, lambda z: z < low + NEAR)
-            q.level("Underside", -1, lambda z: z < high - 0.1)
-            under = min((f.at.z for f in q.faces if q.names.get(f.index) == "Underside"), default=low)
-            q.level("Ceiling", -1, lambda z: z > under + NEAR)
-        else:
-            q.level("Bottom", -1, lambda z: z < low + NEAR)
-        if part == "base":
-            q.level("Floor", 1, _at(max(0.0, lay.lift)))
-            q.level("Rim", 1, lambda z: z > (low + high) / 2)
-        unused = q.shape.Volume < 1.01  # a small cube then stands in; name its sides all the same
-        for name, out, edge in walls:
-            q.plane(name, out, lambda f: unused or f.offset > edge - 0.3)
-        if part == "base":
-            for name, out, edge in walls:
-                q.plane("Inner" + name, out * -1, lambda f: abs(-f.offset - edge) < NEAR)
-        _round_corners(q, inside, max(2.0, p.side))
-        q.details(anchors, inside)
-        maps[part] = q.map()
-    return maps
-
-
-def _round_corners(names, inside, reach):
-    for sx, side, x in ((-1, "Left", inside.x0), (1, "Right", inside.x1)):
-        for sy, face, y in ((-1, "Front", inside.y0), (1, "Back", inside.y1)):
-            here = lambda f: (f.centre.x - x) * sx >= -reach and (f.centre.y - y) * sy >= -reach
-            names.give(face + side, names.free(lambda f: f.kind == "Cylinder" and f.convex and f.upright() and here(f)))
 
 
 # --------------------------------------------------------------------------
@@ -422,18 +398,22 @@ def for_sketch_case(result, p):
         posts = [_post(f, f.post, p.below + 0.1) for f in result.fixings if f.post]
     posts += [_post(h, max(h.off, h.half), result.levels.tray + 0.1) for h in result.holders]
     more = posts + ribs + fingers
-    if p.beside:
+    if p.trayless and result.layout:
         more += _in_cells(result.cells, result.layout, result.turn, 99) + _beside(result)
     if result.shape:
         ring, sides = result.shape, result.sides
     else:
-        ring = result.inside.outline()
-        sides = list(zip(("Front", "Right", "Back", "Left"), result.inside.wire().Edges))
+        ring, sides = result.inside.outline(), _sides(result.inside)
     maps = for_enclosure(result, result.shell, ring, sides, more)
     maps["tray"] = alone(result.tray) if p.trayless else _for_tray(result, p, fingers)
     box = result.battery_box
-    maps["battery_lid"] = for_batteries(box, result.cells, ("lid",))["lid"] if box else alone(result.battery_lid)
+    maps["battery_lid"] = for_enclosure(box, box.shell, box.inside.outline(), _sides(box.inside))["lid"] if box else alone(result.battery_lid)
     return maps
+
+
+def _sides(r):
+    """[(name, edge)] of a Rect."""
+    return list(zip(("Front", "Right", "Back", "Left"), r.wire().Edges))
 
 
 def _beside(result):

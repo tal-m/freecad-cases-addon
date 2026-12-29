@@ -3,7 +3,7 @@
 
 import math
 
-from .solids import need
+from .solids import need, round_up
 
 TARGET_STRAIN = 0.010
 MAX_STRAIN = 0.020
@@ -49,3 +49,34 @@ def note_bending(result, thickness, bend, length, factor=CANTILEVER, advice="A l
     danger = risk(result.strain)
     if danger:
         result.warnings.append(f"The snap tabs are {length:.1f} mm long, bend {bend:.1f} mm and {danger} {percent(result.strain)}. {advice}")
+
+
+# --------------------------------------------------------------------------
+# Tabs at a straight wall
+# --------------------------------------------------------------------------
+
+
+def tail_beyond(p):
+    """How far a tab goes on beyond its tooth."""
+    return max(2 * p.layer, p.nozzle)
+
+
+def groove_depth(p, reach, what):
+    """Of the groove in a side wall for teeth that reach this far into it."""
+    depth = reach + p.clearance
+    need(p.side - depth >= p.nozzle, f"Side wall thickness must be at least {round_up(depth + p.nozzle):.2f} mm for {what}.")
+    return depth
+
+
+def ridge_and_groove(p, depth, ridge, groove):
+    """Profiles at a wall: the tooth on a tab outside it, and the groove for that."""
+    return tooth(p.clearance + 0.3, -p.engagement, ridge), tooth(0.2, -depth, groove)
+
+
+def spread(p, low, high, beside=0.0):
+    """(tab width, tab centres) over a straight stretch, with room beside each."""
+    size = high - low
+    width = min(p.tab_width, 0.7 * size, size - 2 * beside)
+    pitch = max(1.5 * width, width + 2 * beside + 1)
+    count = max(1, min(p.count or round(size / p.tab_spacing), int(size // pitch)))
+    return width, [low + size * (j + 0.5) / count for j in range(count)]

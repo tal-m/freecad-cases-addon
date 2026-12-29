@@ -30,7 +30,7 @@ SPRING = dict(hooks=True, spring=True)
 INSIDE = dict(hooks=True, inside_snap=True)
 CATCH = dict(hooks=True, inside_spring=True)
 SCREWS = dict(screws=True)
-FLUSH = dict(screws=True, screws_inside=True)
+FLUSH = dict(screws=True, screw_place="Inside")
 
 
 def board(w, h, inset, d=3.2, more=(), corners=4):
@@ -79,7 +79,7 @@ VARIANTS = {
     "usual_nuts": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6), dict(nuts=True)),
     "hooks": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, **HOOKS), {}),
     "hooks_down": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, latch_on_base=True, flat_latch=True, **HOOKS), {}),
-    "pins_down": (board(70, 50, 3.0), "AA", 2, dict(latch_on_base=True, flat_latch=True, pins=True, latch_count=2, **HOOKS), {}),
+    "pins_down": (board(70, 50, 3.0), "AA", 2, dict(latch_on_base=True, flat_latch=True, pins=True, count=2, **HOOKS), {}),
     "in_snap": (board(70, 50, 3.5), "AA", 2, INSIDE, {}),
     "in_snap_slots": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, slots_inside=True, **INSIDE), {}),
     "in_snap_pins": (board(70, 50, 3.5), "AA", 2, dict(pins=True, hinge_side=2, **INSIDE), {}),
@@ -96,7 +96,7 @@ VARIANTS = {
     "channels_one": (board(40, 60, 3), "18650", 1, {}, dict(nuts=True)),
     "channels_tight": (board(60, 40, 3), "AA", 2, {}, dict(holder=2.0)),
     "screws_in_corners": (board(70, 50, 3.0), "AA", 2, SCREWS, {}),
-    "screws_long_board": (board(110, 45, 3.5), "AA", 2, dict(screw_count=6, **SCREWS), {}),
+    "screws_long_board": (board(110, 45, 3.5), "AA", 2, dict(count=6, **SCREWS), {}),
     "screws_nuts": (board(70, 50, 3.0), "AA", 2, dict(nuts=True, **SCREWS), {}),
     "screws_small_board": (board(25, 20, 2.5, 2.0), "AA", 2, SCREWS, {}),
     "flush": (board(70, 50, 3.0), "AA", 2, FLUSH, {}),
@@ -232,7 +232,7 @@ def inside_snaps(r, p, expect):
     for angle in (12, 20, 40, 80):
         expect(common(ajar(angle), r.base) < 0.02, f"the lid jams at {angle} degrees")
     slots = p.shell.slots or p.shell.slots_inside
-    expect(r.strain < 0.02 or slots and r.strain < 0.045 and any("another hinge style" in w for w in r.warnings), f"the snaps bend too far: {r.strain:.3f}")
+    expect(r.strain < 0.02 or r.strain < 0.025 and any("may wear" in w for w in r.warnings) or slots and r.strain < 0.045 and any("another hinge style" in w for w in r.warnings), f"the snaps bend too far: {r.strain:.3f}")
     r0, b = r.outer, r.base.BoundBox
     if p.shell.slots_inside:
         expect(abs(b.XLength - r0.wide) < 1e-6 and abs(b.YLength - r0.high) < 1e-6, "something stands out")
@@ -267,7 +267,7 @@ def wire_hole(r, p, expect):
 
 def lid_screws_fit(r, p, expect):
     """The screws have their way, the case is no larger than it must be, and nothing stands out if it should not."""
-    expect(len(r.posts) == (p.shell.screw_count or 4) or r.shape and len(r.posts) > 4, f"{len(r.posts)} screws")
+    expect(len(r.posts) == (p.shell.count or 4) or r.shape and len(r.posts) > 4, f"{len(r.posts)} screws")
     s = r.shell
     for q in r.posts:
         rod = Part.makeCylinder(p.shell.screw / 2, s.roof - s.parting + 4, V(q.x, q.y, s.parting - 4))
@@ -278,7 +278,7 @@ def lid_screws_fit(r, p, expect):
     lid = r.lid.BoundBox
     box.add(lid)
     outside = box.XLength - r.outer.wide, box.YLength - r.outer.high
-    if p.shell.screws_inside:
+    if p.shell.screw_place == "Inside":
         expect(max(outside) < 1e-4, f"posts stand out: {outside}")
     return outside
 

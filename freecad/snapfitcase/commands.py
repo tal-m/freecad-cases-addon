@@ -4,7 +4,7 @@
 import FreeCAD as App
 import FreeCADGui as Gui
 
-from . import battery_case, openings, panels, presets, rain_cover, sketch_case
+from . import openings, panels, presets, rain_cover, sketch_case
 from .views import icon
 
 
@@ -68,7 +68,7 @@ class CreateBatteryCase(CreateCase):
         return not Gui.Control.activeDialog()
 
     def create(self, doc, picked):
-        return battery_case.create(doc)
+        return sketch_case.create_for_batteries(doc)
 
     def look(self):
         Gui.activeDocument().activeView().viewIsometric()

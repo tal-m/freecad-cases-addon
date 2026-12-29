@@ -2,7 +2,7 @@
 """A case from a sketch: around an outline, a circuit board, or a board inside an outline, with batteries or without.
 
 This is the one with the batteries in a tray above the board, or above the free space in an empty case.
-For batteries beside the board see board_beside, and for none without_batteries.
+For batteries beside the board see board_beside, for only batteries battery_case, and for none without_batteries.
 
 From the bottom up: the floor of the base, the board, loose spacers, the tray with the batteries,
 and the lid.  One screw per mounting hole clamps them, along one of the ROUTES.  Either board and
@@ -18,12 +18,10 @@ from dataclasses import dataclass, replace
 import FreeCAD as App
 import Part
 
-from . import board_beside, board_faces, board_shape, enclosure, tray, tray_place, tray_shape, without_batteries
-from .batteries import OPEN
+from . import battery_case, battery_inside, board_beside, board_faces, board_shape, enclosure, tray, tray_place, tray_shape, without_batteries
 from .battery_layout import Layout
-from .battery_plan import levels as battery_levels
 from .board_parts import base_and_lid, beneath_note, contents, edge_notes, hardware, length_notes, post, post_holes
-from .boards import ALONE, STACKED, THROUGH, TWO_LIDS, UNIT, BoardResult, Fixing
+from .boards import ALONE, LYING, STACKED, THROUGH, TWO_LIDS, UNIT, BoardResult, Fixing
 from .outline import Outline, Rect, rect_around
 from .screws import LENGTHS, SHELF, counted
 from .snaps import tooth
@@ -47,7 +45,8 @@ def build(drawing, p):
         p = replace(p, below=0.0, thickness=0.0, route=UNIT)
     result = BoardResult(sides=drawing.edges, tray=placeholder(), spacers=Part.makeCompound([]), contents=Part.makeCompound([]))
     _check(drawing, p, result)
-    builders = {STACKED: _stacked, ALONE: without_batteries.build}
+    p = replace(p, shell=replace(p.shell, crowded=bool(drawing.board) or p.layout != ALONE))
+    builders = {STACKED: _stacked, ALONE: without_batteries.build, LYING: battery_case.build}
     p = builders.get(p.layout, board_beside.build)(drawing, p, result)
     result.below = p.below
     if not result.size:
@@ -56,14 +55,15 @@ def build(drawing, p):
     result.faces = board_faces.faces(drawing, p, result)
 
     ears = result.ears(p.shell.slots_inside) if p.shell.hooks else []
-    if result.battery_box and p.cells.hinged:
-        ears += result.battery_box.ears(p.cells.slots, result.turn)
+    if result.battery_box and p.battery_shell.hooks:
+        ears += result.battery_box.ears(p.battery_shell.slots_inside, result.turn)
     enclosure.trim(result, whole=p.layout != TWO_LIDS, ears=ears)
     return result
 
 
 def _check(drawing, p, result):
-    need(drawing.shape, "Choose a sketch for the outline or the board.")
+    need(drawing.shape or p.layout == LYING, "Choose a sketch for the outline or the board, or the layout with only batteries on the bottom.")
+    need(not drawing.board or p.layout != LYING, "With a board, the batteries cannot be on the bottom; choose another layout.")
     need_positive(Side_wall_thickness=p.shell.side)
     need_not_negative(
         Insert_hole=p.insert_hole, Insert_length=p.insert_length, Screw_length=p.screw_length, Spacer_diameter=p.spacer,
@@ -76,7 +76,8 @@ def _check(drawing, p, result):
         need(not drawing.outline, "With a separate battery lid the case is made of two boxes, so it cannot follow an outline.")
         need(board_beside.fits_beside_lid(p.shell), "There is no room for this closure between the two lids; choose another one.")
     if not drawing.board:
-        need_positive(Free_height=p.above)
+        if p.layout != LYING:
+            need_positive(Free_height=p.above)
         need(not p.beside, "Batteries beside a board need one: choose a sketch for the board, or another layout.")
         return
     need_positive(Board_thickness=p.thickness, Board_to_bottom=p.below, Board_to_tray=p.above)
@@ -92,12 +93,9 @@ def _stacked(drawing, p, result):
     n, shell = p.shell.nozzle, p.shell
     p = replace(
         p,
-        cells=replace(
-            p.cells, closure=OPEN, side=max(1.2, 3 * n), bottom=p.floor, floor=p.floor, wire_hole=0.0, nozzle=n, layer=shell.layer,
-            clearance=shell.clearance, engagement=shell.engagement, height_total=0.0, length_total=0.0, width_total=0.0,
-        ),
+        cells=p.cells.within(shell, side=max(1.2, 3 * n), bottom=p.floor, floor=p.floor),
     )
-    lay = Layout(p.cells, [])  # its notes come with the tray below
+    lay = Layout(p.cells, result.warnings)
     fixings = [Fixing(hole, p) for hole in drawing.holes]
     result.cells, result.layout, result.fixings = p.cells, lay, fixings
 
@@ -123,13 +121,12 @@ def _stacked(drawing, p, result):
     adds, cuts = _in_base(p, sizes, result)
     result.base = finished(without(fused(result.base, adds), cuts), "base")
     screws = fixings + result.holders
-    result.tray, batteries = tray.build(p, sizes, lay, screws, result)
-    result.contacts = batteries.contacts
-    result.warnings += batteries.warnings
+    result.tray = tray.build(p, sizes, lay, screws, result)
+    result.contacts = battery_inside.needed(p.cells, lay)
     _advise(p, drawing.board, place, result)
 
     result.spacers = Part.makeCompound([_spacer(p, f) for f in fixings])
-    result.contents = contents(p, drawing.board, batteries.contents, screws, result)
+    result.contents = contents(p, drawing.board, battery_inside.contents(p.cells, lay), screws, result)
     result.hardware = hardware(screws, for_lid)
     return p
 
@@ -182,7 +179,7 @@ def _heights(p, sizes, lay, result):
     shell, c, e = p.shell, p.shell.clearance, p.shell.engagement
     under, plate = p.under, p.under + p.floor
     floor = plate + result.raised
-    walls = floor + battery_levels(p.cells, lay).top
+    walls = floor + lay.walls
     tooth_at = plate + sizes.height
     ridge = tooth_at + 0.3 + e + 0.1
     result.levels = Levels(under, floor, walls, tooth_at, ridge)

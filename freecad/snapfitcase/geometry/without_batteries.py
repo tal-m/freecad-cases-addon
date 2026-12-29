@@ -31,7 +31,7 @@ def build(drawing, p, result):
     if result.shape:
         result.inside = result.shape.bounds
     else:
-        result.inside, shell = _room(drawing.board, p)
+        result.inside, shell = enclosure.sized(rect_around(drawing.board).around(shell.clearance + BESIDE_BOARD), shell, p.length_total, p.width_total)
 
     high = max(p.under, p.height_total - enclosure.height(replace(shell, total_height=0.0)))
     low = high - p.above - p.thickness if p.on_lid else p.below  # of the board
@@ -74,16 +74,6 @@ def _add_posts(board, p, seen, result):
 def _from_the_lid(p):
     """The same, with the lid as the bottom."""
     return replace(p, below=p.above, above=p.below, shell=replace(p.shell, bottom=p.shell.top, top=p.shell.bottom))
-
-
-def _room(board, p):
-    """(Rect of the hollow, parameters of base and lid)"""
-    board = rect_around(board).around(p.shell.clearance + BESIDE_BOARD)
-    shell = enclosure.pinned(board, p.shell)
-    least = enclosure.outside(board, shell)
-    whole = least.at_least(p.length_total, p.width_total)
-    along, across = (whole.wide - least.wide) / 2, (whole.high - least.high) / 2
-    return board.grown(along, along, across, across), replace(shell, contents=[board], least_size=(p.length_total, p.width_total))
 
 
 def _heads_at_walls(result):
