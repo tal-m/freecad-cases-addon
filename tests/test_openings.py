@@ -241,7 +241,7 @@ def holders():
                 expect(ok and not r.warnings, f"{tag}, {name}, wall {thick}: overhang {over:.1f} of {limit:.1f}; {r.hardware} {r.warnings or ''}")
 
             for inserts in (True, False):
-                pocket = 3.2 if inserts else 1.8
+                pocket = screws.usual_insert(2)[0] if inserts else 1.8
                 for held in (1.6, 4.0, 9.0):
                     r = make([ring(1.1, -14), ring(1.1, 14)], circles=op.HOLD, held=held, height=6, inserts=inserts)
                     # The part that is held: it fits, but for the last layer, which is squeezed
@@ -344,7 +344,7 @@ def limits():
             way.translate(V(0, 0, -lip - 0.001))
             way.Placement = frame(name).multiply(way.Placement)
             expect(r.shape.common(way).Volume < 1e-3 and len(r.shape.Solids) == 1 and any("weakened" in w for w in r.warnings) == close, f"pane past posts at {x}, {name} {r.warnings}")
-    refused("cuts a mounting post off", [rect(12, 8)] + [ring(1.6, a, b) for a in (-9, 9) for b in (-6, 6)], frame("Right"), style=op.WINDOW, circles=op.POSTS, insert_length=5)
+    refused("cuts a mounting post off", [rect(12, 8)] + [ring(1.6, a, b) for a in (-9, 9) for b in (-6, 6)], frame("Right"), style=op.WINDOW, circles=op.POSTS, insert_hole=3.7, insert_length=5)
     # The same from a sketch on the inside of the wall
     inner = at.multiply(App.Placement(V(0, 0, -2), App.Rotation()))
     a, b = make([rect(8, 6)], style=op.BEVELLED), make([rect(8, 6)], inner, style=op.BEVELLED)

@@ -173,7 +173,7 @@ TABS = [
     Parameter("TabSpacing", "Closure", 40.0, "Approximate spacing", "Approximate distance between tabs, clips or hooks"),
 ]
 INSERT = [
-    Parameter("InsertHole", "Closure", 3.2, "Insert hole diameter", "Hole for a heat-set insert; see its data sheet"),
+    Parameter("InsertHole", "Closure", 2.7, "Insert hole diameter", "Hole for a heat-set insert; see its data sheet"),
     Parameter("InsertLength", "Closure", 2.0, "Insert length", "Length of the heat-set inserts"),
 ]
 USUAL_INSERT = dict(

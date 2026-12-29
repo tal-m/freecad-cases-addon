@@ -61,7 +61,7 @@ class Params:
     lid_screw_length: float = 6.0
     socket_head: bool = False  # instead of countersunk
     nuts: bool = False  # instead of inserts
-    insert_hole: float = 3.2
+    insert_hole: float = 2.7
     insert_length: float = 2.0
     clear_side: float = None  # direction in which no posts may stand out
     screw_place: str = OUTSIDE  # inside, the outside of the case goes around the posts, so that they do not stand out

@@ -350,7 +350,8 @@ def check(name, spec):
         spot = V(f.hole.x, f.hole.y, r.levels.tray)
         above = Part.makeCylinder(f.pocket, 60, spot + UP * (f.top + 0.05))
         expect(common(above, r.tray) < 0.02, f"no way in for the nut or insert at {f.hole.name}")
-        seat = Part.makeCylinder(f.across - 0.1, f.seat, spot).cut(Part.makeCylinder(f.bore + 0.05, f.seat, spot))
+        wide = f.across - 0.1 if f.down or p.nuts else f.insert_hole / 2 + 0.15  # of what rests on it; an insert is wider than its hole
+        seat = Part.makeCylinder(wide, f.seat, spot).cut(Part.makeCylinder(f.bore + 0.05, f.seat, spot))
         expect(common(seat, r.tray) > 0.98 * seat.Volume, f"no seat for the nut or insert at {f.hole.name}")
         grip = Part.makeCylinder(f.boss, f.top - f.seat, spot + UP * f.seat).cut(Part.makeCylinder(f.pocket, f.top, spot))
         expect(f.down or holding(grip, r.tray) > 0.35 * grip.Volume, f"little plastic around the nut or insert at {f.hole.name}: {common(grip, r.tray) / grip.Volume:.2f}")

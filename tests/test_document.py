@@ -470,7 +470,8 @@ def battery_cases():
     expect(list(sizes.values()) == [10, 9, 24, 1, 1.7, 5.2, 8.5, 2.25], f"measured AA contacts: {sizes}")
     expect(doc.Contents.Shape.BoundBox.ZMin < doc.Base.Shape.BoundBox.ZMin - 2, "tabs stick out below")
     box = doc.Base.Shape.BoundBox.united(doc.Lid.Shape.BoundBox)
-    expect(case.Size == f"{box.XLength:.1f} x {box.YLength:.1f} x {box.ZLength:.1f} mm", f"size: {case.Size}")
+    given = [float(v) for v in case.Size.removesuffix(" mm").split(" x ")]
+    expect(all(abs(a - b) < 0.051 for a, b in zip(given, (box.XLength, box.YLength, box.ZLength))), f"size: {case.Size}")
 
     case.ContactWidth = 11
     case.BatteryType = "18650"

@@ -20,7 +20,8 @@ EDGE = 0.4  # least width of a head that rests on the edge of a hole
 NUTS = {2.0: (4.0, 1.6), 2.5: (5.0, 2.0), 3.0: (5.5, 2.4), 4.0: (7.0, 3.2), 5.0: (8.0, 4.7)}  # width, thickness; ISO 4032
 SOCKET_HEADS = {2.0: (3.8, 2.0), 2.5: (4.5, 2.5), 3.0: (5.5, 3.0), 4.0: (7.0, 4.0), 5.0: (8.5, 5.0)}  # diameter, height; ISO 4762
 FLAT_HEADS = {2.0: 3.8, 2.5: 4.7, 3.0: 5.5, 4.0: 8.4, 5.0: 9.3}  # diameter; ISO 7046
-INSERTS = {2.0: (3.2, 2.0), 2.5: (3.7, 3.0), 3.0: (4.0, 3.0), 4.0: (5.3, 7.0), 5.0: (6.4, 8.0)}  # hole, common length
+# Hole, length.  Up to M3 for inserts M2x3x2, M2.5x3.5x2.5 and M3x4.2x3; the holes are 0.3 mm narrower than these
+INSERTS = {2.0: (2.7, 2.0), 2.5: (3.2, 2.5), 3.0: (3.9, 3.0), 4.0: (5.3, 7.0), 5.0: (6.4, 8.0)}
 
 
 def _between_sizes(table, d):
