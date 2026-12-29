@@ -58,11 +58,11 @@ class Params:
     spring: bool = False  # spring catches opposite the hinge instead of latches
     screws: bool = False  # the lid is screwed on
     screw: float = 2.0  # diameter of the lid's screws
-    lid_screw_length: float = 8.0
+    lid_screw_length: float = 6.0
     socket_head: bool = False  # instead of countersunk
     nuts: bool = False  # instead of inserts
     insert_hole: float = 3.2
-    insert_length: float = 4.0
+    insert_length: float = 2.0
     clear_side: float = None  # direction in which no posts may stand out
     screw_place: str = OUTSIDE  # inside, the outside of the case goes around the posts, so that they do not stand out
     crowded: bool = False  # what is inside may be in the way of posts, so that the wall is thicker where they would reach in

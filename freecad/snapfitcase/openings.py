@@ -62,8 +62,9 @@ PARAMETERS = [
         "In a side wall it is always level or upright, to print well",
     ),
     Parameter(
-        "PostHeight", "Circles", 5.0, "Post height",
-        "Height of the posts above the inside of the wall. With a bracket they are at least as high as the part is thick",
+        "PostHeight", "Circles", 0.0, "Post height (0 = lowest)",
+        "Height of the posts above the inside of the wall. 0 for the lowest that hold the screws or inserts, whose holes go into the wall "
+        "as far as it stays closed; or, if set, for the longest post. With a bracket they are at least as high as the part is thick",
     ),
     Parameter(
         "MaxPostLength", "Circles", 0.0, "Longest post (0 = any)",

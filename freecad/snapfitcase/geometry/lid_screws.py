@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import Part
 
 from .screws import (
-    SHELF, around_insert, bridged_hole, clearance_radius, corner_radius, counted, flat_head, hexagon, nut_from_side, nut_size, nut_slot, socket_head,
+    GRIP, SHELF, around_insert, bridged_hole, clearance_radius, corner_radius, counted, flat_head, hexagon, nut_from_side, nut_size, nut_slot, socket_head,
 )
 from .solids import V, TooLow, cylinder, need, need_positive, round_down, round_up
 
@@ -127,7 +127,7 @@ def _insert_cuts(p, tip, parting, result):
     need(under_insert >= lowest - 1e-6, "The inserts are too long for this case.")
     grip = parting - tip
     need(grip > 0.5, f"The screws must be at least {round_up(p.lid_screw_length - grip + 1.0, 10):.1f} mm long to reach the inserts.")
-    if grip < 0.75 * p.insert_length:
+    if grip < GRIP * p.insert_length:
         result.warnings.append(f"The screws reach only {grip:.1f} mm into the {p.insert_length:g} mm inserts; use longer ones.")
 
     def at(x, y, _side):

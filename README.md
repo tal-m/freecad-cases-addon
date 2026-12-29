@@ -162,9 +162,9 @@ A gasket has to go around everything inside, so with one, posts that are not *In
 
 | Lid screws | Meaning |
 |---|---|
-| Screw diameter, length | M2 x 8 by default. In a deep lid the heads are sunk as far as needed; with longer screws less |
+| Screw diameter, length | M2 x 6 by default. In a deep lid the heads are sunk as far as needed; with longer screws less |
 | Screw into | Heat-set inserts in the base from above, or nuts that slide in from the side |
-| Insert hole, length | 0 for the usual ones |
+| Insert hole, length | 0 for the usual ones: 3.2 and 2 mm for M2. Longer inserts need higher posts |
 
 With a gasket, the posts stop the lid at the right height, so tighten the screws until it rests on them.
 
@@ -438,7 +438,7 @@ in between. In side walls the holes have bridges or shallow roofs no wider than 
 | Circles are | Result |
 |---|---|
 | Openings | Holes, like the other shapes |
-| Mounting posts | Posts inside the case, for the mounting holes of a display or small board |
+| Mounting posts | Posts inside the case, for the mounting holes of a display or small board, with heat-set inserts or self-tapping screws |
 | Posts and a hold-down bracket | For a part without holes, such as a bare display: *two* circles, one on each side of it, become posts, and a separate bracket across them keeps it down. Set *Thickness of the part*, measured from the inside of the wall; the bracket goes one layer deeper, to press on it. Rectangles in the same sketch are still openings, for the display's window |
 | Loops for wires | A closed loop on the inside of the wall at each circle, to push wires through. Set *Wire or cable diameter*, or leave 0 for the size of the circle. The wires run from circle to circle, sideways, or up and down; in side walls always level or upright |
 | Strain relief for a cable | *One* circle, where the cable leaves the case. Inside, a separate clamp with two screws squeezes the cable between two notches. *Wire or cable diameter* 0 is the size of the circle; draw it a little larger if the cable must pass easily |
@@ -449,6 +449,11 @@ The bracket and the clamp are bodies of their own in the assembly. Print them on
 On the floor or the lid the clamp's screws lie sideways, so leave room for a screwdriver; on a side wall they go in from above. The screw is the smallest whose head does not
 slip through the circle, or set *Screw diameter*. The screws go
 into heat-set inserts or, as self-tapping ones, straight into the plastic.
+
+**Size of the posts.** The wall counts as part of a post: the hole for the insert or screw goes into it, as long as about 0.6 to 1.2 mm
+stays closed in front, depending on nozzle and layers. With *Post height* 0 the posts are as low as that allows, 1.8 mm for an M2 insert (2 mm long, in a 3 mm deep hole) in a 2 mm
+side wall; set a height if the component needs more room below it. Where the wall holds at least half of the
+insert, the post around the rest is also slimmer. The panel tells how high the posts are, and how far the screws should go into them: a screw is that much longer than the component's board is thick.
 
 **Displays right behind their opening.** Set *Longest post* to how far the display's front is above its board. If its posts would be
 longer, or too short for their screws, the wall behind the display gets thicker instead, with the opening through all of it.
@@ -640,7 +645,7 @@ own size: the radius, or the width and height of the chamfer. For the upright ed
     freecadcmd tests/test_combined.py    # WHAT=empty,tray CLOSURES=snaps,slide to limit
     freecadcmd tests/test_beside.py      # VARIANTS=one,two to limit
     freecadcmd tests/test_edges.py       # PART=outlines,cells,boards,limits,posts, ONLY=rect/snap or SHARE=0/4 to limit
-    freecadcmd tests/test_openings.py    # PART=walls,grills,posts,holders,limits to limit
+    freecadcmd tests/test_openings.py    # PART=walls,grills,posts,lowest,behind,holders,limits to limit
     freecadcmd tests/test_rain_cover.py  # ENTITIES=box,sphere to limit
     freecad tests/test_gui.py            # drives the real panel, then exits; PART=outline, sketches, batteries, closures, boards, openings, presets, covers or defaults
     freecad tests/test_drag.py           # drags parts; WHICH=snap, clips, latch, spring, slide, hinge, slots, pins, beside or below

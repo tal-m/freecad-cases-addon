@@ -174,7 +174,7 @@ TABS = [
 ]
 INSERT = [
     Parameter("InsertHole", "Closure", 3.2, "Insert hole diameter", "Hole for a heat-set insert; see its data sheet"),
-    Parameter("InsertLength", "Closure", 4.0, "Insert length", "Length of the heat-set inserts"),
+    Parameter("InsertLength", "Closure", 2.0, "Insert length", "Length of the heat-set inserts"),
 ]
 USUAL_INSERT = dict(
     InsertHole=dict(default=0.0, label="Insert hole (0 = usual)", tip="Hole for a heat-set insert; 0 for the usual one"),
@@ -183,7 +183,7 @@ USUAL_INSERT = dict(
 INSERTS, NUTS = FASTENERS = ["Heat-set inserts", "Nuts"]
 COUNTERSUNK, SOCKET = HEADS = ["Countersunk (Phillips)", "Socket cap (hex)"]
 SCREW_LENGTH = Parameter(
-    "ScrewLength", "Closure", 8.0, "Screw length", "Screw length: without the head for a socket cap, with it for a countersunk screw"
+    "ScrewLength", "Closure", 6.0, "Screw length", "Screw length: without the head for a socket cap, with it for a countersunk screw"
 )
 SCREW_HEAD = Parameter("ScrewHead", "Closure", HEADS, "Screw head", "Countersunk heads need a thinner lid; socket caps are sunk into a round recess")
 FORMULAS = {"SnapEngagement": "NozzleDiameter", "NutClearance": "FitClearance"}

@@ -141,7 +141,7 @@ def clips_and_screws():
     case.Closure = "Screws"
     joints.update(doc)
     shown = case.Proxy.shown(case)
-    expect(case.isValid() and case.TabCount == 4 and case.Hardware.startswith("4 screws M2 x 8 mm") and "4 heat-set inserts M2 x 4" in case.Hardware, case.Hardware)
+    expect(case.isValid() and case.TabCount == 4 and case.Hardware.startswith("4 screws M2 x 6 mm") and "4 heat-set inserts M2 x 2" in case.Hardware, case.Hardware)
     expect(shown["Lid screws"] and shown["LidInsertHole"] and not shown["TabWidth"] and not shown["NutClearance"], "settings in use are shown")
     expect(joints.structure(case).joints["Lid", 0].JointType == "Slider" and not doc.Clip.Tip.InUse, "the lid lifts off")
     case.LidScrewInto, case.LidScrewDiameter, case.LidScrewLength, case.FastenerCount = "Nuts", 3, 12, 6
@@ -927,7 +927,7 @@ def beside():
     become(GasketThickness=0, BatterySide="Automatic", BatteriesRun="Automatic", BatteryCount=3)
     become(["for the battery lid"], BatteryLidType=closures.SCREWS)
     expect(case.Proxy.shown(case)[closures.LID_SCREWS] and case.Proxy.shown(case)["LidScrewPlaces"], "screws of the battery lid are shown")
-    become(["for the lid 4 screws M2 x 8", "for the battery lid 4 screws M2 x 8", "4 nuts"], Closure=closures.SCREWS, LidScrewInto="Nuts")
+    become(["for the lid 4 screws M2 x 6", "for the battery lid 4 screws M2 x 6", "4 nuts"], Closure=closures.SCREWS, LidScrewInto="Nuts")
     become(BatterySide="Left", BatteryLidType=closures.SLIDE_SNAP)
     become(["for the lid 4 screws"], Layout=one)
     become(Layout=two, BatterySide="Automatic", Closure=closures.SNAP, LidScrewInto="Heat-set inserts")
@@ -1121,7 +1121,7 @@ def cut_open():
     usb.Style = cutouts.BEVELLED
     screen = drawn(base, "Bottom", [(20, -35, 30, 15), (14, -41, 1.6), (56, -41, 1.6), (56, -14, 1.6), (14, -14, 1.6)])
     display = openings.create(screen)
-    display.Style, display.CirclesAre = cutouts.WINDOW, "Mounting posts"
+    display.Style, display.CirclesAre, display.PostHeight = cutouts.WINDOW, "Mounting posts", 5
     light = openings.create(drawn(lid, "Top", [(35, 25, 2.5)]))
     light.Style = cutouts.SKIN
     joints.update(doc)

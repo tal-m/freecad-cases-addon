@@ -12,13 +12,14 @@ from .solids import UP, V, block, cylinder, need, turned, z_prism
 SIZES = (2.0, 2.5, 3.0, 4.0, 5.0)
 LENGTHS = (4, 5, 6, 8, 10, 12, 16, 20, 25, 30, 35, 40, 45, 50, 55, 60)  # that are easy to buy
 
+GRIP = 0.75  # least part of an insert that a screw goes into
 EDGE = 0.4  # least width of a head that rests on the edge of a hole
 
 # By nominal diameter
 NUTS = {2.0: (4.0, 1.6), 2.5: (5.0, 2.0), 3.0: (5.5, 2.4), 4.0: (7.0, 3.2), 5.0: (8.0, 4.7)}  # width, thickness; ISO 4032
 SOCKET_HEADS = {2.0: (3.8, 2.0), 2.5: (4.5, 2.5), 3.0: (5.5, 3.0), 4.0: (7.0, 4.0), 5.0: (8.5, 5.0)}  # diameter, height; ISO 4762
 FLAT_HEADS = {2.0: 3.8, 2.5: 4.7, 3.0: 5.5, 4.0: 8.4, 5.0: 9.3}  # diameter; ISO 7046
-INSERTS = {2.0: (3.2, 4.0), 2.5: (3.7, 5.0), 3.0: (4.0, 5.0), 4.0: (5.3, 7.0), 5.0: (6.4, 8.0)}  # hole, common length
+INSERTS = {2.0: (3.2, 2.0), 2.5: (3.7, 5.0), 3.0: (4.0, 5.0), 4.0: (5.3, 7.0), 5.0: (6.4, 8.0)}  # hole, common length
 
 
 def _between_sizes(table, d):

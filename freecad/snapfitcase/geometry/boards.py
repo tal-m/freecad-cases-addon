@@ -11,7 +11,7 @@ import Part
 from .batteries import BatteryParams
 from .outline import rect_around
 from .screws import (
-    LENGTHS, SHELF, around_insert, chosen_insert, clearance_radius, corner_radius, hexagon, holds, nut_size, nut_slot, smallest_holding, socket_head,
+    GRIP, LENGTHS, SHELF, around_insert, chosen_insert, clearance_radius, corner_radius, hexagon, holds, nut_size, nut_slot, smallest_holding, socket_head,
 )
 from .shell import Params, Result
 from .solids import UP, V, need, placeholder, prism, round_down, round_up
@@ -254,7 +254,7 @@ class _Screw:
             self.across = self.pocket = self.insert_hole / 2
             self.boss = self.around_insert
             self.top = self.collar = self.seat + self.insert_length
-            self.least = self.seat + 0.75 * self.insert_length
+            self.least = self.seat + GRIP * self.insert_length
         self.room = self.pocket + self.wall  # radius that has to stay clear of the batteries
 
     def _choose_length(self, wanted, shortest, longest=math.inf):
@@ -337,7 +337,7 @@ class Fixing(_Screw):
             missing = lowest - highest
         else:
             self.post = self.around_insert
-            lowest, highest = self.blind + 0.5, p.below - 0.75 * self.insert_length
+            lowest, highest = self.blind + 0.5, p.below - GRIP * self.insert_length
             missing = max(lowest - highest, self.blind + self.insert_length + 0.5 - p.below)
         need(missing <= 1e-6, f"Board to {p.foot} must be at least {round_up(p.below + missing):.1f} mm for the {self.part[0].split()[-1]}s below the board.")
         self.longest = self.head_at - lowest
@@ -361,7 +361,7 @@ class Holder(_Screw):
         self._in_tray(HEAD)
         self.off = self.pocket + 0.1  # of its axis from the wall
         self.half = self.outer = self.around_insert  # of the post's width
-        self._choose_length(0, self.seat + 0.75 * self.insert_length)
+        self._choose_length(0, self.seat + GRIP * self.insert_length)
         self.deep = max(self.insert_length + 1, self.length - self.seat + 0.5)
         self.head_at = p.under + self.seat
 

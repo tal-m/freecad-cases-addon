@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Openings and mounting posts in every wall.  Run with freecadcmd; PART=walls,grills,posts,behind,holders,limits"""
+"""Openings and mounting posts in every wall.  Run with freecadcmd; PART=walls,grills,posts,lowest,behind,holders,limits"""
 
 import os
 import sys
@@ -182,6 +182,23 @@ def posts():
                            f"posts M{d}, {name}, wall {thick}: overhang {over:.1f} of {limit:.1f}; {r.hardware} {r.warnings or ''}")
 
 
+def lowest():
+    """Posts without a set height: the hole goes into the wall, which stays closed, and is as deep as an insert or screw needs."""
+    for printer in ({}, dict(nozzle=0.6, layer=0.3)):
+        for name in ("Bottom", "Front", "Left"):
+            for thick in (1.2, 2.0, 3.0, 7.0):
+                for inserts in (True, False):
+                    at, spot = frame(name), (3, 2)
+                    r = op.build(tub(thick, thick), placed([ring(1.25, *spot)], at), at, V(0, 0, 1), op.Params(circles=op.POSTS, inserts=inserts, **printer))
+                    edge = (screws.usual_insert(2)[0] if inserts else 1.8) / 2 + 0.4
+                    closed, top = through(r.shape, at, *spot), through(r.shape, at, spot[0] + edge, spot[1])
+                    deep = 3.0 if inserts else 4.0
+                    least = max(0.8, 2 * printer.get("nozzle", 0.4)) if name != "Bottom" else max(0.6, 3 * printer.get("layer", 0.2))
+                    good = r.shape.isValid() and len(r.shape.Solids) == 1 and not r.warnings and closed >= least - 0.01 and top - closed >= deep - 0.01
+                    expect(good and top <= max(thick + op.SHORTEST, deep + least + 0.1) + 0.01,
+                           f"lowest posts in {name}, wall {thick}, {'insert' if inserts else 'screw'}: top at {top:.2f}, closed {closed:.2f}; {r.hardware} {r.warnings or ''}")
+
+
 def behind():
     """A display right behind its opening: the wall is thicker where its posts would be too long, too short, or in the way."""
     spots = [(2.49 + a * 13.97, -0.82 + b * 8.255) for a in (-1, 1) for b in (-1, 1)]
@@ -196,7 +213,7 @@ def behind():
                 thick, top = (through(r.shape, at, *q) for q in ((2.49, 8.5), (spots[1][0], spots[1][1] + 1.4)))
                 post = top - thick
                 good = r.shape.isValid() and len(r.shape.Solids) == 1 and not r.warnings and r.shape.common(way).Volume < 1e-3
-                good = good and top >= wall + height - 0.01 and (not longest or post < longest + 0.01) and float(r.hardware.split("at most ")[1].split(" mm")[0]) > 3.99
+                good = good and top >= wall + height - 0.01 and (not longest or post < longest + 0.01) and float(r.hardware.split(" to ")[1].split(" mm")[0]) > 3.99
                 expect(good, f"display in {name}, {height} mm posts of at most {longest}: wall {thick:.2f}, posts {post:.2f}; {r.hardware} {r.warnings or ''}")
 
 
@@ -314,13 +331,14 @@ def limits():
     expect(any("pane does not fit" in w for w in r.warnings), f"window at the floor: {r.warnings}")
     # A window between posts: the pane can be put in from inside, and a post too close to it is reported
     for name in ("Bottom", "Right"):
-        for x, close in ((14, False), (11.2, False), (9, True)):
+        for x, close in ((14, False), (11.2, False), (9.5, True)):
             r = make([rect(12, 8)] + [ring(1.6, a, b) for a in (-x, x) for b in (-6, 6)], frame(name), style=op.WINDOW, circles=op.POSTS)
             lip = 0.6 if name == "Bottom" else 0.8
             way = Part.Face(rect(16, 12)).extrude(V(0, 0, -15))
             way.translate(V(0, 0, -lip - 0.001))
             way.Placement = frame(name).multiply(way.Placement)
             expect(r.shape.common(way).Volume < 1e-3 and len(r.shape.Solids) == 1 and any("weakened" in w for w in r.warnings) == close, f"pane past posts at {x}, {name} {r.warnings}")
+    refused("cuts a mounting post off", [rect(12, 8)] + [ring(1.6, a, b) for a in (-9, 9) for b in (-6, 6)], frame("Right"), style=op.WINDOW, circles=op.POSTS)
     # The same from a sketch on the inside of the wall
     inner = at.multiply(App.Placement(V(0, 0, -2), App.Rotation()))
     a, b = make([rect(8, 6)], style=op.BEVELLED), make([rect(8, 6)], inner, style=op.BEVELLED)
@@ -328,8 +346,8 @@ def limits():
 
 
 try:
-    for name in os.environ.get("PART", "walls,grills,posts,behind,holders,limits").split(","):
-        {"walls": walls, "grills": grills, "posts": posts, "behind": behind, "holders": holders, "limits": limits}[name]()
+    for name in os.environ.get("PART", "walls,grills,posts,lowest,behind,holders,limits").split(","):
+        {"walls": walls, "grills": grills, "posts": posts, "lowest": lowest, "behind": behind, "holders": holders, "limits": limits}[name]()
 except Exception:
     failures += 1
     traceback.print_exc()
