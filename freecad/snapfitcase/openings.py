@@ -247,7 +247,7 @@ def _others(obj):
         for clip, placement in zip(clips, case.ClipPlacements):
             clip.Placement = placement * clip.Placement
         found.append((proxy.clip_name(case).lower(), Part.makeCompound(clips)))
-    return [(name, shape) for name, shape in found if not shape.isNull()]
+    return [(name, shape) for name, shape in found if shape.Solids]
 
 
 def shell_of(body):

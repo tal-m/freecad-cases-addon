@@ -7,7 +7,7 @@ from . import commands, preference_page, views
 
 class CaseWorkbench(Gui.Workbench):
     MenuText = "Case Workbench"
-    ToolTip = "Parametric cases for 3D printing, around an outline, batteries, or a circuit board with batteries; and rain covers"
+    ToolTip = "Parametric cases for 3D printing, around an outline, a circuit board or batteries; and rain covers"
     Icon = views.icon("SnapFitCase")
 
     def Initialize(self):

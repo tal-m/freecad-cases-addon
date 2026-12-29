@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from . import board_rim
+from . import enclosure
 from .boards import Holder, Spot, Wall
 from .outline import Rect
 from .snaps import length_for, strain
@@ -49,7 +49,7 @@ class Place:
     needed: float = math.inf  # how far the batteries have to be raised
     culprit: object = None  # the Fixing that they are raised for
     inside: Rect = None
-    hinge: float = None  # direction of its side, if the size of the case depends on it
+    shell: object = None  # the parameters of base and lid, pinned to this size of the case
 
     @property
     def area(self):
@@ -130,18 +130,18 @@ class _Search:
                     board.append(self.board[k] + 2 * beside)
                     tray.append(lying[k] + 2 * zone)
                     size.append(max(board[k], tray[k]))
-                outer, hinge = self._outer(*size)
+                outer, shell = self._outer(*size)
                 size = [max(s, s + total - o) + e for s, total, o, e in zip(size, (p.length_total, p.width_total), outer, extra)]
                 slack = [max(0.0, s - (a + b) / 2) for s, a, b in zip(size, board, tray)]
-                found.append(Place(rotation, pair, *size, slack, tray, hinge=hinge))
+                found.append(Place(rotation, pair, *size, slack, tray, shell=shell))
         return found
 
     def _outer(self, wide, high):
-        """((outside length, width), the hinge's side if that matters) for a hollow of this size."""
+        """((outside length, width), pinned parameters) for a hollow of this size."""
         shell, room = self.p.shell, Rect(0, wide, 0, high)
         shell = replace(shell, contents=None, least_size=(0.0, 0.0))  # nothing is known yet of the space inside
-        whole = board_rim.skin(room, shell).grown(*(shell.side,) * 4)
-        return (whole.wide, whole.high), board_rim.hinge_angle(room, shell) if shell.in_walls else shell.hinge_angle
+        whole = enclosure.outside(room, shell)
+        return (whole.wide, whole.high), enclosure.pinned(room, shell)
 
     def _settle(self, place, step=STEP):
         """Find the tray's best position for this rotation and size."""
@@ -185,7 +185,7 @@ def needed_at(p, lay, fixings, x, y):
     """How far to raise the batteries for a nut or insert at each (x, y) in the tray's frame.
 
     x and y have one row per fixing.  Infinite where a contact is in the way."""
-    return np.array([_needed_for(p, lay, f, x[i], y[i]) for i, f in enumerate(fixings)])
+    return np.array([_needed_for(p, lay, f, x[i], y[i]) for i, f in enumerate(fixings)]).reshape(x.shape)
 
 
 def _needed_for(p, lay, f, x, y):

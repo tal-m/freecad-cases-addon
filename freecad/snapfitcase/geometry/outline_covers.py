@@ -7,12 +7,12 @@ filled up.
 """
 
 import math
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 import FreeCAD as App
 
 from . import battery_closures, gasket, lid_screws
-from .batteries import COVER, SLIDE_SCREW, SLIDE_SNAP
+from .batteries import COVER, SLIDE_SCREW, SLIDE_SNAP, BatteryParams
 from .battery_closures import Box
 from .battery_plan import DRAWER_GRIP, DRAWER_PLATE, Levels, Plan, cover_edge, grip, groove_depth, sleeve, sliding_rail, tail_beyond
 from .hinges import straight_sides
@@ -35,6 +35,9 @@ def level_with(p):
 
 def exits(outline, p):
     """Directions, in degrees, in which a sliding lid or drawer can leave; that of the narrowest end first."""
+    if outline.rect:
+        width = lambda angle: outline.rect.wide if angle % 180 else outline.rect.high
+        return sorted((0.0, 90.0, 180.0, 270.0), key=lambda angle: (round(width(angle), 1), _turn(angle)))
     found = []
     for angle in straight_sides(outline.face, Sampled(outline.face), 1.0) or (0.0, 90.0, 180.0, 270.0):
         points = profile(outline.turned(_to(90, angle)).face)
@@ -46,8 +49,22 @@ def exits(outline, p):
         if (x1 - x0) * (y1 - start) + behind - inside > FILLED * inside:
             continue
         if p.drawer or is_open(points, start):  # a lid is wider than what it slides out of, a box has its own room
-            found.append((round(x1 - x0, 1), round(abs((angle + 180) % 360 - 180), 1), angle))
+            found.append((round(x1 - x0, 1), _turn(angle), angle))
     return [angle for _wide, _turn, angle in sorted(found)]
+
+
+def _turn(angle):
+    """How far this direction is from X."""
+    return round(abs((angle + 180) % 360 - 180), 1)
+
+
+def exit_angle(outline, p):
+    """Direction of the side by which a sliding lid or drawer leaves."""
+    if p.exit_angle is not None:
+        return p.exit_angle
+    usable = exits(outline, p)
+    need(usable, f"There is no side by which {'the box' if p.drawer else 'a lid'} could slide out of this outline.")
+    return usable[p.exit_side % len(usable)]
 
 
 def _next(values):
@@ -82,6 +99,7 @@ def build(outline, p):
         result.base = finished(outline.prism(p.side, p.bed, p.total_height).cut(outline.prism(0, 0, p.total_height + 1)), "base")
         result.lid, result.clip, result.clip_placements = placeholder(), placeholder(), [App.Placement()]
         gasket.build(outline, p, result)
+        result.skin = outline
         return result
     if not p.sideways:
         _cover(outline, p, result)
@@ -99,42 +117,73 @@ def build(outline, p):
 # --------------------------------------------------------------------------
 
 
-def _sideways(outline, p, result):
-    """A sliding lid or a drawer; returns the frame that it is in."""
-    usable = exits(outline, p)
-    need(usable, f"There is no side by which {'the box' if p.drawer else 'a lid'} could slide out of this outline.")
-    angle = usable[p.exit_side % len(usable)]
+@dataclass
+class _Way:
+    """How the walls around an outline are for a lid that slides off, or a drawer."""
+
+    to: App.Placement  # the frame that they are in
+    outside: Outline  # that the outside is one wall from
+    start: float  # from here on, that is as wide as the case
+    plan: Plan
+    level: Levels
+    cells: BatteryParams  # the same parameters for the code of the battery case
+    wall: float  # thickness of the side walls
+    head: object = None  # of the screw
+
+
+def _way(outline, p):
+    angle = exit_angle(outline, p)
     cells = as_batteries(p, COVER if p.drawer else SLIDE_SCREW if p.slide_screw else SLIDE_SNAP)
     cells = replace(cells, bare="Back" if p.drawer else "Bottom")
-    head = lid_screws.head(cells) if p.slide_screw else None
     total, wall = p.total_height, p.side
     to_back = _to(90, angle)
     if p.drawer:
-        to = to_back
         outside, start = outline.turned(to_back).squared()
         cover = wall + p.clearance + sleeve(cells)
         reach = (cover + DRAWER_GRIP, cover + DRAWER_GRIP, cover, wall + DRAWER_PLATE)
-        level = Levels(total, total, total, total + p.clearance + p.top, under=p.clearance + sleeve(cells))
-    else:
-        to = _to(0, angle)  # a lid slides along X
-        thick, rail = sliding_rail(cells, head)
-        wall = max(wall, rail + p.clearance * math.sqrt(2) + 2 * p.nozzle)
-        outside, start = outline.turned(to_back).squared(max(0.0, 2 * lid_screws.end_radius(cells, head) - wall) if head else 0.0)
-        outside = outside.turned(_to(0, 90))
-        if p.rounding:  # this wall is thicker
-            outside = Outline(None, outside.face, replace(p.rounding, wall=wall))
-        reach = (wall,) * 4
-        level = Levels(total, total, total, total + thick)
-        result.shell = replace(p, side=wall, top=thick)
-    hollow, bounds = outline.turned(to), outside.bounds
+        level = Levels(total, total, total, p.roof, under=p.clearance + sleeve(cells))
+        return _Way(to_back, outside, start, Plan(outside.bounds, reach), level, cells, wall)
+    # A lid slides along X.
+    head = lid_screws.head(cells) if p.slide_screw else None
+    thick, rail = sliding_rail(cells, head)
+    wall = max(wall, rail + p.clearance * math.sqrt(2) + 2 * p.nozzle)
+    outside, start = outline.turned(to_back).squared(max(0.0, 2 * lid_screws.end_radius(cells, head) - wall) if head else 0.0)
+    outside = outside.turned(_to(0, 90))
+    if p.rounding:  # this wall is thicker
+        outside = Outline(None, outside.face, replace(p.rounding, wall=wall))
+    return _Way(_to(0, angle), outside, start, Plan(outside.bounds, (wall,) * 4), Levels(total, total, total, total + thick), cells, wall, head)
+
+
+def outside(outline, p):
+    """The Rect around the whole case."""
+    if p.sideways:
+        way = _way(outline, p)
+        return way.plan.total().turned(way.to.inverse())
+    return outline.bounds.around(p.side + (beyond(p) if p.cover else 0.0))
+
+
+def beyond_inside(p):
+    """How far the case reaches (below its bottom, above the inside)."""
+    cells = as_batteries(p, COVER)
+    if p.slide:
+        return 0.0, sliding_rail(cells, lid_screws.head(cells) if p.slide_screw else None)[0]
+    return p.clearance + sleeve(cells) if p.drawer else 0.0, p.roof - p.total_height
+
+
+def _sideways(outline, p, result):
+    """A sliding lid or a drawer; returns the frame that it is in."""
+    way = _way(outline, p)
+    if p.slide:
+        result.shell = replace(p, side=way.wall, top=way.level.top - way.level.ceiling)
+    hollow = outline.turned(way.to)
     box = Box(
-        p=cells, shared=p, lay=None, levels=level, plan=Plan(bounds, reach), inner=hollow.bounds, head=head,
-        cavity=hollow.prism(0, 0, level.top + 1), dome=None, result=result, hollow=hollow, outline=outside,
-        straight=None if p.drawer else (start + bounds.x1) / 2,
+        p=way.cells, shared=p, lay=None, levels=way.level, plan=way.plan, inner=hollow.bounds, head=way.head,
+        cavity=hollow.prism(0, 0, way.level.top + 1), dome=None, result=result, hollow=hollow, outline=way.outside,
+        straight=None if p.drawer else (way.start + way.outside.bounds.x1) / 2,
     )
     result.base, result.lid = battery_closures.build(box)
-    result.skin = outside
-    return to
+    result.skin = way.outside
+    return way.to
 
 
 # --------------------------------------------------------------------------

@@ -47,10 +47,6 @@ class ViewProviderBattery(ViewProviderCase):
     ICON = "BatteryCase"
 
 
-class ViewProviderBoard(ViewProviderCase):
-    ICON = "BoardCase"
-
-
 class ViewProviderCover(ViewProviderCase):
     ICON = "RainCover"
     EDIT = "Edit rain cover"

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Board case checks.  Run: freecadcmd tests/test_board.py  (VARIANTS=a,b limits)."""
+"""Checks of cases with a board and batteries.  Run: freecadcmd tests/test_board.py  (VARIANTS=a,b limits)."""
 
 import math
 import os
@@ -17,7 +17,7 @@ import Part
 from test_battery import params
 from test_geometry import common, holding, moved, overhang
 
-from freecad.snapfitcase.geometry import board_case, board_rim
+from freecad.snapfitcase.geometry import enclosure, sketch_case
 from freecad.snapfitcase.geometry import boards as bo
 from freecad.snapfitcase.geometry.shell import Params
 from freecad.snapfitcase.geometry.solids import CaseError
@@ -59,6 +59,12 @@ ELL = polygon([(0, 0), (100, 0), (100, 45), (45, 45), (45, 90), (0, 90)], [(4, 4
 SLIM = polygon([(0, 0), (90, 0), (90, 25), (25, 25), (25, 70), (0, 70)], [(4, 4), (86, 4), (4, 66), (86, 21), (21, 66)])
 SKEW = polygon([(0, 0), (90, 0), (110, 60), (20, 60)], [(8, 5), (84, 5), (102, 55), (26, 55)])
 LEAST = dict(least_tray=True)
+
+
+def drawn(board, holes=(), outline=None):
+    """The Drawing of a board, or one inside an outline, or only the outline."""
+    named = lambda wire, letter: [(f"{letter}{i}", e) for i, e in enumerate(wire.Edges, 1)] if wire else []
+    return bo.Drawing(outline, board, list(holes), named(outline, "o"), named(board, "g"))
 
 
 def shell(**kw):
@@ -292,7 +298,7 @@ def check(name, spec):
     if name.startswith("channels"):
         cells = replace(cells, tab_length=0.0, channels=True)
     p = bo.BoardParams(cells=cells, shell=shell(**sh), **other)
-    r = board_case.build(outline, holes, p, [(f"g{i}", e) for i, e in enumerate(outline.Edges, 1)])
+    r = sketch_case.build(drawn(outline, holes), p)
     took = time.time() - t0
     bad = []
 
@@ -303,8 +309,8 @@ def check(name, spec):
     for n, s in (("base", r.base), ("lid", r.lid), ("tray", r.tray), ("gasket", r.gasket)):
         expect(s.isValid() and len(s.Solids) == 1 and s.isClosed(), f"{n} is not a valid solid")
     e, c = p.shell.engagement, p.shell.clearance
-    # Overhangs of the outline case's own parts are its tests' business; here what was added.
-    plain = board_rim.build(r.room, r.shell)
+    # Overhangs of the enclosure's own parts are its tests' business; here what was added.
+    plain = enclosure.build(r.room, r.shell)
     # Slots for nuts and sunk screw heads have a roof, printed as bridges.
     roofs = sum(sunk_roof(p, f) for f in r.fixings)
     expect(overhang(r.base, UP) - overhang(plain.base, UP) < roofs + 0.05, f"base overhang {overhang(r.base, UP):.2f}")
@@ -429,7 +435,7 @@ def check(name, spec):
     if name.endswith("_wanted") and r.shape:
         expect(r.size[0] >= 140 - 1e-4 and r.size[1] >= 70, f"smaller than wanted {r.size}")
     if p.least_tray:
-        full = board_case.build(outline, holes, replace(p, least_tray=False)).tray.Volume
+        full = sketch_case.build(drawn(outline, holes), replace(p, least_tray=False)).tray.Volume
         expect(r.tray.Volume < 0.995 * full, f"the tray is not smaller: {r.tray.Volume:.0f} of {full:.0f}")
     if name in ("usual", "usual_nuts", "large", "pi"):
         expect(r.raised == 0 and len(r.warnings) == 0, "should need no notes")

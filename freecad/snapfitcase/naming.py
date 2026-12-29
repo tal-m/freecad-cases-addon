@@ -278,15 +278,15 @@ def _posts(tabs):
     return [Anchor(f"Screw{i}", t.placement, (-reach(t), -reach(t), -999), (reach(t), reach(t), 999)) for i, t in enumerate(tabs, 1)]
 
 
-def for_outline(result, p, outline, sources, more=(), skin=None):
-    """{part: element map} for outline_case.build()'s result.
+def for_enclosure(result, p, outline, sources, more=()):
+    """{part: element map} for enclosure.build()'s result around the Outline of a hollow.
 
-    more: anchors of other features inside; skin: the outline that the outside is one wall from, if not the same"""
+    sources: [(name, edge)] that it comes from; more: anchors of other features inside"""
     kind = "Latch" if p.hooks and not p.spring else "Catch" if p.hooks else "Clip" if p.clips else "Tab"
     fasteners = _posts(result.tabs) if p.screws or p.hinge_screws else _along_walls(kind, result.tabs, HERE, 12)
     anchors = list(more) + fasteners + _along_walls("Hook", result.hooks, HERE, 4)
     box = outline.face.BoundBox
-    pieces, outer = _pieces(outline, sources), _pieces(skin or outline, sources)
+    pieces, outer = _pieces(outline, sources), _pieces(result.skin, sources)
     maps = {"clip": alone(result.clip)}
     for part in ("base", "lid", "gasket"):
         q = Names(getattr(result, part))
@@ -301,7 +301,7 @@ def for_outline(result, p, outline, sources, more=(), skin=None):
         if part == "base":
             q.level("Floor", 1, _at(0))
             q.level("Rim", 1, _at(p.split_height))
-        _walls(q, outer, "Outer", part == "lid" and result.lid_wall or p.side, skin or outline)
+        _walls(q, outer, "Outer", part == "lid" and result.lid_wall or p.side, result.skin)
         _walls(q, pieces, "Inner", 0.0, outline)
         if part != "gasket":
             _edges(q, outer, result.trimmed)
@@ -394,7 +394,7 @@ def _round_corners(names, inside, reach):
 
 
 # --------------------------------------------------------------------------
-# Cases for a board with batteries
+# Cases from a sketch
 # --------------------------------------------------------------------------
 
 
@@ -413,8 +413,8 @@ def _post(screw, radius, top, low=-99):
     return Anchor(f"Post_{screw.hole.name}", HERE, (x - r, y - r, low), (x + r, y + r, top))
 
 
-def for_board(result, p):
-    """{part: element map} for board_case.build()'s result."""
+def for_sketch_case(result, p):
+    """{part: element map} for sketch_case.build()'s result."""
     ribs, fingers = _at_wall("Rib", result.ribs), _at_wall("Finger", result.fingers)
     if p.foot == "lid":
         posts = [_post(f, f.post, 99, result.shell.total_height - p.above - 0.1) for f in result.fixings]
@@ -425,11 +425,11 @@ def for_board(result, p):
     if p.beside:
         more += _in_cells(result.cells, result.layout, result.turn, 99) + _beside(result)
     if result.shape:
-        ring, skin, sides = result.shape, result.skin or result.shape, result.named
+        ring, sides = result.shape, result.sides
     else:
-        ring, skin = result.inside.outline(), result.main.outline(p.shell.rounding)
+        ring = result.inside.outline()
         sides = list(zip(("Front", "Right", "Back", "Left"), result.inside.wire().Edges))
-    maps = for_outline(result, result.shell, ring, sides, more, skin)
+    maps = for_enclosure(result, result.shell, ring, sides, more)
     maps["tray"] = alone(result.tray) if p.trayless else _for_tray(result, p, fingers)
     box = result.battery_box
     maps["battery_lid"] = for_batteries(box, result.cells, ("lid",))["lid"] if box else alone(result.battery_lid)

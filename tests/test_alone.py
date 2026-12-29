@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Checks of board cases without batteries.  Run: freecadcmd tests/test_alone.py  (VARIANTS=a,b and MOUNTS=base,lid limit)."""
+"""Checks of cases with only a board.  Run: freecadcmd tests/test_alone.py  (VARIANTS=a,b and MOUNTS=base,lid limit)."""
 
 import os
 import sys
@@ -14,10 +14,10 @@ os.environ["HELPERS"] = os.environ["BATTERY_HELPERS"] = os.environ["BOARD_HELPER
 import FreeCAD as App
 import Part
 from test_battery import params
-from test_board import CATCH, ELL, FLUSH, HEXAGON, HOOKS, INSIDE, N06, SCREWS, SPRING, board, inside_snaps, inside_springs, lid_screws_fit, nut_goes_in, round_board, shell, sunk_roof
+from test_board import CATCH, ELL, FLUSH, HEXAGON, HOOKS, INSIDE, N06, SCREWS, SPRING, board, drawn, inside_snaps, inside_springs, lid_screws_fit, nut_goes_in, round_board, shell, sunk_roof
 from test_geometry import common, moved, overhang
 
-from freecad.snapfitcase.geometry import board_case, board_rim, boards
+from freecad.snapfitcase.geometry import boards, enclosure, sketch_case
 from freecad.snapfitcase.geometry.solids import CaseError
 
 V, UP = App.Vector, App.Vector(0, 0, 1)
@@ -59,7 +59,7 @@ def check(name, on_lid):
     t0 = time.time()
     (outline, holes), sh, other = VARIANTS[name]
     p = boards.BoardParams(cells=params("AA"), shell=shell(**sh), layout=boards.ALONE, on_lid=on_lid, **{"above": 10.0, **other})
-    r = board_case.build(outline, holes, p, [(f"g{i}", e) for i, e in enumerate(outline.Edges, 1)])
+    r = sketch_case.build(drawn(outline, holes), p)
     took, bad = time.time() - t0, []
 
     def expect(ok, text):
@@ -73,7 +73,7 @@ def check(name, on_lid):
         expect(common(s, q) < 0.05, f"{a} and {b} overlap by {common(s, q):.2f}")
 
     # Printing: the base upright, the lid upside down
-    plain = board_rim.build(r.room, r.shell)
+    plain = enclosure.build(r.room, r.shell)
     sunk = sum(sunk_roof(p, f) for f in r.fixings)
     for n, up, extra in (("base", UP, 0 if on_lid else sunk), ("lid", UP * -1, sunk if on_lid else 0)):
         more = overhang(getattr(r, n), up) - overhang(getattr(plain, n), up)

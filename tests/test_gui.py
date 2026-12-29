@@ -69,7 +69,7 @@ def shot(name, view=None):
 def select_and_run(sk):
     Gui.Selection.clearSelection()
     Gui.Selection.addSelection(sk)
-    Gui.runCommand("SnapFitCase_Create")
+    Gui.runCommand("SketchCase_Create")
     wait(500)
 
 
@@ -91,32 +91,32 @@ def run():
     expect(len(doc.Objects) == before, f"cancel leaves nothing behind ({len(doc.Objects)} vs {before})")
 
     select_and_run(sk)
-    case = doc.SnapFitCase
-    field("TotalHeight").setProperty("value", App.Units.Quantity("40 mm"))
+    case = doc.SketchCase
+    field("InsideHeight").setProperty("value", App.Units.Quantity("40 mm"))
     settle()
     expect(abs(doc.Lid.Shape.BoundBox.ZMax - 41.2) < 1e-4, "typing a value updates the model live")
     expect(field("LipHeight").isVisible() and field("LipHeight").isEnabled(), "there is a lip without a gasket")
-    case.setExpression("SplitHeight", "TotalHeight / 2")
+    case.setExpression("SplitHeight", "InsideHeight / 2")
     field("GasketThickness").setProperty("value", App.Units.Quantity("1.6 mm"))
     settle()
     expect(abs(case.SplitHeight.Value - 20) < 1e-6, "formula evaluates")
     expect(not field("LipHeight").isEnabled() and not field("LipWidth").isEnabled(), "but not with one")
     expect(abs(field("SplitHeight").property("value").Value - 20) < 1e-6, "panel shows the formula's value")
-    field("TotalHeight").setProperty("value", App.Units.Quantity("36 mm"))
+    field("InsideHeight").setProperty("value", App.Units.Quantity("36 mm"))
     settle()
-    expect(abs(case.SplitHeight.Value - 18) < 1e-6 and len(case.ExpressionEngine) == 3, "formula survives other edits")
+    expect(abs(case.SplitHeight.Value - 18) < 1e-6 and len(case.ExpressionEngine) == 6, "formula survives other edits")
     expect(abs(field("SplitHeight").property("value").Value - 18) < 1e-6, "panel refreshes formula results")
     expect(doc.Gasket.ViewObject.Visibility and not doc.Clip.ViewObject.Visibility, "gasket shown, clip hidden")
     shot("panel", "viewIsometric")
-    field("TotalHeight").setProperty("value", App.Units.Quantity("5 mm"))
+    field("InsideHeight").setProperty("value", App.Units.Quantity("5 mm"))
     settle()
-    expect(case.isValid() and case.ActualTotalHeight.Value > 5 and field("ActualTotalHeight").isVisible(), "a height that is too low is raised, and shown")
+    expect(case.isValid() and case.ActualInsideHeight.Value > 5 and field("ActualInsideHeight").isVisible(), "a height that is too low is raised, and shown")
     field("NozzleDiameter").setProperty("value", App.Units.Quantity("0 mm"))
     settle()
     shot("error")
-    expect(not case.isValid() and not field("ActualTotalHeight").isVisible(), "bad value reported in the panel")
+    expect(not case.isValid() and not field("ActualInsideHeight").isVisible(), "bad value reported in the panel")
     field("NozzleDiameter").setProperty("value", App.Units.Quantity("0.4 mm"))
-    field("TotalHeight").setProperty("value", App.Units.Quantity("36 mm"))
+    field("InsideHeight").setProperty("value", App.Units.Quantity("36 mm"))
     settle()
     button(QtWidgets.QDialogButtonBox.Ok)
     expect(not Gui.Control.activeDialog() and case.isValid(), "OK closes the panel")
@@ -189,7 +189,7 @@ def battery_cases():
     expect(case.BatteryType == "AAA" and abs(case.ContactWidth.Value - 9) < 1e-6, "cancel restores the typed sizes")
 
 
-def closures():
+def battery_closures():
     from freecad.snapfitcase.geometry import batteries
 
     Gui.runCommand("BatteryCase_Create")
@@ -222,8 +222,8 @@ def closures():
 
 
 def outline_closures():
-    """All closures of an outline case, and those greyed out where the outline has no sides for them."""
-    from freecad.snapfitcase import outline_case
+    """All closures around an outline, and those greyed out where the outline has no sides for them."""
+    from freecad.snapfitcase import closures
     from freecad.snapfitcase.geometry import batteries
 
     Gui.activateWorkbench("CaseWorkbench")
@@ -241,10 +241,10 @@ def outline_closures():
         return {box.itemText(i) for i in range(box.count()) if box.model().item(i).isEnabled()}
 
     select_and_run(sk)
-    case = doc.SnapFitCase
+    case = doc.SketchCase
     settle()
-    expect(usable("Closure") == set(outline_case.OUTLINE_CLOSURES), "everything can be chosen for a rectangle")
-    for closure in outline_case.OUTLINE_CLOSURES:
+    expect(usable("Closure") == set(closures.CLOSURES), "everything can be chosen for a rectangle")
+    for closure in closures.CLOSURES:
         field("Closure").setCurrentText(closure)
         settle()
         expect(case.isValid() and case.Closure == closure, closure)
@@ -252,23 +252,103 @@ def outline_closures():
     expect(not doc.Lid.ViewObject.Visibility and not field("SplitHeight").isVisible() and not field("TopThickness").isVisible(), "no lid, and no fields for it")
     field("Closure").setCurrentText(batteries.COVER)
     expect(field("BareSide").isVisible() and not field("ExitSide").isVisible() and field("GripLip").isVisible(), "a cover can lift off, and has a lip to hold on to")
-    field("BareSide").setCurrentText(outline_case.SIDE)
+    field("BareSide").setCurrentText(closures.SIDE)
     settle()
     expect(case.isValid() and field("ExitSide").isVisible() and not field("GasketThickness").isEnabled(), "or the box comes out at a side")
     expect(not field("GripLip").isVisible(), "which needs no such lip")
-    field("Closure").setCurrentText(outline_case.INSIDE_SPRING)
-    field("HingeStyle").setCurrentText(outline_case.SLOTS_INSIDE)
+    field("Closure").setCurrentText(closures.INSIDE_SPRING)
+    field("HingeStyle").setCurrentText(closures.SLOTS_INSIDE)
     settle()
     expect(case.isValid() and not field("LatchCount").isVisible() and field("SplitHeight").isVisible(), "an inside spring catch with slots inside")
     button(QtWidgets.QDialogButtonBox.Ok)
 
     select_and_run(circle)
     settle()
-    case = next(o for o in doc.Objects if o.Name.startswith("SnapFitCase") and o.Source[0] == circle)
+    case = next(o for o in doc.Objects if o.Name.startswith("SketchCase") and o.Outline[0] == circle)
     left = usable("Closure")
-    expect(case.isValid() and not set(outline_case.INSIDE) & left and {outline_case.SNAP, batteries.COVER, batteries.OPEN} <= left, f"for a circle only {sorted(left)}")
+    expect(case.isValid() and not set(closures.INSIDE) & left and {closures.SNAP, batteries.COVER, batteries.OPEN} <= left, f"for a circle only {sorted(left)}")
     shot("outline_circle", "viewIsometric")
     button(QtWidgets.QDialogButtonBox.Ok)
+
+
+def sketches():
+    """The outline and the board, together or alone, and the sections of the panel."""
+    Gui.activateWorkbench("CaseWorkbench")
+    Gui.getMainWindow().resize(1300, 1150)
+    doc = App.newDocument("GuiSketches")
+    doc.UndoMode = 1
+    made = {}
+    for name, x0, y0, wide, high, holes in (("Outline", 0, 0, 120, 90, 0), ("Board", 20, 15, 60, 40, 3.5), ("Far", 200, 0, 60, 40, 3.5)):
+        sk = made[name] = doc.addObject("Sketcher::SketchObject", name)
+        p = [App.Vector(x0 + x, y0 + y) for x, y in ((0, 0), (wide, 0), (wide, high), (0, high))]
+        sk.addGeometry([Part.LineSegment(p[i], p[(i + 1) % 4]) for i in range(4)])
+        for x, y in ((holes, holes), (wide - holes, holes), (wide - holes, high - holes), (holes, high - holes)) if holes else ():
+            sk.addGeometry(Part.Circle(App.Vector(x0 + x, y0 + y), App.Vector(0, 0, 1), 1.6))
+    doc.recompute()
+
+    def pick(name, sketch):
+        Gui.Selection.clearSelection()
+        Gui.Selection.addSelection(made[sketch])
+        field("Use" + name).click()
+        settle()
+
+    select_and_run(made["Outline"])
+    settle()
+    case = doc.SketchCase
+    expect(case.isValid() and case.Outline[0] == made["Outline"] and not case.Board and case.Layout == "No batteries", "without circles it is an empty case")
+    expect(field("Outline").text() == "Outline" and field("Board").text() == "none", f"the panel names them: {field('Outline').text()}, {field('Board').text()}")
+    expect(not field("SectionBoard").isVisible() and not field("SectionBatteries").isVisible() and not field("SectionTray").isVisible(), "no sections that it does not need")
+    expect(field("InsideHeight").isVisible() and field("CaseLength").isVisible() and not field("CaseLength").isEnabled() and not field("CaseWidth").isEnabled(), "its size follows the outline")
+    shot("sketch_empty", "viewIsometric")
+    field("Layout").setCurrentText("Stacked")
+    settle()
+    expect(case.isValid() and doc.Tray.Tip.InUse and field("SectionTray").isVisible() and not field("SectionBoard").isVisible(), f"a tray without a board {case.getStatusString()}")
+    shot("sketch_tray", "viewIsometric")
+    pick("Board", "Board")
+    expect(case.isValid() and field("SectionBoard").isVisible() and not field("InsideHeight").isVisible(), f"a board in it {case.getStatusString()}")
+    expect(case.Size.startswith("124.0 x 94.0"), f"with the same size: {case.Size}")
+    choices = field("Layout")
+    usable = {choices.itemText(i) for i in range(choices.count()) if choices.model().item(i).isEnabled()}
+    expect(usable == {"Stacked", "Side by side, one lid", "No batteries"}, f"layouts: {usable}")
+    choices.setCurrentText("Side by side, one lid")
+    settle()
+    expect(case.isValid() and case.Size.startswith("124.0 x 94.0"), f"batteries beside it {case.getStatusString()} {case.TrayAt}")
+    shot("sketch_beside", "viewIsometric")
+    pick("Board", "Far")
+    expect(not case.isValid() and "inside the outline" in case.getStatusString(), f"not one elsewhere: {case.getStatusString()}")
+    field("ClearOutline").click()
+    settle()
+    expect(case.isValid() and field("Outline").text() == "automatic" and field("CaseLength").isEnabled(), "unless the outline is automatic")
+    pick("Outline", "Far")
+    choices.setCurrentText("No batteries")
+    settle()
+    expect(case.isValid() and case.Outline == case.Board and case.Size.startswith("64.0 x 44.0"), f"the same sketch for both {case.getStatusString()} {case.Size}")
+    Gui.Selection.clearSelection()
+    Gui.Selection.addSelection(doc.TopOutline)
+    field("UseBoard").click()
+    expect("first" in field("Board").text() and case.Board[0] == made["Far"], "not a sketch of the case itself")
+
+    section = field("SectionCase")
+    section.button.click()
+    wait(50)
+    expect(not field("CaseLength").isVisible() and section.button.isVisible(), "a section folds away")
+    button(QtWidgets.QDialogButtonBox.Ok)
+    panels_edit(case)
+    expect(not field("CaseLength").isVisible(), "and stays so")
+    field("SectionCase").button.click()
+    wait(50)
+    expect(field("CaseLength").isVisible(), "until it is opened again")
+    button(QtWidgets.QDialogButtonBox.Ok)
+    select_and_run(made["Board"])
+    settle()
+    board = doc.SketchCase001
+    expect(board.isValid() and board.Board and not board.Outline and board.Layout == "Stacked", "with circles it is a board, with batteries")
+    button(QtWidgets.QDialogButtonBox.Cancel)
+
+
+def panels_edit(obj):
+    obj.ViewObject.Proxy.doubleClicked(obj.ViewObject)
+    wait(300)
 
 
 def board_cases():
@@ -286,9 +366,9 @@ def board_cases():
     doc.UndoMode = 1
     Gui.Selection.clearSelection()
     Gui.Selection.addSelection(sk)
-    Gui.runCommand("BoardCase_Create")
+    Gui.runCommand("SketchCase_Create")
     wait(500)
-    case = doc.BoardCase
+    case = doc.SketchCase
     expect(bool(Gui.Control.activeDialog()) and case.isValid(), "command opens the panel")
     expect(not field("TrayX").isVisible() and field("InsertHole").isVisible() and not field("LatchCount").isVisible(), "only fields in use are shown")
     shot("board", "viewIsometric")
@@ -421,7 +501,7 @@ def defaults():
 
 
 def cut_open():
-    from freecad.snapfitcase import board_case
+    from freecad.snapfitcase import sketch_case
     from freecad.snapfitcase.geometry import cutouts
 
     Gui.getMainWindow().resize(1300, 1150)
@@ -434,7 +514,7 @@ def cut_open():
     for x, y in ((3.5, 3.5), (66.5, 3.5), (66.5, 46.5), (3.5, 46.5)):
         sk.addGeometry(Part.Circle(App.Vector(x, y), App.Vector(0, 0, 1), 1.6))
     doc.recompute()
-    case = board_case.create(doc, sk)
+    case = sketch_case.create(doc, sk)
     case.BoardToBottom = 16
     doc.recompute()
     wait(600)
@@ -528,7 +608,7 @@ def cut_open():
 
 
 def ready_made():
-    from freecad.snapfitcase import board_case
+    from freecad.snapfitcase import sketch_case
 
     Gui.getMainWindow().resize(1300, 1150)
     doc = App.newDocument("GuiPresets")
@@ -540,7 +620,7 @@ def ready_made():
     for x, y in ((3.5, 3.5), (66.5, 3.5), (66.5, 46.5), (3.5, 46.5)):
         sk.addGeometry(Part.Circle(App.Vector(x, y), App.Vector(0, 0, 1), 1.6))
     doc.recompute()
-    case = board_case.create(doc, sk)
+    case = sketch_case.create(doc, sk)
     case.BoardToBottom = 16
     doc.recompute()
     wait(600)
@@ -554,7 +634,7 @@ def ready_made():
     faces = [i for i, f in enumerate(doc.Base.Shape.Faces, 1) if f.Surface.TypeId == "Part::GeomPlane" and f.normalAt(0, 0).x > 0.99]
     side = max(faces, key=lambda i: doc.Base.Shape.Faces[i - 1].Area * (doc.Base.Shape.Faces[i - 1].CenterOfMass.x > 60))
     # As a click in the 3D view does it: a face, by its path through the assembly
-    Gui.Selection.addSelection(doc.Name, "BoardAssembly", f"Base.BaseShell.Face{side}")
+    Gui.Selection.addSelection(doc.Name, "CaseAssembly", f"Base.BaseShell.Face{side}")
     expect(command.isActive(), "for a face picked in the assembly")
     Gui.runCommand("CasePreset_Create")
     wait(500)
@@ -656,8 +736,10 @@ def rain_covers():
 
 def main():
     faulthandler.dump_traceback_later(150, file=log)
+    for title in ("Contacts", "Printing"):  # which are folded away at first
+        App.ParamGet("User parameter:BaseApp/Preferences/Mod/SnapFitCase/FoldedSections").SetBool(title, False)
     try:
-        {"batteries": battery_cases, "closures": closures, "outline": outline_closures, "boards": board_cases, "openings": cut_open, "defaults": defaults, "presets": ready_made, "covers": rain_covers}.get(os.environ.get("PART"), run)()
+        {"batteries": battery_cases, "closures": battery_closures, "outline": outline_closures, "sketches": sketches, "boards": board_cases, "openings": cut_open, "defaults": defaults, "presets": ready_made, "covers": rain_covers}.get(os.environ.get("PART"), run)()
     except Exception:
         say("FAIL crashed\n" + traceback.format_exc())
     faulthandler.cancel_dump_traceback_later()

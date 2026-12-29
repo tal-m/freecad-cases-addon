@@ -7,25 +7,34 @@ next to the board's case, and a web joins the bases.  Wires go through the wall 
 
 The batteries have their own frame, in which their wires leave at the left.  They run along the
 board, with their front to it, or toward it, with their left end to it.
+
+In a given outline the batteries go where there is room for them on that side of the board.
 """
 
 import math
 from dataclasses import dataclass, replace
 
+import numpy as np
+
 import FreeCAD as App
 import Part
 
-from . import battery_case, battery_inside, board_faces, board_rim
+from . import battery_case, battery_inside, enclosure
 from .batteries import OPEN
 from .battery_layout import Layout
 from .battery_plan import levels as battery_levels
-from .board_parts import BESIDE_BOARD, base_and_lid, beneath_note, contents, edge_notes, hardware, length_notes, post, post_holes
+from .board_parts import (
+    BESIDE_BOARD, base_and_lid, beneath_note, contents, edge_notes, hardware, length_notes, post, post_holes, space_for_posts,
+)
+from .board_shape import filled, room_around
 from .boards import ONE_LID, POSTS, SIDES, Fixing
-from .outline import Rect, rect_around
-from .solids import FAR, UP, V, block, finished, need, need_split, placeholder, round_up, turned
+from .outline import Rect, Sampled, rect_around
+from .solids import UP, V, CaseError, block, finished, need_split, round_up, turned
 
 ORDER = ("Right", "Left", "Back", "Front")  # among equally small cases
 NEARLY = 6.0  # do away with a smaller difference in width
+STEP = 0.5  # of the search in a given outline, or more in a large one
+SLACK = 0.05  # there between the batteries' space and the walls
 
 
 @dataclass
@@ -72,7 +81,12 @@ class Spot:
         return rect.grown(by * (out.x > 0), by * (out.x < 0), by * (out.y > 0), by * (out.y < 0))
 
 
-def build(outline, holes, p, named, result):
+def fits_beside_lid(shell):
+    """Whether this closure leaves the side free where the lid for the batteries is."""
+    return not (shell.clips or shell.cover or shell.sideways)
+
+
+def build(drawing, p, result):
     n, shell = p.shell.nozzle, p.shell
     cells = replace(
         p.cells, side=shell.side, bottom=shell.bottom, floor=shell.bottom, top=shell.top, gasket=0.0, tab_length=0.0, wire_hole=0.0,
@@ -83,40 +97,46 @@ def build(outline, holes, p, named, result):
         nut_clearance=shell.nut_clearance,
     )
     p = replace(p, route=POSTS, holder=0.0, cells=replace(cells, closure=OPEN, side=max(1.2, 3 * n)) if p.layout == ONE_LID else cells)
-    result.fixings = [Fixing(hole, p) for hole in holes]
-    box, room = outline.BoundBox, shell.clearance + BESIDE_BOARD
-    board = Rect(box.XMin, box.XMax, box.YMin, box.YMax).grown(room, room, room, room)
-    layout = _OneLid if p.layout == ONE_LID else _TwoLids
+    result.fixings = [Fixing(hole, p) for hole in drawing.holes]
+    layout = _InOutline if drawing.outline else _OneLid if p.layout == ONE_LID else _TwoLids
     spots = [Spot(side, toward) for toward in (False, True) for side in ORDER if p.battery_side in ("", side) and p.toward in (None, toward)]
-    # The first of the smallest
-    boxes = {}
-    made = min((layout(p, spot, board, boxes) for spot in spots), key=lambda q: round(q.whole.wide * q.whole.high, 1))
+    made = _smallest(layout, p, drawing, spots, result.fixings)
     spot = made.spot
     result.battery_side, result.toward, result.rotation = spot.side, spot.toward, spot.rotation
     needs = made.build(result)
-    result.outer, result.turn, result.layout, result.cells = made.outer, made.turn, made.lay, made.cells
+    result.turn, result.layout, result.cells = made.turn, made.lay, made.cells
 
-    middle, own = outline.BoundBox.Center, result.turn.Base
+    middle, own = drawing.middle, result.turn.Base
     result.offset = own.x - middle.x, own.y - middle.y
-    result.tray, result.spacers = placeholder(), Part.makeCompound([])
     result.contacts = battery_case.contacts(p.cells, made.lay)
-    result.contents = contents(p, outline, battery_inside.contents(made.cells, made.lay), result.fixings, result)
-    result.size = made.whole.wide, made.whole.high, made.roof - shell.bed
+    result.contents = contents(p, drawing.board, battery_inside.contents(made.cells, made.lay), result.fixings, result)
     result.hardware = hardware(result.fixings, *needs)
-    notes = [*length_notes(p, result.fixings), beneath_note(p, result.fixings), *edge_notes(p, outline, result.fixings, made.compartment)]
+    notes = [*length_notes(p, result.fixings), beneath_note(p, result.fixings), *edge_notes(p, drawing.board, result.fixings, made.compartment)]
     result.warnings += [note for note in notes if note]
-    result.faces = board_faces.faces(outline, named, holes, p, result)
-    return result
+    return p
+
+
+def _smallest(layout, p, drawing, spots, fixings):
+    """The first of the smallest of a layout, and in a given outline the one with the batteries closest to the board."""
+    made, boxes, problem = [], {}, None
+    for spot in spots:
+        try:
+            made.append(layout(p, spot, drawing, fixings, boxes))
+        except CaseError as exc:
+            problem = exc
+    if not made:
+        raise problem
+    return min(made, key=lambda q: (round(q.whole.wide * q.whole.high, 1), q.apart))
 
 
 class _Beside:
     """What both layouts have in common."""
 
-    def __init__(self, p, spot, board):
-        self.p, self.spot, self.board, self.room, self.shell = p, spot, board, board, p.shell
+    apart = 0.0  # how far the batteries are from the board, if that varies
 
-    def _skin(self, hollow):
-        return board_rim.skin(hollow, self.shell)
+    def __init__(self, p, spot, drawing, fixings):
+        self.p, self.spot, self.drawing, self.fixings, self.shell = p, spot, drawing, fixings, p.shell
+        self.board = self.room = rect_around(drawing.board).around(p.shell.clearance + BESIDE_BOARD)
 
     def _leave_free(self, *more):
         """Tell the posts of the lid what is inside, besides the board."""
@@ -125,10 +145,7 @@ class _Beside:
 
     def _outside(self, hollow):
         """Of the walls around this, without what stands out for the closure."""
-        return self._skin(hollow).grown(*(self.shell.side,) * 4)
-
-    def _base_and_lid(self, shell):
-        return board_rim.build(self.hollow, shell)
+        return enclosure.outside(hollow, self.shell)
 
     def _with_posts(self, base, result, adds=(), cuts=(), passage=None):
         """The base with the posts, which must not reach into the bay of the batteries, or stand in the wires' way."""
@@ -136,8 +153,8 @@ class _Beside:
         carries = lambda side, bracket: side != self.spot.side or (
             self._wall_beside(bracket) and not (passage and bracket.common(passage).Volume > 0.01)
         )
-        p, r = self.p, self.compartment.grown(*(min(self.p.shell.side, self.p.cells.side) / 3,) * 4)
-        limits = block(r.x0, r.x1, r.y0, r.y1, -FAR, FAR)
+        p = self.p
+        limits = space_for_posts(self.compartment, p.shell, result.shell.parting, min(p.shell.side, p.cells.side) / 3)
         posts = [post(p, f, self.compartment, carries).common(limits) for f in result.fixings]
         holes = [cut for f in result.fixings for cut in post_holes(p, f, self.compartment)]
         return finished(base.fuse([*adds, *posts]).cut([*cuts, *holes]), "base")
@@ -219,8 +236,8 @@ class _Beside:
 
 
 class _OneLid(_Beside):
-    def __init__(self, p, spot, board, _boxes):
-        super().__init__(p, spot, board)
+    def __init__(self, p, spot, drawing, fixings, _boxes):
+        super().__init__(p, spot, drawing, fixings)
         self.cells, self.warnings = p.cells, []
         self.lay = Layout(self.cells, self.warnings)
         self._arrange()
@@ -231,8 +248,7 @@ class _OneLid(_Beside):
         wall, own = self.cells.side, self.lay.inside
         board = spot.widened(self.board, spot.width(own.turned(spot.turn())))
         least = self._around(board)
-        if p.shell.in_walls:  # the hinge must stay at one side while the case grows
-            self.shell = replace(self.shell, hinge_angle=board_rim.hinge_angle(least, p.shell))
+        self.shell = enclosure.pinned(least, self.shell)
         least = self._outside(least)
         full = least.at_least(p.length_total, p.width_total)
         more = full.wide - least.wide, full.high - least.high
@@ -244,7 +260,7 @@ class _OneLid(_Beside):
 
     def _leave_free(self, *more):
         super()._leave_free(*more)
-        self.whole = self.outer = self._outside(self.hollow)
+        self.whole = self._outside(self.hollow)
 
     def _around(self, board):
         """The hollow for this room for the board."""
@@ -259,13 +275,12 @@ class _OneLid(_Beside):
         passage = self._passage(cells.side, aside, top) if lay.channels else None
         if passage:
             self._leave_free(rect_around(passage))
-        result.inside, result.main = self.hollow, self._skin(self.hollow)
+        self._set_room(result)
         split = p.split or max(top, p.below + p.thickness)
         if split < top - 1e-6:
             result.warnings.append(f"Split height cannot be {split:g} mm; {round_up(top):.2f} mm is the least with these parameters.")
             split = top
-        needs = [base_and_lid(self._base_and_lid, self.shell, split, max(lay.ceiling, p.under), p, result)]
-        self.roof = result.shell.roof
+        needs = [base_and_lid(self.hollow, self.shell, split, max(lay.ceiling, p.under), p, result)]
         result.warnings += self.warnings
         if cells.parallel and cells.count > 1:
             result.warnings.append(battery_case.PARALLEL)
@@ -276,9 +291,14 @@ class _OneLid(_Beside):
         self.bay = walls.BoundBox
         result.base = self._with_posts(result.base, result, [turned(solid, self.turn), walls], cuts, passage)
         bars = self._bars(result.shell)
-        if bars:
+        if bars and (result.shell.sideways or result.shell.lidless):
+            result.warnings.append("With this closure nothing on the lid keeps the batteries down.")
+        elif bars:
             result.lid = finished(result.lid.fuse(bars), "lid")
         return needs
+
+    def _set_room(self, result):
+        result.inside = self.hollow
 
     def _wall_beside(self, bracket):
         box, sideways = bracket.BoundBox, SIDES[self.spot.side].x
@@ -286,16 +306,18 @@ class _OneLid(_Beside):
         return ends[2] <= ends[0] and ends[1] <= ends[3] and box.ZMax <= self.bay.ZMax + 1e-6
 
     def _walls(self, top):
-        """Around the batteries, where the case has none; a narrow gap beside them is filled."""
-        r, wall = self.hollow, self.cells.side
-        own = self.lay.inside.turned(self.turn)
-        gap = (self.spot.width(r) - self.spot.width(own)) / 2
+        """Around the batteries, where the case has none."""
+        own, low = self.lay.inside.turned(self.turn), self.p.shell.bed / 2
+        # They merge with the case's own walls.
+        return filled(self._bay(own), 0, low, top).common(filled(self.hollow, 0.2, low, top)).cut(filled(own, 0, 0, top + 1))
+
+    def _bay(self, own):
+        """The batteries' Rect with the walls; a narrow gap beside it is filled."""
+        wall = self.cells.side
+        gap = (self.spot.width(self.hollow) - self.spot.width(own)) / 2
         beside = gap + 0.2 if gap < NEARLY / 2 else wall
         sides, high = (wall, wall), (beside, beside)
-        out = own.grown(*(sides + high if SIDES[self.spot.side].x else high + sides))
-        low, m = self.p.shell.bed / 2, 0.2  # merges with the case's own walls
-        whole = block(max(out.x0, r.x0 - m), min(out.x1, r.x1 + m), max(out.y0, r.y0 - m), min(out.y1, r.y1 + m), low, top)
-        return whole.cut(block(own.x0, own.x1, own.y0, own.y1, 0, top + 1))
+        return own.grown(*(sides + high if SIDES[self.spot.side].x else high + sides))
 
     def _bars(self, shell):
         """On the lid, across the batteries, to keep them down; they print standing up."""
@@ -311,21 +333,66 @@ class _OneLid(_Beside):
         ]
 
 
+class _InOutline(_OneLid):
+    """The same inside a given outline."""
+
+    def _arrange(self):
+        self.hollow = self.compartment = room_around(self.drawing, self.p, 0.0)
+        self.turn = self._place()
+        self.whole = self._outside(self.hollow)
+
+    def _place(self):
+        """Where the batteries are closest to the board."""
+        spot, wall, box = self.spot, self.cells.side, self.hollow.bounds
+        own, out, edge = self.lay.inside.turned(spot.turn()), SIDES[spot.side], Sampled(self.hollow.face)
+        step = max(STEP, max(box.wide, box.high) / 160)
+        spots = np.stack([a.ravel() for a in np.meshgrid(np.arange(box.x0, box.x1, step), np.arange(box.y0, box.y1, step), indexing="ij")], axis=1)
+        half = np.array((own.wide, own.high)) / 2
+        board = self.board.centre
+        # Beyond the board on its side, and clear of the posts, with the wires that may come out between
+        ahead = (spots - (board.x, board.y)) @ (out.x, out.y) - abs(half @ (out.x, out.y)) - abs(self.board.wide * out.x + self.board.high * out.y) / 2
+        good = ahead >= wall - 1e-6
+        for f in self.fixings:
+            beside = np.maximum(0, np.abs(spots - (f.hole.x, f.hole.y)) - half)
+            good &= np.hypot(*beside.T) >= wall + f.post + self.lay.duct
+        spots = spots[good]
+        spots = spots[edge.encloses(spots)] if len(spots) else spots
+        spots = spots[edge.clear_of(spots, 0.0, own.around(SLACK))] if len(spots) else spots
+        if not len(spots):
+            raise CaseError("There is no room for the batteries beside the board inside the outline.")
+        far = np.round(np.hypot(*(spots - (board.x, board.y)).T), 3)
+        best = int(np.argmin(far))
+        self.apart = float(far[best])
+        x, y = spots[best].tolist()
+        return spot.turn(x - own.centre.x, y - own.centre.y)
+
+    def _leave_free(self, *more):
+        """Posts for the lid stay outside a given outline."""
+
+    def _around_posts(self, far, result):
+        return 0.0  # they are clear of the batteries
+
+    def _set_room(self, result):
+        result.shape, result.inside = self.hollow, self.hollow.bounds
+
+    def _bay(self, own):
+        return own.around(self.cells.side)
+
+
 # --------------------------------------------------------------------------
 # Separate lids
 # --------------------------------------------------------------------------
 
 
 class _TwoLids(_Beside):
-    def __init__(self, p, spot, board, boxes):
+    def __init__(self, p, spot, drawing, fixings, boxes):
         """boxes: {toward: battery case} for those that were built already"""
-        super().__init__(p, spot, board)
+        super().__init__(p, spot, drawing, fixings)
         # The main lid has its hinge on a wall beside the batteries' side; there are two of those.
         out = SIDES[spot.side]
         angles = (90.0, 270.0) if out.x else (180.0, 0.0)
         clear = math.degrees(math.atan2(out.y, out.x))
         self.shell = shell = replace(p.shell, hinge_angle=angles[p.shell.hinge_side % 2], clear_side=clear)
-        need(not shell.clips, "There is no room for separate clips between the two lids; choose another closure.")
         # Hinges are on a side that is not next to the other half.
         self.cells = replace(p.cells, edge="Back" if spot.toward else "Left end", bare="Bottom")
         if spot.toward not in boxes:
@@ -400,21 +467,22 @@ class _TwoLids(_Beside):
         if passage:
             self._leave_free(rect_around(passage))
             self._find_outer()
-        result.inside, result.main = self.hollow, self._skin(self.hollow)
+        result.inside = self.hollow
         top = self.box.rim
 
         def web_top(made):
             """The halves are joined up to the battery's rim, but not where a snap lid's skirt is."""
             return min(top, made.shell.split_height, made.lid.BoundBox.ZMin - 0.5 if made.shell.snaps else top)
 
-        def build(shell):
-            made = self._base_and_lid(shell)
+        def build(room, shell):
+            made = enclosure.build(room, shell)
             need_split(max(self.passage_top, 2.0) - web_top(made), shell.split_height, "the wires below the lid")
             return made
 
-        needs = [base_and_lid(build, self.shell, p.split or max(top, p.below + p.thickness), p.under, p, result)]
+        needs = [base_and_lid(self.hollow, self.shell, p.split or max(top, p.below + p.thickness), p.under, p, result, build)]
         web = web_top(result)
-        self.roof = max(result.shell.roof, self.box.lid.BoundBox.ZMax)
+        roof = max(result.shell.roof, self.box.lid.BoundBox.ZMax)
+        result.outer, result.size = self.outer, (self.whole.wide, self.whole.high, roof - p.shell.bed)
         self._note_gaskets(result)
 
         result.base = self._with_posts(result.base, result, [turned(self.box.base, self.turn), self._web(web)], passage=passage)

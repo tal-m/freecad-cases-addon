@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""The closures that outline cases share with battery cases.
+"""The closures that cases from a sketch share with battery cases.
 
 Run with freecadcmd; CASES=rect,ell VARIANTS=slide,drawer to limit"""
 
@@ -14,9 +14,9 @@ import Part
 
 os.environ["HELPERS"] = "1"
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_geometry import BASE, OUTLINES, common, holding, moved, overhang, pinned, poly
+from test_geometry import BASE, OUTLINES, common, enclosed, holding, moved, overhang, pinned, poly
 
-from freecad.snapfitcase.geometry import outline_case
+from freecad.snapfitcase.geometry import enclosure
 from freecad.snapfitcase.geometry.outline import Outline
 from freecad.snapfitcase.geometry.screws import nut_size
 from freecad.snapfitcase.geometry.shell import Params
@@ -293,9 +293,9 @@ def check(name, wire, variant):
         if not ok:
             bad.append(text)
 
-    fits = outline_case.suits(Outline(wire), p)
+    fits = enclosure.suits(Outline(wire), p)
     try:
-        r = outline_case.build_high_enough(wire, p)
+        r = enclosed(wire, p)
     except CaseError as exc:
         if fits:
             print(f"FAIL {name} should fit: {exc}")

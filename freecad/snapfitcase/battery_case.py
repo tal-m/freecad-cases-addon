@@ -201,7 +201,7 @@ class CellCase(Case):
 
     def summary(self, obj):
         needs = "; ".join(filter(None, (obj.Contacts, obj.Hardware)))
-        return f"Size {obj.Size}. Needs {needs}. {obj.Notes}"
+        return f"Size {obj.Size}. {self.fastened(obj)}{f'Needs {needs}. ' if needs else ''}{obj.Notes}"
 
 
 def cells(obj):

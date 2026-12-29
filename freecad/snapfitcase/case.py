@@ -116,6 +116,10 @@ class Case(Proxy):
             return self.clip_name(obj) is not None
         return part != "Gasket" or obj.GasketThickness.Value > 0
 
+    def fastened(self, obj):
+        """What holds the lid, in words, if that is worth telling."""
+        return ""
+
     # For the panel
 
     def shown(self, obj):

@@ -13,14 +13,14 @@ import traceback
 import FreeCAD as App
 import FreeCADGui as Gui
 import Part
-from freecad.snapfitcase import battery_case, board_case, joints, outline_case
+from freecad.snapfitcase import battery_case, closures, joints, sketch_case
 from freecad.snapfitcase.geometry import batteries, boards
 from PySide import QtCore, QtGui, QtWidgets
 
 V = App.Vector
 OUT = os.environ.get("SHOTS", "/tmp")
 WHICH = os.environ.get("WHICH", "latch")
-KIND = {"snap": outline_case.SNAP, "clips": outline_case.CLIPS, "latch": outline_case.LATCHES, "spring": outline_case.SPRINGS}.get(WHICH)
+KIND = {"snap": closures.SNAP, "clips": closures.CLIPS, "latch": closures.LATCHES, "spring": closures.SPRINGS}.get(WHICH)
 TILT = os.environ.get("TILT", "") == "1"
 START = time.time()
 log = open(os.path.join(OUT, "gui.log"), "w")
@@ -90,15 +90,15 @@ def run():
     if TILT:
         sk.Placement = App.Placement(V(5, 6, 7), App.Rotation(V(1, 0, 0), 90))
     doc.recompute()
-    case = outline_case.create(doc, sk)
+    case = sketch_case.create(doc, sk)
     case.GasketThickness, case.Closure, case.LatchCount = 1.6, KIND, 2
     case.LatchStyle = "Pull lip"  # a flat one is pulled in below()
-    if KIND == outline_case.SPRINGS:
+    if KIND == closures.SPRINGS:
         case.HingeStyle = "Slots"
     doc.recompute()
     wait(500)  # the further clips are added by themselves
     links = [o for o in doc.Objects if o.TypeId == "App::Link"]
-    expect(len(links) == (case.TabCount - 1 if KIND in (outline_case.CLIPS, outline_case.LATCHES) else 0), f"{len(links)} copies")
+    expect(len(links) == (case.TabCount - 1 if KIND in (closures.CLIPS, closures.LATCHES) else 0), f"{len(links)} copies")
     expect(all(o.isValid() for o in doc.Objects), "everything is valid")
 
     def at(x, y, z):
@@ -126,11 +126,11 @@ def run():
 
     front = ((1, 0, 0), 70), ((0, 1, 0), -15)
     side = ((0, 0, 1), -60), ((1, 0, 0), 80)
-    Gui.ActiveDocument.setEdit(doc.SnapFitAssembly.Name)
+    Gui.ActiveDocument.setEdit(doc.CaseAssembly.Name)
     closed = App.Placement()
-    if KIND not in outline_case.HINGED:
+    if KIND not in closures.HINGED:
         look(*front)
-        y = doc.SnapFitCase.LidShape.BoundBox.YMin
+        y = doc.SketchCase.LidShape.BoundBox.YMin
 
         def height():
             m = move(doc.Lid, closed, doc.Base)
@@ -148,13 +148,13 @@ def run():
     doc.recompute()
     wait(200)
 
-    if KIND in (outline_case.CLIPS, outline_case.LATCHES):
-        carrier = doc.Lid if KIND == outline_case.LATCHES else doc.Base
+    if KIND in (closures.CLIPS, closures.LATCHES):
+        carrier = doc.Lid if KIND == closures.LATCHES else doc.Base
         home = case.ClipPlacement
         s = doc.Clip.Shape.copy()
         s.Placement = case.Frame.inverse().multiply(doc.Clip.Placement)
         box = s.BoundBox
-        if KIND == outline_case.CLIPS:
+        if KIND == closures.CLIPS:
             look(*front)
             x, y, z = box.Center.x, box.YMin, box.ZMin + 5
             off, on = drag(at(x, y, z), [at(x + 20, y, z), at(x - 20, y, z)], lambda: move(doc.Clip, home, carrier).Base.x, "clip")
@@ -211,7 +211,7 @@ def new_board():
     for x, y in ((3.5, 3.5), (66.5, 3.5), (66.5, 46.5), (3.5, 46.5)):
         sk.addGeometry(Part.Circle(V(x, y), V(0, 0, 1), 1.6))
     doc.recompute()
-    return board_case.create(doc, sk)
+    return sketch_case.create(doc, sk)
 
 
 def below():
@@ -219,7 +219,7 @@ def below():
     Gui.getMainWindow().resize(1300, 900)
     case = new_board()
     doc = case.Document
-    case.Closure = outline_case.LATCHES
+    case.Closure = closures.LATCHES
     joints.update(doc)
     wait(500)
     axis = case.Frame * case.ClipPlacement * case.ClipMotion
@@ -239,7 +239,7 @@ def below():
     wait(200)
     view.getCameraNode().height.setValue(150)
     wait(100)
-    Gui.ActiveDocument.setEdit(doc.BoardAssembly.Name)
+    Gui.ActiveDocument.setEdit(doc.CaseAssembly.Name)
     turned = lambda a: axis.multVec(App.Rotation(V(0, 0, 1), a).multVec(axis.inverse().multVec(grip)))
 
     def angle():
@@ -264,7 +264,7 @@ def beside():
     view.setCameraOrientation(App.Rotation(V(1, 0, 0), 20).Q)
     Gui.SendMsgToActiveView("ViewFit")
     wait(200)
-    Gui.ActiveDocument.setEdit(doc.BoardAssembly.Name)
+    Gui.ActiveDocument.setEdit(doc.CaseAssembly.Name)
     frame, box = case.Frame, case.BatteryLidShape.BoundBox
     at = lambda x: frame.multVec(V(box.Center.x + x, box.Center.y, box.ZMax))
     moved = lambda: (doc.BatteryLid.Placement.Base - frame.Base).x

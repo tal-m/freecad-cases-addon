@@ -18,10 +18,10 @@ import test_battery
 import test_board
 import test_closures
 import test_geometry
-from test_geometry import BASE, common, overhang, poly
+from test_geometry import BASE, common, enclosed, overhang, poly
 
 from freecad.snapfitcase import naming
-from freecad.snapfitcase.geometry import batteries, battery_case, board_case, boards, outline_case, screw_posts
+from freecad.snapfitcase.geometry import batteries, battery_case, boards, screw_posts, sketch_case
 from freecad.snapfitcase.geometry.edges import CHAMFER, FILLET, Edge
 from freecad.snapfitcase.geometry.outline import Outline, Rect
 from freecad.snapfitcase.geometry.shell import Params
@@ -83,12 +83,12 @@ def outlines():
 
 def outline(wire, more, edge, expect):
     p = Params(**{**BASE, **more})
-    plain, made = (outline_case.build_high_enough(wire, q) for q in (p, replace(p, bottom_edge=edge, top_edge=edge)))
+    plain, made = (enclosed(wire, q) for q in (p, replace(p, bottom_edge=edge, top_edge=edge)))
     where = {"Bottom": ("lid",)} if p.drawer else {"Bottom": ("base",)}
     if not p.lidless:
         where["Top"] = ("base", "lid") if p.slide else ("lid",)
     compare(plain, made, edge, Outline(wire).at(p.side).OuterWire.Length, where, expect, 0.6 if p.total_height <= 20 else 0.75)
-    names = naming.for_outline(made, made.shell, Outline(wire, rounding=p.rounding), [(f"g{i}", e) for i, e in enumerate(wire.Edges, 1)], skin=made.skin)
+    names = naming.for_enclosure(made, made.shell, Outline(wire, rounding=p.rounding), [(f"g{i}", e) for i, e in enumerate(wire.Edges, 1)])
     for n in ("base", "lid"):
         got = [k for k, v in names[n].items() if v.startswith("Face")]
         expect(len(got) == len(getattr(made, n).Faces), f"{n}: not all faces have names")
@@ -133,11 +133,10 @@ def on_boards():
 
 
 def board(where, sh, other, edge, expect):
-    wire, holes = where
-    named = [(f"g{i}", e) for i, e in enumerate(wire.Edges, 1)]
+    drawing = test_board.drawn(*where)
     p = boards.BoardParams(cells=test_battery.params("AA", count=2, channels=other.get("layout", boards.ALONE) != boards.ALONE), shell=test_board.shell(**sh), **other)
     q = replace(p, shell=replace(p.shell, bottom_edge=edge, top_edge=edge))
-    plain, made = board_case.build(wire, holes, p, named), board_case.build(wire, holes, q, named)
+    plain, made = sketch_case.build(drawing, p), sketch_case.build(drawing, q)
     x, y, _z = made.size
     notes = [w for w in made.warnings if w not in plain.warnings]
     if notes:  # limited by the heads of screws from below
@@ -148,7 +147,7 @@ def board(where, sh, other, edge, expect):
     compare(plain, made, edge, 2 * (x + y), {"Bottom": ("base",), "Top": ("lid",)}, expect, 0.35 if p.beside else 0.6)
     if made.battery_lid.Volume > 1.01:
         expect(plain.battery_lid.Volume - made.battery_lid.Volume > 20, "the battery lid has no edge")
-    names = naming.for_board(made, q)
+    names = naming.for_sketch_case(made, q)
     expect(all(sum(v.startswith("Face") for v in names[n].values()) == len(getattr(made, n).Faces) for n in ("base", "lid")), "not all faces have names")
 
 
@@ -156,7 +155,7 @@ def limits():
     def large(expect):
         for kind, bottom, top in ((FILLET, 3.35, 2.15), (CHAMFER, 2.05, 1.25)):
             edge = Edge(kind, 9.0)
-            r = outline_case.build_high_enough(RECT(), Params(**{**BASE, "cover": True, "bottom_edge": edge, "top_edge": edge}))
+            r = enclosed(RECT(), Params(**{**BASE, "cover": True, "bottom_edge": edge, "top_edge": edge}))
             got = [r.trimmed[end][1] - r.trimmed[end][0] for end in ("Bottom", "Top")]
             expect(abs(got[0] - bottom) < 0.06 and abs(got[1] - top) < 0.06 and sum("is limited to" in w for w in r.warnings) == 2, f"{kind}: {got} {r.warnings}")
             for name, z in (("base", -0.6), ("lid", 36.6)):  # nothing is cut open
@@ -165,9 +164,9 @@ def limits():
 
     def one(expect):
         edge = Edge(CHAMFER, 1.0)
-        r = outline_case.build_high_enough(RECT(), Params(**{**BASE, "bottom_edge": edge}))
+        r = enclosed(RECT(), Params(**{**BASE, "bottom_edge": edge}))
         expect(list(r.trimmed) == ["Bottom"] and not any("chamfer" in w for w in r.warnings), "only the base")
-        r = outline_case.build_high_enough(RECT(), Params(**{**BASE, "top_edge": edge}))
+        r = enclosed(RECT(), Params(**{**BASE, "top_edge": edge}))
         expect(list(r.trimmed) == ["Top"], "only the lid")
 
     yield "large", large
@@ -185,7 +184,7 @@ def posts():
 
 def at_corners(wire, more, expect):
     p = Params(**{**BASE, **more})
-    r = outline_case.build_high_enough(wire, p)
+    r = enclosed(wire, p)
     skin = r.skin or Outline(wire, rounding=p.rounding)
     for n, z0, z1 in (("base", p.bed - 1, p.split_height + 1), ("lid", p.parting - 1, p.roof + 1)):
         s = getattr(r, n)

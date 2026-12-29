@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""What a board case consists of in every layout: base and lid, posts for the board, what to look at, and notes."""
+"""What a case from a sketch consists of in every layout: base and lid, posts for the board, what to look at, and notes."""
 
 import math
 from collections import Counter
@@ -7,23 +7,25 @@ from dataclasses import replace
 
 import Part
 
-from . import clips, hinges, latches, screw_posts
-from .board_shape import to_edge
+from . import clips, enclosure, hinges, latches, screw_posts
+from .board_shape import filled, to_edge
 from .boards import NUT_BELOW, POSTS, SIDES, THROUGH, Wall
 from .outline import Outline
 from .screws import LENGTHS, bridged_hole, counted, nut_from_side
 from .shell import fitted
-from .solids import UP, V, cylinder, on_slope, round_up, shifted, solid_on
+from .solids import FAR, UP, V, cylinder, on_slope, round_up, shifted, solid_on
 
 
 def with_lid(shell, split, room):
     """The parameters of base and lid for this height of the base's rim, and at least this much room under the lid."""
+    if shell.full_height:
+        return replace(shell, total_height=room, split_height=max(shell.layer, room - shell.gasket))
     shell = replace(shell, split_height=split)
     parting = shell.parting
     total = max(room, parting + 6 * shell.nozzle + shell.clearance - shell.top + 0.1, parting + 0.5)
     if shell.hooks and shell.slots_inside:
         total = max(total, parting + hinges.Tongue(shell).crest - shell.top)
-    if shell.hooks and not (shell.spring or shell.inside_snap or shell.inside_spring):  # hung lower than the lid's edge if that is far up
+    if shell.latches:  # hung lower than the lid's edge if that is far up
         total, drop = latches.hang_beside(shell, total)
         shell = replace(shell, latch_drop=drop)
     elif shell.clips:
@@ -33,27 +35,39 @@ def with_lid(shell, split, room):
     return replace(shell, total_height=total)
 
 
-def base_and_lid(build, shell, split, room, p, result):
-    """build(their parameters), as high as the closure needs; its result goes into that of the case.
+def base_and_lid(room, shell, split, high, p, result, build=enclosure.build):
+    """build(room, their parameters), as high as the closure needs; its result goes into that of the case.
 
-    Returns the hardware for the lid."""
+    room: Rect or Outline of the hollow; high: what is needed under the lid.  Returns the hardware for the lid."""
 
-    room = max(room, p.height_total - shell.bottom - shell.top)
+    high = max(high, p.height_total - enclosure.height(replace(shell, total_height=0.0)))
 
     def grow(heights, more, total):
         return heights[0] + more, (max(heights[1], with_lid(shell, *heights).total_height) + total if total else heights[1])
 
-    made, low = fitted(lambda heights: build(with_lid(shell, *heights)), (split, room), grow)
-    least = made.shell.roof - made.shell.bed
+    made, low = fitted(lambda heights: build(room, with_lid(shell, *heights)), (split, high), grow)
+    least = enclosure.height(made.shell)
     if 0 < p.height_total < least - 0.005:
         result.warnings.append(f"The case height cannot be {p.height_total:g} mm; {least:.1f} mm is the least with these parameters.")
-    if p.split and made.shell.split_height > p.split + 1e-6 and low:
+    if p.split and low and not shell.full_height and made.shell.split_height > p.split + 1e-6:
         result.warnings.append(f"Split height cannot be {p.split:g} mm; {made.shell.split_height:.2f} mm is the least for {low.reason}.")
     for name, value in vars(made).items():
         if name not in ("warnings", "hardware"):
             setattr(result, name, value)
     result.warnings += made.warnings
+    result.outer = _walls_around(result)
     return made.hardware
+
+
+def _walls_around(result):
+    """The Rect of the walls; on the side of a drawer's front, that of the front."""
+    walls = result.main.around(result.shell.side)
+    if result.shell.drawer:
+        away, box = result.lid_motion.Rotation.multVec(UP) * -1, result.base.BoundBox
+        for name, edge, value in (("Left", "x0", box.XMin), ("Right", "x1", box.XMax), ("Front", "y0", box.YMin), ("Back", "y1", box.YMax)):
+            if SIDES[name].dot(away) > 0.999:
+                setattr(walls, edge, value)
+    return walls
 
 
 # --------------------------------------------------------------------------
@@ -108,6 +122,13 @@ def post(p, f, room, carries=lambda side, bracket: True):
     return column
 
 
+def space_for_posts(room, shell, wall, root=None):
+    """Where they may be: a little into the walls, up to this height, and clear of the other part above it.
+
+    root: how far into the walls, if not a third of them"""
+    return filled(room, root or shell.side / 3, -FAR, wall).fuse(filled(room, -shell.clearance, wall - 1, FAR))
+
+
 def post_holes(p, f, room):
     """For an insert in the top of the post, a nut from the side, or a screw head from below."""
     x, y, top = f.hole.x, f.hole.y, p.below + 1
@@ -130,11 +151,12 @@ def post_holes(p, f, room):
 # --------------------------------------------------------------------------
 
 
-def contents(p, outline, batteries, screws, result):
+def contents(p, board, batteries, screws, result):
     """The board, nuts below it, screws, batteries and contacts, in place.  batteries: in their own frame, or None."""
-    board = shifted(solid_on(outline, UP * p.thickness), 0, 0, p.below)
-    board = board.cut([cylinder(f.hole.x, f.hole.y, p.below - 1, p.below + p.thickness + 1, f.hole.diameter / 2) for f in result.fixings])
-    nuts = []
+    solids, nuts = [], []
+    if board:
+        plate = shifted(solid_on(board, UP * p.thickness), 0, 0, p.below)
+        solids.append(plate.cut([cylinder(f.hole.x, f.hole.y, p.below - 1, p.below + p.thickness + 1, f.hole.diameter / 2) for f in result.fixings]))
     if p.route == NUT_BELOW:
         for f in result.fixings:
             low = p.below - f.nut
@@ -142,14 +164,14 @@ def contents(p, outline, batteries, screws, result):
     held = [] if batteries is None else [batteries.copy()]
     for shape in held:
         shape.Placement = result.turn * shape.Placement
-    return Part.makeCompound([board, *nuts, *(screw.drawn() for screw in screws), *held])
+    return Part.makeCompound([*solids, *nuts, *(screw.drawn() for screw in screws), *held])
 
 
 def hardware(screws, for_latches, for_battery_lid=""):
     counts = Counter(("screw", f"M{f.d:g} x {f.length:g} mm") for f in screws) + Counter(f.part for f in screws)
     items = [counted(count, *item) for item, count in counts.items()]
     if for_latches:
-        items.append(f"for the lid {for_latches}")
+        items.append(f"for the lid {for_latches}" if items or for_battery_lid else for_latches)
     if for_battery_lid:
         items.append(f"for the battery lid {for_battery_lid}")
     return ", ".join(items)
@@ -180,19 +202,19 @@ def length_notes(p, fixings):
 
 
 def beneath_note(p, fixings):
-    tallest = max(f.beneath for f in fixings)
+    tallest = max((f.beneath for f in fixings), default=0.0)
     if not tallest or p.below >= tallest + 0.3 - 1e-6:
         return None
     what = f"screws and nuts stick out {tallest:.3g} mm below the board" if p.route == NUT_BELOW else f"screw heads are {tallest:.3g} mm high"
     return f"The {what}, too much for the {p.below:g} mm between the board and the bottom."
 
 
-def edge_notes(p, outline, fixings, room):
+def edge_notes(p, board, fixings, room):
     """room: Rect or Outline of the room for the board."""
     if p.shell.gasket > 0 and p.route == THROUGH:
         yield "The screw holes in the bottom are not sealed."
     for f in fixings:
-        if Part.Vertex(f.hole.x, f.hole.y, 0).distToShape(outline)[0] < max(f.head / 2, f.outer) - 1e-6:
+        if Part.Vertex(f.hole.x, f.hole.y, 0).distToShape(board)[0] < max(f.head / 2, f.outer) - 1e-6:
             yield f"The screw head or spacer at {f.hole} reaches beyond the board's outline."
             break
     for f in fixings:

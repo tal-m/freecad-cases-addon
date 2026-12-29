@@ -28,7 +28,7 @@ class Box:
     """What the closures are built from, in their frame: the hinge, or a drawer's front, is at the back."""
 
     p: BatteryParams
-    shared: Params  # for the code shared with the outline case
+    shared: Params  # for the code shared with cases from a sketch
     lay: Layout
     levels: Levels
     plan: Plan
@@ -37,7 +37,7 @@ class Box:
     cavity: Part.Shape
     dome: Part.Shape  # the hollow in the lid, or None
     result: Result
-    hollow: Outline = None  # for an outline case
+    hollow: Outline = None  # for a case from a sketch
     outline: Outline = None  # that the outside is one side wall from; the plan's shell is then around it
     front: tuple = ()  # (first, last x) of the straight part of the front
     back: tuple = ()

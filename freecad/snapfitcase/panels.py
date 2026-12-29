@@ -8,7 +8,13 @@ from PySide import QtCore, QtWidgets
 from . import joints, presets, rain_cover
 from .openings import Openings
 from .parameters import DISTANCE, has_formula, number
+from .preferences import PATH
 from .rain_cover import RainCover
+
+
+def depends_on(obj, case):
+    """Whether something is part of a case or cover, which cannot be made from itself."""
+    return obj == case or case in obj.OutListRecursive
 
 
 def connect(widget, signal, action):
@@ -49,6 +55,40 @@ def set_silently(widget, name, value):
     widget.blockSignals(False)
 
 
+class Section(QtWidgets.QWidget):
+    """Fields below a title that folds them away.  Whether they are is remembered."""
+
+    FOLDED = ("Contacts", "Printing")  # at first
+
+    def __init__(self, title):
+        super().__init__()
+        self.setObjectName("Section" + title.title().replace(" ", ""))
+        self.settings, self.title = App.ParamGet(PATH + "/FoldedSections"), title
+        self.button = QtWidgets.QToolButton()
+        self.button.setText(title)
+        self.button.setCheckable(True)
+        self.button.setAutoRaise(True)
+        self.button.setToolButtonStyle(QtCore.Qt.ToolButtonTextBesideIcon)
+        self.button.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)
+        self.button.setStyleSheet("QToolButton { font-weight: bold; text-align: left; }")
+        body = QtWidgets.QWidget()
+        self.rows = QtWidgets.QFormLayout(body)
+        layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self.button)
+        layout.addWidget(body)
+        self.body = body
+        self.button.toggled.connect(self.unfold)
+        self.button.setChecked(not self.settings.GetBool(title, title in self.FOLDED))
+        self.unfold(self.button.isChecked())
+        self.button.clicked.connect(lambda on: self.settings.SetBool(title, not on))
+
+    def unfold(self, on):
+        self.body.setVisible(on)
+        self.button.setArrowType(QtCore.Qt.DownArrow if on else QtCore.Qt.RightArrow)
+
+
 class CasePanel:
     """Edits a case live.  OK keeps the changes, Cancel undoes all of them."""
 
@@ -62,6 +102,9 @@ class CasePanel:
         layout.addWidget(self.message)
         self.inputs, self.groups = {}, {}
         self.rows, self.actual = {}, {}  # what is in the form for a parameter; labels with the actual sizes
+        self.sketches = {}  # labels with what is picked
+        for name in getattr(obj.Proxy, "SKETCHES", {}):
+            self.add_sketch(name)
         for p in obj.Proxy.PARAMETERS:
             self.inputs[p.name] = widget = self.field(p)
             widget.setToolTip(p.tip)
@@ -85,11 +128,52 @@ class CasePanel:
     # Fields
 
     def group(self, name):
+        """The rows of a Section."""
         if name not in self.groups:
-            box = QtWidgets.QGroupBox(name)
-            self.groups[name] = QtWidgets.QFormLayout(box)
-            self.form.layout().addWidget(box)
-        return self.groups[name]
+            self.groups[name] = Section(name)
+            self.form.layout().addWidget(self.groups[name])
+        return self.groups[name].rows
+
+    def add_sketch(self, name):
+        """A row to pick the outline or the board."""
+        label, _unset, tip = self.case.Proxy.SKETCHES[name]
+        self.sketches[name], row = self.picker(
+            name, tip, ("Use" + name, "Use selected", "Select a sketch, a flat face or closed edges, and click here", lambda: self.use_sketch(name)),
+            ("Clear" + name, "Clear", "Do without", lambda: self.set(name, None)),
+        )
+        self.group(self.case.Proxy.REVERSED[0]).addRow(label, row)
+        self.show_sketches()
+
+    @staticmethod
+    def picker(name, tip, *buttons):
+        """(label for what is picked in the 3D view, row with that and buttons).  buttons: (name, text, tip, action)"""
+        label, row = QtWidgets.QLabel(), QtWidgets.QWidget()
+        label.setObjectName(name)
+        label.setToolTip(tip)
+        layout = QtWidgets.QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(label, 1)
+        for key, text, about, action in buttons:
+            button = QtWidgets.QPushButton(text)
+            button.setObjectName(key)
+            button.setToolTip(about)
+            button.clicked.connect(lambda _checked=False, action=action: action())
+            layout.addWidget(button)
+        return label, row
+
+    def use_sketch(self, name):
+        picked = Gui.Selection.getSelectionEx()
+        if len(picked) == 1 and not depends_on(picked[0].Object, self.case):
+            obj = picked[0].Object
+            subs = [] if obj.isDerivedFrom("Sketcher::SketchObject") else list(picked[0].SubElementNames)
+            self.set(name, (obj, subs or [""]))
+        else:
+            self.sketches[name].setText("Select one sketch or face first")
+
+    def show_sketches(self):
+        for name, label in self.sketches.items():
+            link = getattr(self.case, name)
+            label.setText(", ".join([link[0].Label, *filter(None, link[1])]) if link else self.case.Proxy.SKETCHES[name][1])
 
     def field(self, p):
         widget, signal, value = make_field(p)
@@ -135,7 +219,7 @@ class CasePanel:
             self.inputs[name].setEnabled(on)
         for name, on in proxy.shown(self.case).items():
             if name in self.groups:
-                self.groups[name].parentWidget().setVisible(on)
+                self.groups[name].setVisible(on)
             else:
                 row = self.rows[name]
                 row.setVisible(on)
@@ -146,6 +230,7 @@ class CasePanel:
     def set(self, name, value):
         setattr(self.case, name, value)
         self.show_changes()
+        self.show_sketches()
         self.enable()
         self.timer.start()
 
@@ -235,15 +320,18 @@ class OpeningsPanel(CasePanel):
 
     def add_preset(self):
         """Fields for the ready-made sketch, above the others."""
-        box = QtWidgets.QGroupBox("Preset")
-        rows = QtWidgets.QFormLayout(box)
-        self.form.layout().insertWidget(1, box)
+        section = Section("Preset")
+        rows = section.rows
+        self.form.layout().insertWidget(1, section)
         rows.addRow("For", self.choice("Preset", list(presets.PRESETS), lambda text: self.redraw(name=text)))
         self.form.findChild(QtWidgets.QComboBox, "Preset").setToolTip("Draws the sketch again, so changes made in it are lost")
         for axis, value in zip("XY", presets.position(self.sketch)):
             self.place[axis] = widget = quantity_field(minimum=-9999.0, singleStep=0.5)
             widget.setObjectName("Preset" + axis)
-            widget.setToolTip("Seen from outside. On a board case, 0 is the origin of the board's sketch, on the side of the board that faces the bottom")
+            widget.setToolTip(
+                "Seen from outside. On a case from a sketch, 0 is the origin of that sketch, or of the board's; "
+                "for a board, on its side that faces the bottom"
+            )
             if value is None:
                 widget.setEnabled(False)  # placed in another way, in the sketch
             else:
@@ -288,27 +376,16 @@ class CoverPanel(CasePanel):
 
     def __init__(self, obj):
         super().__init__(obj)
-        self.direction = QtWidgets.QLabel()
-        self.direction.setObjectName("Direction")
-        row = QtWidgets.QWidget()
-        layout = QtWidgets.QHBoxLayout(row)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.direction, 1)
-        for name, text, tip, action in (
-            ("UseLine", "Use selected line", "Select a straight edge, or a line in a sketch, and click here", self.use_line),
+        self.direction, row = self.picker(
+            "Direction", "", ("UseLine", "Use selected line", "Select a straight edge, or a line in a sketch, and click here", self.use_line),
             ("UseVertical", "Vertical", "Slide the cover on from above", lambda: self.turn(None)),
-        ):
-            button = QtWidgets.QPushButton(text)
-            button.setObjectName(name)
-            button.setToolTip(tip)
-            button.clicked.connect(lambda _checked=False, action=action: action())
-            layout.addWidget(button)
+        )
         self.group(rain_cover.COVER).insertRow(0, "Direction", row)
         self.direction.setText(rain_cover.direction_text(obj))
 
     def use_line(self):
         line = rain_cover.picked_line(Gui.Selection.getSelectionEx())
-        if line and not rain_cover.is_own(self.case, line[0]):
+        if line and not depends_on(line[0], self.case):
             self.turn(line)
         else:
             self.direction.setText("Select a straight edge or a sketch first")

@@ -1,14 +1,16 @@
 # SPDX-License-Identifier: MIT
-"""A case around a circuit board with a battery tray above it.  For batteries beside it see board_beside,
-and for none board_alone.
+"""A case from a sketch: around an outline, a circuit board, or a board inside an outline, with batteries or without.
+
+This is the one with the batteries in a tray above the board, or above the free space in an empty case.
+For batteries beside the board see board_beside, and for none without_batteries.
 
 From the bottom up: the floor of the base, the board, loose spacers, the tray with the batteries,
 and the lid.  One screw per mounting hole clamps them, along one of the ROUTES.  Either board and
 tray are one unit, which stands on ribs in the base and is held down by spring fingers on the tray
 or by screws at the walls.  Or the board stands on posts in the base, and the same screws hold
-everything in the case.
+everything in the case.  A tray without a board is held like such a unit.
 
-The frame is that of the board's outline, with z = 0 on the floor inside the base.
+The frame is that of the drawing, with z = 0 on the floor inside the base.
 """
 
 from dataclasses import dataclass, replace
@@ -16,16 +18,16 @@ from dataclasses import dataclass, replace
 import FreeCAD as App
 import Part
 
-from . import board_alone, board_beside, board_faces, board_rim, board_shape, edges, tray, tray_place, tray_shape
+from . import board_beside, board_faces, board_shape, enclosure, tray, tray_place, tray_shape, without_batteries
 from .batteries import OPEN
 from .battery_layout import Layout
 from .battery_plan import levels as battery_levels
 from .board_parts import base_and_lid, beneath_note, contents, edge_notes, hardware, length_notes, post, post_holes
-from .boards import ALONE, THROUGH, BoardResult, Fixing
+from .boards import ALONE, STACKED, THROUGH, TWO_LIDS, UNIT, BoardResult, Fixing
 from .outline import Outline, Rect, rect_around
 from .screws import LENGTHS, SHELF, counted
 from .snaps import tooth
-from .solids import UP, V, CaseError, cylinder, finished, fused, need, need_not_negative, need_positive, on_slope, round_up, without
+from .solids import UP, V, CaseError, cylinder, finished, fused, need, need_not_negative, need_positive, on_slope, placeholder, round_up, without
 
 
 @dataclass
@@ -39,26 +41,54 @@ class Levels:
     ridge: float  # that they snap below, on the base
 
 
-def build(outline, holes, p, named=()):
-    """_build(), and then the edges."""
-    result = _build(outline, holes, p, named)
-    skin = Outline(None, (result.skin or result.shape or result.main.outline(p.shell.rounding)).at(p.shell.side))
+def build(drawing, p):
+    """The BoardResult for a Drawing."""
+    if not drawing.board:
+        p = replace(p, below=0.0, thickness=0.0, route=UNIT)
+    result = BoardResult(sides=drawing.edges, tray=placeholder(), spacers=Part.makeCompound([]), contents=Part.makeCompound([]))
+    _check(drawing, p, result)
+    builders = {STACKED: _stacked, ALONE: without_batteries.build}
+    p = builders.get(p.layout, board_beside.build)(drawing, p, result)
+    result.below = p.below
+    if not result.size:
+        whole = enclosure.outside(result.room, result.shell)
+        result.size = whole.wide, whole.high, enclosure.height(result.shell)
+    result.faces = board_faces.faces(drawing, p, result)
+
     ears = [*result.tabs, *result.hooks] if p.shell.hooks else []
     if result.battery_box and p.cells.hinged:
         ears += [replace(t, placement=result.turn * t.placement) for t in (*result.battery_box.tabs, *result.battery_box.hooks)]
-    edges.trim(result, p.shell, None if p.beside else skin, skin, ears)
+    enclosure.trim(result, whole=p.layout != TWO_LIDS, ears=ears)
     return result
 
 
-def _build(outline, holes, p, named):
-    """Build all parts.  outline: the board's edge in the XY plane, with the free space beside it.
-    named: [(name, edge)] of it, for the lines to refer to."""
-    result = BoardResult(below=p.below, named=named)
-    _check(p, holes, result)
-    if p.layout == ALONE:
-        return board_alone.build(outline, holes, p, named, result)
-    if p.beside:
-        return board_beside.build(outline, holes, p, named, result)
+def _check(drawing, p, result):
+    need(drawing.shape, "Choose a sketch for the outline or the board.")
+    need_positive(Side_wall_thickness=p.shell.side)
+    need_not_negative(
+        Insert_hole=p.insert_hole, Insert_length=p.insert_length, Screw_length=p.screw_length, Spacer_diameter=p.spacer,
+        Split_height=p.split, Case_length=p.length_total, Case_width=p.width_total, Case_height=p.height_total,
+        Holding_screw_diameter=p.holder, Screw_diameter=p.screw,
+        Nut_clearance=p.shell.nut_clearance,
+    )
+    need(p.floor >= 2 * p.shell.layer - 1e-6, "Tray thickness must be at least two layers.")
+    if p.layout == TWO_LIDS:
+        need(not drawing.outline, "With a separate battery lid the case is made of two boxes, so it cannot follow an outline.")
+        need(board_beside.fits_beside_lid(p.shell), "There is no room for this closure between the two lids; choose another one.")
+    if not drawing.board:
+        need_positive(Free_height=p.above)
+        need(not p.beside, "Batteries beside a board need one: choose a sketch for the board, or another layout.")
+        return
+    need_positive(Board_thickness=p.thickness, Board_to_bottom=p.below, Board_to_tray=p.above)
+    need(drawing.holes, "The board sketch needs a circle for each mounting hole.")
+    if len(drawing.holes) < 3:
+        result.warnings.append(f"The board has only {counted(len(drawing.holes), 'mounting hole')}, so it may tilt.")
+    if drawing.outline:
+        board = Outline(drawing.board).face
+        need(board.cut(Outline(drawing.outline).face).Area < 1e-3 * board.Area, "The board must be inside the outline.")
+
+
+def _stacked(drawing, p, result):
     n, shell = p.shell.nozzle, p.shell
     p = replace(
         p,
@@ -68,58 +98,40 @@ def _build(outline, holes, p, named):
         ),
     )
     lay = Layout(p.cells, [])  # its notes come with the tray below
-    fixings = [Fixing(hole, p) for hole in holes]
+    fixings = [Fixing(hole, p) for hole in drawing.holes]
     result.cells, result.layout, result.fixings = p.cells, lay, fixings
 
     sizes = tray_place.Sizes(p)
-    place, result.ribs, held = _in_shape(outline, p, sizes, lay, fixings, result) or tray_place.choose(p, sizes, lay, fixings, outline.BoundBox, result)
+    place, result.ribs, held = _in_shape(drawing, p, sizes, lay, result) or tray_place.choose(
+        p, sizes, lay, fixings, drawing.board.BoundBox, result
+    )
     if sizes.holder:
         result.holders = [sizes.holder.at(spot) for spot in held]
     else:
         result.fingers = held
     _note_position(p, place, result)
     result.rotation, result.offset, result.raised, result.inside = place.rotation, (place.x, place.y), place.needed, place.inside
-    centre, board = outline.BoundBox.Center, rect_around(outline)
+    centre = drawing.middle
     heights = _heights(p, sizes, lay, result)
     turn = App.Rotation(UP, place.rotation)
     result.turn = App.Placement(V(centre.x + place.x, centre.y + place.y, result.levels.floor) - turn.multVec(lay.inside.centre), turn)
 
-    shell = replace(shell, hinge_angle=place.hinge, contents=_contents(p, sizes, board, result), least_size=(p.length_total, p.width_total))
-    if result.shape:
-        shell = replace(p.shell, contents=None)
-    else:
-        result.main = board_rim.skin(place.inside, shell)
-    for_latches = base_and_lid(lambda q: board_rim.build(result.room, q), shell, *heights, p, result)
-    result.main = result.main or (result.skin or result.shape).bounds
-    result.outer = result.main.around(shell.side)
+    if not result.shape:
+        taken = _contents(p, sizes, rect_around(drawing.board), result)
+        shell = replace(place.shell, contents=taken, least_size=(p.length_total, p.width_total))
+    for_lid = base_and_lid(result.room, shell, *heights, p, result)
     adds, cuts = _in_base(p, sizes, result)
     result.base = finished(without(fused(result.base, adds), cuts), "base")
     screws = fixings + result.holders
     result.tray, batteries = tray.build(p, sizes, lay, screws, result)
     result.contacts = batteries.contacts
     result.warnings += batteries.warnings
-    _advise(p, outline, place, result)
+    _advise(p, drawing.board, place, result)
 
     result.spacers = Part.makeCompound([_spacer(p, f) for f in fixings])
-    result.contents = contents(p, outline, batteries.contents, screws, result)
-    result.size = result.outer.wide, result.outer.high, result.shell.roof - result.shell.bed
-    result.hardware = hardware(screws, for_latches)
-    result.faces = board_faces.faces(outline, named, holes, p, result)
-    return result
-
-
-def _check(p, holes, result):
-    need_positive(Board_thickness=p.thickness, Board_to_bottom=p.below, Board_to_tray=p.above, Side_wall_thickness=p.shell.side)
-    need_not_negative(
-        Insert_hole=p.insert_hole, Insert_length=p.insert_length, Screw_length=p.screw_length, Spacer_diameter=p.spacer,
-        Split_height=p.split, Case_length=p.length_total, Case_width=p.width_total, Case_height=p.height_total,
-        Holding_screw_diameter=p.holder, Screw_diameter=p.screw,
-        Nut_clearance=p.shell.nut_clearance,
-    )
-    need(p.floor >= 2 * p.shell.layer - 1e-6, "Tray thickness must be at least two layers.")
-    need(holes, "The board sketch needs a circle for each mounting hole.")
-    if len(holes) < 3:
-        result.warnings.append(f"The board has only {counted(len(holes), 'mounting hole')}, so it may tilt.")
+    result.contents = contents(p, drawing.board, batteries.contents, screws, result)
+    result.hardware = hardware(screws, for_lid)
+    return p
 
 
 def _contents(p, sizes, board, result):
@@ -135,21 +147,26 @@ def _contents(p, sizes, board, result):
     return taken
 
 
-def _in_shape(outline, p, sizes, lay, fixings, result):
-    """tray_shape.choose() in a hollow with the board's shape, or None if that is a rectangle or the batteries do not fit."""
-    board = board_shape.shape_of(outline)
-    if not board:
-        return None
-    found = None
+def _in_shape(drawing, p, sizes, lay, result):
+    """tray_shape.choose() in a hollow with the shape of the drawing, or None if the case is a rectangle.
+
+    That is so around a rectangular board, or if the batteries do not fit inside the shape of the board."""
+    fixings, given = result.fixings, drawing.outline is not None
+    beside = sizes.beside
+    if p.in_one and not given:
+        board = board_shape.shape_of(drawing.board)
+        beside += tray_shape.MAX_SAG if board and board.curved else 0.0
     try:
-        hollow = board_shape.around(board, sizes.beside + (tray_shape.MAX_SAG if p.in_one and board.curved else 0.0), p, (p.length_total, p.width_total))
-        found = tray_shape.choose(p, sizes, lay, fixings, hollow, outline.BoundBox.Center)
+        hollow = board_shape.room_around(drawing, p, beside)
+        if not hollow:
+            return None
+        found = tray_shape.choose(p, sizes, lay, fixings, hollow, drawing.middle, drawing.board if given else None)
     except CaseError:
-        pass  # too narrow somewhere
-    if found:
-        result.shape = hollow
-    else:
+        if given:
+            raise
         result.warnings.append("The batteries do not fit inside the board's shape, so the case is a rectangle around both.")
+        return None
+    result.shape = hollow
     return found
 
 
@@ -174,7 +191,7 @@ def _heights(p, sizes, lay, result):
     split = max(least, floor + lay.axis)
     if shell.hooks and (shell.slots or shell.slots_inside):
         split = max(split, walls + 0.2)  # as it opens, the lid's back tips inward
-    if p.split:
+    if p.split and not shell.full_height:
         if p.split < least - 1e-6:
             result.warnings.append(f"Split height cannot be {p.split:g} mm; {round_up(least):.2f} mm is the least with these parameters.")
         split = max(least, p.split)
@@ -228,12 +245,12 @@ def _spacer(p, f):
 # --------------------------------------------------------------------------
 
 
-def _advise(p, outline, place, result):
+def _advise(p, board, place, result):
     notes = [
         _raised_note(p, place, result.raised),
         *length_notes(p, result.fixings),
         beneath_note(p, result.fixings),
-        *edge_notes(p, outline, result.fixings, result.room),
+        *edge_notes(p, board, result.fixings, result.room),
         _tab_note(p, result),
     ]
     result.warnings += [note for note in notes if note]

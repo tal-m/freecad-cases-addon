@@ -11,10 +11,10 @@ from dataclasses import replace
 import FreeCAD as App
 import Part
 
-from freecad.snapfitcase.geometry import latches, outline_case, pivots, screws
+from freecad.snapfitcase.geometry import enclosure, latches, pivots, screws
 from freecad.snapfitcase.geometry.outline import Outline
 from freecad.snapfitcase.geometry.screws import nut_size, socket_head
-from freecad.snapfitcase.geometry.shell import Params
+from freecad.snapfitcase.geometry.shell import Params, fitted
 from freecad.snapfitcase.geometry.solids import CaseError, placed, wall_prism
 
 V = App.Vector
@@ -310,6 +310,16 @@ def bridges(shape, up, bed):
     return found
 
 
+def enclosed(wire, p):
+    """The finished Result around a wire, higher if the closure needs that."""
+    if p.full_height:
+        p = replace(p, split_height=max(0.0, p.total_height - p.gasket))
+    grow = lambda q, split, total: replace(q, split_height=q.split_height + split, total_height=q.total_height + total)
+    result, _low = fitted(lambda q: enclosure.build(Outline(wire), q), p, grow)
+    enclosure.trim(result)
+    return result
+
+
 def overhang(shape, up):
     """Area of faces steeper than 45 degrees that are not on the bed.
 
@@ -397,7 +407,7 @@ def check(name, wire, variant):
 
 def faults(p, name, wire):
     t0 = time.time()
-    r = outline_case.build(wire, p)
+    r = enclosure.build(Outline(wire), p)
     took = time.time() - t0
     bad = []
 

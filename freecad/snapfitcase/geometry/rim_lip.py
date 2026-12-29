@@ -64,7 +64,8 @@ def build(outline, p, result):
             wider.append(aside(math.copysign(abs(least) - c, least)))
         recess = recess.fuse(wider)
         lip, recess = lip.cut(hinge.behind(0.0)), recess.cut(hinge.behind(c))
-    lip, recess = without(lip, _around(gaps, 2 * c + 0.1)), without(recess, _around(gaps, c))
+    filled = _around(gaps, c)  # where the lid has no recess, so that there can be no lip either
+    lip, recess = without(lip, filled + _around(gaps, 2 * c + 0.1)), without(recess, filled)
     pieces = [q for q in lip.Solids if q.Volume > 2 * p.nozzle * width * height]  # not crumbs
     if pieces:
         result.base, result.lid = result.base.fuse(pieces), result.lid.cut(recess)
@@ -90,7 +91,14 @@ def _tall(solid, z, height):
 
 def _around(gaps, more):
     """What is less than about this far from them."""
-    return [shifted(q, x * more, y * more) for q in gaps for x, y in product((-1, 0, 1), repeat=2)]
+    found = []
+    for q in gaps:
+        b = q.BoundBox
+        if min(b.XLength, b.YLength) < more:  # copies of it would not touch each other
+            found.append(block(b.XMin - more, b.XMax + more, b.YMin - more, b.YMax + more, b.ZMin, b.ZMax))
+        else:
+            found += [shifted(q, x * more, y * more) for x, y in product((-1, 0, 1), repeat=2)]
+    return found
 
 
 class _Hinge:

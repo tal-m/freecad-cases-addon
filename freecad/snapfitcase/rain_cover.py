@@ -195,11 +195,6 @@ def picked_line(selection):
     return None
 
 
-def is_own(cover, obj):
-    """Whether something is part of the cover, which cannot depend on itself."""
-    return obj == cover or cover in obj.OutListRecursive
-
-
 def whole(obj):
     """The Body, if a feature inside it was picked."""
     group = obj.getParentGeoFeatureGroup()

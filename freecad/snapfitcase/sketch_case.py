@@ -1,37 +1,38 @@
 # SPDX-License-Identifier: MIT
-"""The parametric board case: a circuit board with batteries above or beside it, or none, in one box."""
+"""The parametric case from sketches: around an outline, a circuit board, or a board inside an outline.
+
+There may be batteries in it as well, above or beside the board."""
 
 import FreeCAD as App
 import Part
 
-from . import assembly, naming, parameters, source
+from . import assembly, faces, naming, parameters, source
 from .battery_case import CASE_LENGTH, CASE_WIDTH, CELL_FORMULAS, CELLS, CHANNELS, UNWIRED, WIRES, CellCase, cells, is_loading
-from .case import Proxy
-from .geometry import board_case, board_shape
-from .geometry.batteries import CLOSURES, COVER, HINGE_LATCH, HINGED, LIDLESS, SCREWED, SLIDE_SNAP, BatteryParams
-from .geometry.boards import ALONE, LAYOUTS, NUT_BELOW, ROUTES, STACKED, TWO_LIDS, UNIT, BoardParams, Hole
-from .geometry.cutouts import is_circle
-from .geometry.solids import V
-from .outline_case import SCREWS as MAIN_SCREWS
-from .outline_case import (
-    CLOSING, HINGE, INSIDE, LATCHES, PIVOT_PARAMETERS, SPLIT_HEIGHT, ShellCase, lid_screws, shell, unsuitable,
+from .closures import (
+    CLIPS, CLOSING, HINGE, LATCHES, PIVOT_PARAMETERS, SIDE, SLIDING, ShellCase, lid_screws, shell, unsuitable,
 )
-from .outline_case import CLOSURES as SHELL_CLOSURES
+from .geometry import board_shape, sketch_case
+from .geometry import batteries as ba
+from .geometry.batteries import COVER, OPEN, SLIDE_SNAP, BatteryParams
+from .geometry.boards import ALONE, LAYOUTS, NUT_BELOW, ONE_LID, ROUTES, STACKED, TWO_LIDS, UNIT, BoardParams, Drawing, Hole
+from .geometry.cutouts import is_circle
+from .geometry.outline import Outline
+from .geometry.solids import V, CaseError
 from .parameters import (
     DISTANCE, FASTENERS, HIDDEN, INSERT, INSERTS, NUT_CLEARANCE, NUTS, PINS, PRINTING, READ_ONLY, USUAL_INSERT, WALLS, Parameter,
 )
 
+GROUP = "Sketches"
 SNAPS, SCREWS = HOLDING = ["Snaps", "Screws"]
 AUTOMATIC, MANUAL = PLACING = ["Automatic", "Manual"]
 FILLS, LEAST = TRAY_SIZES = ["Fills the case", "As small as possible"]
-PLACES = {"Bottom": "Base", "Front": "Base", "Back": "Base", "Left": "Base", "Right": "Base", "Top": "Lid"}
 ON_LID, ON_BASE = STANDS = ["Lid (batteries below)", "Base (board below)"]
 IN_BASE, IN_LID = MOUNTS = ["Base", "Lid"]
 ANY = "Automatic"
 ALONG, TOWARD = "Along the board", "Toward the board"
 TRAY_TABS = "Tabs through bottom of tray"
 CONNECTIONS = [TRAY_TABS, CHANNELS, UNWIRED]
-BATTERY_LIDS = [SLIDE_SNAP, *(c for c in CLOSURES if c not in (SLIDE_SNAP, COVER, HINGE_LATCH, *LIDLESS))]
+BATTERY_LIDS = [SLIDE_SNAP, *(c for c in ba.CLOSURES if c not in (SLIDE_SNAP, COVER, ba.HINGE_LATCH, *ba.LIDLESS))]
 
 LAYOUT = [
     Parameter(
@@ -39,7 +40,7 @@ LAYOUT = [
         "Stacked: the batteries are in a tray above the board, for the smallest footprint. "
         "Side by side: they are next to the board, for a flat case without a tray. "
         "With a separate battery lid the board stays covered while you change batteries. "
-        "No batteries: only the board, on posts in the base or the lid",
+        "No batteries: an empty case, or only the board, on posts in the base or the lid",
     ),
     Parameter(
         "BoardFixedTo", "Layout", MOUNTS, "Board fixed to",
@@ -103,13 +104,13 @@ TRAY = [
     Parameter(
         "TrayPlacing", "Tray", PLACING, "Position",
         "Automatic: where the case is smallest, and then where the batteries are lowest. "
-        "In a case with the shape of the board, also at other angles. Manual: use the values below",
+        "In a case that follows a shape, also at other angles. Manual: use the values below",
     ),
     Parameter(
         "TrayRotation", "Tray", ["0", "90", "180", "270"], "Rotation (degrees)", "Direction of the batteries; 0 is along the sketch's X"
     ),
-    Parameter("TrayX", "Tray", 0.0, "Offset in X", "Centre of the tray from the centre of the board", DISTANCE),
-    Parameter("TrayY", "Tray", 0.0, "Offset in Y", "Centre of the tray from the centre of the board", DISTANCE),
+    Parameter("TrayX", "Tray", 0.0, "Offset in X", "Centre of the tray from the centre of the board, or of the outline if there is no board", DISTANCE),
+    Parameter("TrayY", "Tray", 0.0, "Offset in Y", "Centre of the tray from the centre of the board, or of the outline if there is no board", DISTANCE),
     Parameter(
         "TraySize", "Tray", TRAY_SIZES, "Size",
         "Fills the case: its floor covers the electronics. As small as possible: only around the batteries and the board's screws, "
@@ -119,9 +120,22 @@ TRAY = [
 ]
 
 
-class BoardCase(CellCase, ShellCase):
-    TITLE = "Board case"
-    REVERSED = "Board", "Bottom of the case on the other side of the sketch"  # group and label in the panel
+class SketchCase(CellCase, ShellCase):
+    TITLE = "Case"
+    # {property: (label in the panel, text while it is not set, tip)}
+    SKETCHES = {
+        "Outline": (
+            "Outline", "automatic",
+            "Sketch, flat face or closed edges with the inside of the walls, which the case then follows. "
+            "If it is not set, the case is as large as its contents need",
+        ),
+        "Board": (
+            "Board", "none",
+            "Sketch with the edge of a circuit board, including free space beside it, and a circle for each mounting hole. "
+            "If it is that of the outline too, the board is a shape in it around the circles, or else as large as the outline",
+        ),
+    }
+    REVERSED = GROUP, "Bottom of the case on the other side of the sketch"  # group and label in the panel
     SIZE = CellCase.SIZE + ", without what stands out for the closure"
     PARTS = (*CellCase.PARTS, "Tray", "BatteryLid")
     LIDS = ("Lid", "BatteryLid")
@@ -149,45 +163,50 @@ class BoardCase(CellCase, ShellCase):
             "With a separate battery lid, that part stays as low as it can be",
             step=1.0,
         ),
-        SPLIT_HEIGHT.but(
-            default=0.0, label="Split height (0 = automatic)", tip="Height of the base's rim above the inside of the bottom; 0 to choose one"
+        Parameter(
+            "InsideHeight", "Case", 30.0, "Inside height",
+            "Free height in a case without a board: from the bottom to the lid, or to the tray with the batteries",
         ),
+        Parameter("SplitHeight", "Case", 0.0, "Split height (0 = automatic)", "Height of the base's rim above the inside of the bottom; 0 to choose one"),
         *WALLS,
-        *parameters.changed(
-            CLOSING,
-            Closure=dict(
-                default=[*SHELL_CLOSURES, *INSIDE],
-                tip="Snap tabs on the lid, separate slide-on clips, a hinge on one side with latches or spring catches opposite, "
-                "or screws into posts at the corners, for a case that is rarely opened. "
-                "With the snaps or spring catches inside, nothing sticks out there, but the wall is 3 or 5 mm thicker",
-            ),
-            ScrewDiameter=dict(label="Latch and hinge screw diameter"),
-            ScrewLength=dict(label="Latch and hinge screw length"),
-        ),
+        *CLOSING,
         *PRINTING,
         NUT_CLEARANCE.but(group="Printing", tip=NUT_CLEARANCE.tip.replace("the nuts", "nuts")),
     ]
     FORMULAS = CELL_FORMULAS
-    ACTUAL = {"CaseLength": "ActualLength", "CaseWidth": "ActualWidth", "CaseHeight": "ActualHeight", "SplitHeight": "ActualSplitHeight"}
+    ACTUAL = {
+        "CaseLength": "ActualLength", "CaseWidth": "ActualWidth", "CaseHeight": "ActualHeight", "SplitHeight": "ActualSplitHeight",
+        "InsideHeight": "ActualInsideHeight",
+    }
 
     def actual(self, result):
-        return *result.size, result.shell.split_height
+        return *result.size, result.shell.split_height, result.levels.tray if result.levels else result.shell.total_height
 
     def add_properties(self, obj):
         add = obj.addProperty
-        add(
-            "App::PropertyLinkSubGlobal", "Source", "Board",
-            "Sketch with the board's outline, including free space beside it, and a circle for each mounting hole",
-        )
-        add("App::PropertyBool", "Reversed", "Board", "Turn the case over, so that its bottom is on the other side of the sketch")
+        for name, (_label, _unset, tip) in self.SKETCHES.items():
+            add("App::PropertyLinkSubGlobal", name, GROUP, tip)
+        add("App::PropertyBool", "Reversed", GROUP, "Turn the case over, so that its bottom is on the other side of the sketch")
         super().add_properties(obj)
-        add("App::PropertyString", "TrayAt", "Result", "Where the batteries are: their rotation, and the centre's distance from the board's", READ_ONLY)
-        for name in ("Frame", *(face + "Plane" for face in PLACES)):
+        add("App::PropertyString", "TrayAt", "Result", "Where the batteries are: rotation, and the middle's distance from the board's or outline's", READ_ONLY)
+        for name in ("Frame", *(face + "Plane" for face in faces.PLACES)):
             add("App::PropertyPlacement", name, "Internal", "", HIDDEN)
-        add("App::PropertyStringList", "Unsuitable", "Internal", "Choices that the board's shape has no sides for", HIDDEN)
+        add("App::PropertyStringList", "Unsuitable", "Internal", "Choices that the shape of the case has no sides for", HIDDEN)
 
     def unsuitable(self, obj):
-        return obj.Unsuitable
+        found = set(obj.Unsuitable)
+        if not obj.Board:
+            found |= {ONE_LID, TWO_LIDS}
+        if obj.Outline:
+            found.add(TWO_LIDS)
+        if obj.Layout == TWO_LIDS:
+            found |= {CLIPS, COVER, *SLIDING}  # they need the side where the batteries are
+        if obj.Board and obj.Layout == ALONE:
+            if obj.BoardFixedTo == IN_LID:
+                found |= {OPEN, *SLIDING, SIDE}
+            elif not self.sealable(obj):
+                found.add(IN_LID)
+        return found
 
     def uses(self, obj, part):
         if part == "Tray":
@@ -197,7 +216,7 @@ class BoardCase(CellCase, ShellCase):
         return super().uses(obj, part)
 
     def hinged(self, obj, lid="Lid"):
-        return obj.BatteryLidType in HINGED if lid == "BatteryLid" else super().hinged(obj)
+        return obj.BatteryLidType in ba.HINGED if lid == "BatteryLid" else super().hinged(obj)
 
     def clip_carrier(self, obj):
         if obj.Closure == LATCHES and obj.Layout == STACKED and obj.StandsOn == ON_LID:
@@ -205,14 +224,14 @@ class BoardCase(CellCase, ShellCase):
         return super().clip_carrier(obj)
 
     def screwed(self, obj):
-        return super().screwed(obj) or obj.Layout == TWO_LIDS and obj.BatteryLidType in SCREWED
+        return super().screwed(obj) or obj.Layout == TWO_LIDS and obj.BatteryLidType in ba.SCREWED
 
     def onChanged(self, obj, name):
         super().onChanged(obj, name)
         if name == "Layout" and "ContentsShape" in obj.PropertiesList and not is_loading(obj):
             # Without a tray there is nothing for the tabs to go through.
             now = obj.Connections
-            choices = CONNECTIONS if obj.Layout == STACKED else CONNECTIONS[1:]
+            choices = CONNECTIONS[1:] if obj.Layout in (ONE_LID, TWO_LIDS) else CONNECTIONS
             obj.Connections = choices
             obj.Connections = now if now in choices else CHANNELS
 
@@ -221,17 +240,19 @@ class BoardCase(CellCase, ShellCase):
         return obj.Connections == CHANNELS
 
     def shown(self, obj):
-        alone = obj.Layout == ALONE
+        board, alone = bool(obj.Board), obj.Layout == ALONE
         stacked, two_lids = obj.Layout == STACKED, obj.Layout == TWO_LIDS
-        in_one, nut_below = stacked and obj.BoardScrews in (UNIT, NUT_BELOW), stacked and obj.BoardScrews == NUT_BELOW
+        nut_below = board and stacked and obj.BoardScrews == NUT_BELOW
+        in_one = stacked and (not board or obj.BoardScrews in (UNIT, NUT_BELOW))
         held = in_one and obj.TrayHeldBy == SCREWS
-        main_hinge, manual = self.hinged(obj), obj.TrayPlacing == MANUAL
+        lid, main_hinge, manual = ShellCase.shown(self, obj), self.hinged(obj), obj.TrayPlacing == MANUAL
         any_hinge = main_hinge or two_lids and self.hinged(obj, "BatteryLid")
         pivots = obj.Closure == LATCHES or any_hinge and obj.HingeStyle == PINS
         return {
-            **ShellCase.shown(self, obj),
+            **lid,
             **CellCase.shown(self, obj),
-            "BoardFixedTo": alone,
+            "InsideHeight": not board,
+            "BoardFixedTo": alone and board,
             **dict.fromkeys(("Batteries", "Contacts"), not alone),
             "StandsOn": stacked and obj.Closure == LATCHES,
             **dict.fromkeys(("BatterySide", "BatteriesRun"), not stacked and not alone),
@@ -239,26 +260,31 @@ class BoardCase(CellCase, ShellCase):
             HINGE: any_hinge,  # for the hinge style
             **dict.fromkeys(PIVOT_PARAMETERS, pivots),
             "HingeSide": main_hinge,
-            "LatchCount": main_hinge and obj.Closure not in INSIDE,
-            **dict.fromkeys(("LidScrewCount", "LidScrewPlaces"), obj.Closure == MAIN_SCREWS),
-            "SnapEngagement": obj.Closure != MAIN_SCREWS or stacked or two_lids,
-            **dict.fromkeys(("TabWidth", "TabSpacing"), obj.Closure != MAIN_SCREWS or two_lids),
-            **dict.fromkeys(("Tray", "BoardScrews", "SpacerDiameter"), stacked),
+            "TopThickness": lid["TopThickness"] or two_lids,
+            "SnapEngagement": lid["SnapEngagement"] or stacked or two_lids,
+            **{name: lid[name] or two_lids for name in ("TabWidth", "TabSpacing")},
+            "NutClearance": pivots or self.screwed(obj) and obj.LidScrewInto == NUTS or board and obj.FastenWith == NUTS and not nut_below,
+            "Tray": stacked,
+            "Board": board or held,  # for the inserts
+            **dict.fromkeys(("BoardThickness", "BoardToBottom", "BoardToTray", "BoardScrewDiameter", "BoardScrewLength"), board),
+            **dict.fromkeys(("BoardScrews", "SpacerDiameter"), board and stacked),
             "WireDiameter": self.has_channels(obj),
             "ContactTabWidth": obj.Connections != UNWIRED,
             "ContactTabLength": stacked and obj.Connections == TRAY_TABS,
-            "FastenWith": not nut_below,
+            "FastenWith": board and not nut_below,
             "TrayHeldBy": in_one,
             "HoldingScrewDiameter": held,
-            **dict.fromkeys(("InsertHole", "InsertLength"), held or obj.FastenWith == INSERTS and not nut_below),
-            "NutClearance": pivots or self.screwed(obj) and obj.LidScrewInto == NUTS or obj.FastenWith == NUTS and not nut_below,
+            **dict.fromkeys(("InsertHole", "InsertLength"), held or board and obj.FastenWith == INSERTS and not nut_below),
             **dict.fromkeys(("TrayRotation", "TrayX", "TrayY"), manual),
         }
+
+    def enabled(self, obj):
+        return {**super().enabled(obj), **dict.fromkeys(("CaseLength", "CaseWidth"), not obj.Outline)}
 
     def params(self, obj):
         shown = self.shown(obj)
         screws = lid_screws(obj)
-        if obj.BatteryLidType not in SCREWED:
+        if obj.BatteryLidType not in ba.SCREWED:
             screws["screw"] = obj.ScrewDiameter.Value  # that of a hinge
         batteries = BatteryParams(
             **cells(obj),
@@ -268,10 +294,11 @@ class BoardCase(CellCase, ShellCase):
         )
         return BoardParams(
             cells=batteries,
-            shell=shell(obj, total_height=0.0, split_height=0.0, latch_on_base=self.clip_carrier(obj) == "Base"),
+            shell=shell(obj, latch_on_base=self.clip_carrier(obj) == "Base"),
             **parameters.values(
-                obj, thickness="BoardThickness", below="BoardToBottom", above="BoardToTray", floor="TrayThickness", route="BoardScrews",
-                insert_hole="InsertHole", insert_length="InsertLength", screw="BoardScrewDiameter", screw_length="BoardScrewLength", spacer="SpacerDiameter",
+                obj, thickness="BoardThickness", below="BoardToBottom", above="BoardToTray" if obj.Board else "InsideHeight",
+                floor="TrayThickness", route="BoardScrews", insert_hole="InsertHole", insert_length="InsertLength",
+                screw="BoardScrewDiameter", screw_length="BoardScrewLength", spacer="SpacerDiameter",
                 split="SplitHeight", length_total="CaseLength", width_total="CaseWidth", height_total="CaseHeight", x="TrayX", y="TrayY",
             ),
             nuts=obj.FastenWith == NUTS,
@@ -284,44 +311,76 @@ class BoardCase(CellCase, ShellCase):
             toward=None if obj.BatteriesRun == ANY else obj.BatteriesRun == TOWARD,
         )
 
-    def compute(self, obj):
-        """(Source, parameters, result); self.lines are those for the outline sketches."""
-        found = source.read(obj.Source, obj.Reversed)
-        turn = board_shape.upright(found.outer)
-        if not turn.isIdentity():  # a board drawn at an angle; its origin stays where it is
-            found.frame = found.frame * turn.inverse()
-            for shape in (found.outer, *found.inner, *(edge for _name, edge in found.edges)):
-                shape.Placement = turn * shape.Placement
-        circles = [wire for wire in found.inner if is_circle(wire)]
-        if len(circles) < len(found.inner):
-            found.warnings.append("Shapes inside the board's outline that are not circles are ignored.")
+    def drawing(self, obj):
+        """(Drawing, frame that it is in, warnings)"""
+        outline, board = (source.read(link, obj.Reversed) if link else None for link in (obj.Outline, obj.Board))
+        first = board or outline
+        if not first:
+            raise CaseError("Choose a sketch for the outline or the board.")
+        same, warnings = obj.Outline == obj.Board, []
+        if same:
+            _find_board(board)
+        elif outline and board:
+            outline.move_into(board.frame)
+        # What the case follows may be drawn at an angle; the origin stays where it is.
+        turn = board_shape.upright((outline or board).outer)
+        frame = first.frame * turn.inverse()
+        for found in filter(None, (outline, board)):
+            found.move(turn)
+        result = Drawing()
+        if outline:
+            result.outline, result.outline_edges = outline.outer, outline.along_outer()
+            if outline.inner and not same:
+                warnings.append("Holes inside the outline are ignored.")
+        if board:
+            circles = [wire for wire in board.inner if is_circle(wire)]
+            if len(circles) < len(board.inner):
+                warnings.append("Shapes inside the board's outline that are not circles are ignored.")
+            result.board, result.board_edges = board.outer, board.along_outer()
+            result.holes = [_hole(wire, board.edges) for wire in circles]
+        return result, frame, warnings
+
+    def compute(self, obj, drawing):
+        """(parameters, result); self.lines are those for the outline sketches."""
         params = self.params(obj)
-        rim = [(name, edge) for name, edge in found.edges if _middle(edge).distToShape(found.outer)[0] < 1e-5]
-        result = board_case.build(found.outer, [_hole(wire, found.edges) for wire in circles], params, rim)
+        result = sketch_case.build(drawing, params)
         self.lines = {face: dict(lines) for face, (_placement, lines) in result.faces.items()}
-        return found, params, result
+        return params, result
 
     def lines_on(self, obj, face):
         """{name: geometry} for an outline sketch."""
         if not hasattr(self, "lines"):  # after loading a file, if the case itself has not been recomputed
-            self.compute(obj)
+            self.compute(obj, self.drawing(obj)[0])
         return self.lines[face]
 
     def execute(self, obj):
-        found, params, result = self.compute(obj)
+        drawing, frame, warnings = self.drawing(obj)
+        # Known even if the case cannot be built, so that the panel tells what can be chosen instead.
+        self.find_unsuitable(obj, Outline(drawing.outline) if drawing.outline else board_shape.shape_of(drawing.board))
+        params, result = self.compute(obj, drawing)
+        if not drawing.outline:
+            self.find_unsuitable(obj, result.shape)
         # The sketch is on the side of the board that faces the bottom.
-        obj.Frame = found.frame * App.Placement(V(0, 0, -result.below), App.Rotation())
-        obj.Unsuitable = unsuitable(result.shape, params.shell, obj.Closure) if result.shape else []
+        obj.Frame = frame * App.Placement(V(0, 0, -result.below), App.Rotation())
         x, y = result.offset
         beside = f"{result.battery_side} of the board, " if result.battery_side else ""
         obj.TrayAt = "" if params.layout == ALONE else beside + f"{result.rotation:g} degrees, X {x:.2f} mm, Y {y:.2f} mm"
         for face, (placement, _lines) in result.faces.items():
             setattr(obj, face + "Plane", placement)
-        self.store(obj, result, found.warnings, naming.for_board(result, params))
+        self.store(obj, result, warnings, naming.for_sketch_case(result, params))
+
+    def find_unsuitable(self, obj, shape):
+        """shape: the Outline that the case follows, or None for a rectangle, which has sides for everything."""
+        parameters.put(obj, "Unsuitable", unsuitable(shape, shell(obj), obj.Closure) if shape else [])
 
 
-def _middle(edge):
-    return Part.Vertex(edge.valueAt((edge.FirstParameter + edge.LastParameter) / 2))
+def _find_board(found):
+    """In a sketch with an outline and a board inside it, the board is the smallest shape around all the circles."""
+    circles = [wire for wire in found.inner if is_circle(wire)]
+    around = [wire for wire in found.inner if wire not in circles and all(Part.Face(wire).isInside(q.Edges[0].Curve.Center, 1e-6, True) for q in circles)]
+    if circles and around:
+        found.outer = around[-1]
+        found.inner = circles
 
 
 def _hole(wire, edges):
@@ -332,85 +391,27 @@ def _hole(wire, edges):
     return Hole(name, circle.Center.x, circle.Center.y, 2 * circle.Radius)
 
 
-# --------------------------------------------------------------------------
-# Sketches to measure from
-# --------------------------------------------------------------------------
-
-
-class OutlineSketch(Proxy):
-    """A sketch with the outlines of the case on one of its faces.
-
-    Each line keeps its identity in the sketch as long as it exists, whatever else changes."""
-
-    def __init__(self, obj, case, face):
-        super().__init__(obj)
-        obj.addProperty("App::PropertyLinkGlobal", "Case", "Case", "The case this belongs to")
-        obj.addProperty("App::PropertyString", "CaseFace", "Case", "The face of the case it is on")
-        obj.addProperty("App::PropertyStringList", "LineNames", "Case", "What each line is: the first is Edge1, and so on")
-        for name in ("CaseFace", "LineNames"):
-            obj.setEditorMode(name, 1)  # a sketch would not let a script change a read-only property
-        obj.Case, obj.CaseFace = case, face
-
-    def execute(self, obj):
-        wanted = obj.Case.Proxy.lines_on(obj.Case, obj.CaseFace)
-        names, shapes = list(obj.LineNames), obj.Geometry
-        for i in reversed(range(len(names))):
-            if names[i] not in wanted or wanted[names[i]].TypeId != shapes[i].TypeId:
-                obj.delGeometry(i)
-                names.pop(i)
-        for name, line in wanted.items():
-            if name not in names:
-                obj.addGeometry(line, False)
-                names.append(name)
-        shapes = obj.Geometry
-        for shape, name in zip(shapes, names):
-            _reshape(shape, wanted[name])
-        obj.Geometry = shapes
-        if names != list(obj.LineNames):
-            obj.LineNames = names
-        return False  # FreeCAD goes on with its own part of the work
-
-
-def _reshape(shape, like):
-    """Move a sketch's line to where another one is, so that it stays the same line."""
-    if like.TypeId == "Part::GeomLineSegment":
-        shape.StartPoint = like.StartPoint + V(1e5, 1e5, 0)  # the ends may never meet on the way
-        shape.EndPoint = like.EndPoint
-        shape.StartPoint = like.StartPoint
-    elif like.TypeId in ("Part::GeomCircle", "Part::GeomArcOfCircle"):
-        shape.Center, shape.Radius = like.Center, like.Radius
-        if like.TypeId == "Part::GeomArcOfCircle":
-            shape.setParameterRange(like.FirstParameter, like.LastParameter)
-    else:
-        shape.buildFromPolesMultsKnots(
-            like.getPoles(), like.getMultiplicities(), like.getKnots(), like.isPeriodic(), like.Degree, like.getWeights()
-        )
-
-
-def _add_face(case, body, face):
-    """A plane and an outline on one of the outside faces, in the Body so that they move with it."""
-    tip = body.Tip
-    plane = body.newObject("PartDesign::Plane", face + "Plane")
-    plane.Label = f"{face} plane"
-    sketch = body.newObject("Sketcher::SketchObjectPython", face + "Outline")
-    OutlineSketch(sketch, case, face)
-    sketch.MakeInternals = False  # its lines cross, and are only there to measure from
-    sketch.Label = f"{face} outline"
-    for o in (plane, sketch):
-        o.setExpression("Placement", f"{case.Name}.{face}Plane")
-    body.Tip = tip
-    if App.GuiUp:
-        sketch.ViewObject.Proxy = 0
-        plane.ViewObject.Visibility = sketch.ViewObject.Visibility = False
-
-
 def create(doc, obj, subs=()):
-    """Create a board case from a sketch.  The document still needs joints.update(doc) or a recompute."""
-    case = assembly.new_case(doc, BoardCase, "BoardCase", "ViewProviderBoard")
-    case.Source = (obj, list(subs) or [""])
-    bodies = assembly.assemble(case, "BoardAssembly")
-    for face, part in PLACES.items():
-        _add_face(case, bodies[part], face)
+    """Create a case from a sketch, or a face or closed edges.  The document still needs joints.update(doc) or a recompute.
+
+    With circles in it, it is a board; otherwise it is the outline of an empty case."""
+    case = assembly.new_case(doc, SketchCase, "SketchCase", "ViewProviderCase")
+    link = obj, list(subs) or [""]
+    if _has_circles(link):
+        case.Board = link
+    else:
+        case.Outline, case.Layout = link, ALONE
+    bodies = assembly.assemble(case, "CaseAssembly")
+    for face, part in faces.PLACES.items():
+        faces.add(case, bodies[part], face)
     assembly.draw(case, "Spacers", "Spacers", "Spacers")
     assembly.draw(case, "Contents", "Contents", "Board, screws and batteries (not to print)")
     return case
+
+
+def _has_circles(link):
+    """Whether there are circles inside the outer shape."""
+    try:
+        return any(is_circle(wire) for wire in source.read(link, False).inner)
+    except CaseError:
+        return False  # the panel will tell what is wrong

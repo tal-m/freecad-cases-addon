@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""The battery tray in a board case: a battery case without lid, on the plate that tray_plate makes."""
+"""The battery tray in a case from a sketch: a battery case without lid, on the plate that tray_plate makes."""
 
 import math
 from dataclasses import replace

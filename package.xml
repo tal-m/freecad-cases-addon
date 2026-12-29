@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no" ?>
 <package format="1" xmlns="https://wiki.freecad.org/Package_Metadata">
   <name>Case Workbench</name>
-  <description>Parametric cases for 3D printing: around any closed flat outline, for 1 to 6 batteries, or for a circuit board with batteries above or beside it. And rain covers that slide over any part</description>
-  <version>0.30.0</version>
-  <date>2026-12-28</date>
+  <description>Parametric cases for 3D printing: around any closed flat outline or a circuit board, with or without batteries, or for 1 to 6 batteries. And rain covers that slide over any part</description>
+  <version>0.31.0</version>
+  <date>2026-12-29</date>
   <license file="LICENSE">MIT</license>
   <icon>freecad/snapfitcase/icons/SnapFitCase.svg</icon>
   <content>

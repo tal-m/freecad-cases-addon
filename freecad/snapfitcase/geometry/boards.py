@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""The parameters of a case for a circuit board, and the screws in it."""
+"""The parameters of a case from a sketch: what is drawn, a circuit board, and the screws in it."""
 
 import copy
 import math
@@ -9,6 +9,7 @@ import FreeCAD as App
 import Part
 
 from .batteries import BatteryParams
+from .outline import rect_around
 from .screws import (
     LENGTHS, SHELF, around_insert, chosen_insert, clearance_radius, corner_radius, hexagon, holds, nut_size, nut_slot, smallest_holding, socket_head,
 )
@@ -37,12 +38,37 @@ class Hole:
 
 
 @dataclass
+class Drawing:
+    """What a case is built around, in the XY plane: an outline, a board, or a board inside an outline."""
+
+    outline: Part.Wire = None  # of the hollow; None for one that follows from the contents
+    board: Part.Wire = None  # its edge, with the free space beside it
+    holes: list = field(default_factory=list)  # in the board
+    outline_edges: list = field(default_factory=list)  # [(name, edge)], for names and the lines to refer to
+    board_edges: list = field(default_factory=list)
+
+    @property
+    def shape(self):
+        """The wire that the case follows."""
+        return self.outline or self.board
+
+    @property
+    def edges(self):
+        return self.outline_edges if self.outline else self.board_edges
+
+    @property
+    def middle(self):
+        """Which the places of batteries are measured from."""
+        return rect_around(self.board or self.outline).centre
+
+
+@dataclass
 class BoardParams:
     cells: BatteryParams  # the tray is a battery case without lid
     shell: Params  # base and lid; the heights are filled in by build()
     thickness: float = 1.6  # of the board
     below: float = 8.0  # from the board to the floor
-    above: float = 13.0  # from the board to the tray
+    above: float = 13.0  # from the board to the tray; without a board, the free height below a tray or lid
     floor: float = 1.2  # of the tray
     least_tray: bool = False  # it is only around the batteries and screws, instead of filling the case
     route: str = UNIT  # of the board's screws
@@ -111,11 +137,10 @@ class BoardResult(Result):
     rotation: int = 0
     offset: tuple = (0.0, 0.0)
     raised: float = 0.0  # by how much the batteries are, to make room for nuts or inserts
-    shape: object = None  # Outline of the hollow, if that follows a board that is not a rectangle
-    named: list = ()  # [(name, edge)] of the board's outline
+    shape: object = None  # Outline of the hollow, if that is given, or follows a board that is not a rectangle
+    sides: list = ()  # [(name, edge)] of the wire that the case follows
     inside: object = None  # Rect around the hollow, or of the part under the main lid
-    main: object = None  # Rect one side wall inside the outside of that; the hollow itself unless the closure is inside
-    outer: object = None  # Rect of the whole case, without hinges and the like
+    outer: object = None  # Rect of the walls, without hinges, covers and the like
     fixings: list = field(default_factory=list)
     levels: object = None
     fingers: list = field(default_factory=list)  # Spots
@@ -130,6 +155,11 @@ class BoardResult(Result):
     def room(self):
         """The hollow: an Outline or a Rect."""
         return self.shape or self.inside
+
+    @property
+    def main(self):
+        """The Rect that the walls around the main lid are one side wall from; the hollow itself unless something is in the walls."""
+        return self.skin.bounds
 
 
 class Wall:

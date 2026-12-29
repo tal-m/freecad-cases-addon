@@ -31,7 +31,7 @@ DRAWER_GRIP, DRAWER_PLATE = 1.5, 1.6  # how far a drawer's front stands out at t
 
 
 def shared(p, split=0.0, ceiling=0.0, drop=0.0):
-    """The parameters for the code shared with the outline case."""
+    """The parameters for the code shared with cases from a sketch."""
     return Params(
         total_height=ceiling, split_height=split, latch_drop=drop, nozzle=p.nozzle, layer=p.layer, side=p.side, bottom=p.bottom,
         top=p.top, gasket=p.gasket, clearance=p.clearance, engagement=p.engagement, tab_width=p.tab_width,

@@ -2,19 +2,17 @@
 
 A FreeCAD addon for making 3d-printable snap-fit enclosures
 
-The **Case Workbench** has six buttons:
+The **Case Workbench** has five buttons:
 
-- **Case from outline** turns a closed flat outline into a two-part case. The outline is the
-  *inside* of the case.
+- **Case from sketch** makes a case around an outline, around a circuit board, or both, with or without batteries.
+  See [Case from a sketch](#case-from-a-sketch).
 - **Battery case** makes a box for 1 to 6 batteries, with slots for their contacts. See
   [Battery cases](#battery-cases).
-- **Board case** holds a circuit board, with batteries above it in a tray, beside it, or without any. See
-  [Board cases](#board-cases).
 - **Rain cover** makes a cover that slides over any part or assembly. See [Rain covers](#rain-covers).
 - **Openings** cuts holes and windows in any of these, and adds mounting posts, hold-down brackets, wire loops and strain relief for cables. See [Openings](#openings).
 - **Connector, light, button, knob or display** makes such openings from a list. See [Presets](#presets).
 
-Everything updates when the outline or a parameter changes, and nothing needs supports. Your own defaults, such as
+Everything updates when a sketch or a parameter changes, and nothing needs supports. Your own defaults, such as
 the nozzle diameter or the size of screws, go into [the preferences](#your-own-defaults).
 
 Developed and tested with FreeCAD 26.3.
@@ -43,15 +41,37 @@ To work on the code instead, clone the repository and link it into FreeCAD's `Mo
     mkdir -p ~/.local/share/FreeCAD/v26-3/Mod
     ln -s "$PWD" ~/.local/share/FreeCAD/v26-3/Mod/SnapFitCase
 
-## Use: case from outline
+## Case from a sketch
 
 1. Select a sketch, a flat face, or closed edges.
-2. In the **Case Workbench**, click **Case from outline**.
-3. Set the parameters. The model updates as you type.
+2. In the **Case Workbench**, click **Case from sketch**.
+   - **Without circles**, it is the outline of an empty case: the *inside* of its walls.
+   - **With circles** inside, it is a circuit board with its mounting holes. The case goes around it and its batteries; see
+     [Boards and batteries](#boards-and-batteries).
+3. Set the parameters. The model updates as you type. Click the title of a section to fold it away; the panel remembers that.
 
 To edit later, double-click **Case parameters** in the tree, or use its Data tab.
 Click the *fx* button in any field, or type `=`, to enter a formula such as
-`Outline.Constraints.Width / 2` or `TotalHeight * 0.4`.
+`Outline.Constraints.Width / 2` or `InsideHeight * 0.4`.
+
+### Outline and board
+
+A case has two sketches, and you can change both in the panel: select one in the tree or the 3D view, and click
+**Use selected** beside *Outline* or *Board*.
+
+| Outline | Board | Result |
+|---|---|---|
+| Set | None | The case follows the outline. It is empty, or holds batteries in a tray: set *Layout* to *Stacked* |
+| Automatic | Set | The case is as small as the board and batteries allow |
+| Set | Set | The case follows the outline, with the board where it is drawn. The board must be inside the outline |
+
+- With an outline, the case follows it, so *Total length* and *Total width* cannot be set.
+- Both can be the same sketch. If it has a shape inside the outer one that goes around the circles, that is the board; otherwise
+  the board is as large as the outline.
+- Two sketches can be on different planes that are parallel; the board's plane counts for the height.
+- An outline with a board and batteries beside it always has one lid, not a separate battery lid.
+
+### Your own changes
 
 Base, Lid, Gasket and Clip are ordinary PartDesign bodies, so you can add holes, posts or text
 after the generated feature.
@@ -62,12 +82,15 @@ side. Small faces are identified by the hook, latch, tab or contact they belong 
 there, so a sketch on one may move or break when such details change; prefer the large faces. If a
 face disappears, for example because a sketch line is deleted, FreeCAD marks the sketch as broken.
 
-## Parameters of a case from an outline
+### Parameters
+
+Those for a board and batteries are [below](#boards-and-batteries).
 
 | Parameter | Meaning |
 |---|---|
-| Total height | Height of the enclosed volume above the source plane |
-| Split height | Where the case splits, above the source plane. If it or the total height is too low for the closure, the case gets higher and a note says so. Sliding lids, covers and open cases do not split |
+| Total length, width, height | Outside size, without what stands out for the closure. 0 for as small as possible; the panel shows the actual size beside the field |
+| Inside height | *Without a board:* free height from the bottom to the lid, or to the tray with the batteries |
+| Split height | Where the case splits, above the inside of its bottom. 0 to choose a height, which the panel shows. If it or the case is too low for the closure, it gets higher and a note says so. Sliding lids, covers and open cases do not split |
 | Side wall, bottom, top thickness | Wall thicknesses, added outside the enclosed volume |
 | Corner radius | *Every kind of case:* of the outside corners between straight sides. 0 for the usual rounding, which follows from the wall thickness. The inside stays as it is, so the radius is limited to what the wall allows, about twice its thickness at a right angle; a note says when it is |
 | Base edge, lid edge | *Every kind of case:* a [fillet or chamfer](#edges) around the bottom and the top, each with its own size. Sharp by default |
@@ -75,7 +98,7 @@ face disappears, for example because a sketch line is deleted, FreeCAD marks the
 | Lip height, width | *Without a gasket, where the lid lies on the rim; every kind of case:* a [lip](#lip) on the inner edge of the base's rim that goes into a recess in the lid. Height 1.2 mm by default, 0 for none; width 0 is two lines, or less in a thin wall |
 | Nozzle diameter, layer height | Used to size walls, tabs and the gasket lip |
 | Fit clearance | Gap per side between mating parts |
-| Closure type | See [Closures](#closures). Those that the outline has no suitable sides for are greyed out |
+| Closure type | See [Closures](#closures). Those that do not fit the case's shape or layout are greyed out |
 | Cover leaves bare | *Cover over the box:* *Bottom*, so that it lifts off, or *Side*, so that the box pulls out like a drawer |
 | Grip lip | *A cover that lifts off, also of a battery case:* how far the base sticks out below the cover, to hold on to while opening it; 2.5 mm by default, 0 for none. Only if less than 5 mm of the base is left bare |
 | Exit side | *Sliding lid, or a cover that leaves a side bare:* 0 for the narrowest suitable side, 1 for the next, and so on |
@@ -91,7 +114,7 @@ face disappears, for example because a sketch line is deleted, FreeCAD marks the
 
 ### Closures
 
-![Closures of a case from an outline](docs/outline-closures.png)
+![Closures of a case from a sketch](docs/outline-closures.png)
 
 | Closure | Notes | Sides it needs |
 |---|---|---|
@@ -112,7 +135,8 @@ face disappears, for example because a sketch line is deleted, FreeCAD marks the
   your enclosed volume stays as it is.
 - For a **sliding lid or a drawer**, the end where it leaves becomes square, so round corners there are filled up. If that would
   add much, as at the tip of a triangle, that side is not offered.
-- Sliding lids, drawers and cases without a lid have no gasket.
+- Sliding lids, drawers and cases without a lid have no gasket, and cannot carry a board on the lid.
+- With a separate battery lid, there is no room for clips, a sliding lid or a cover between the two lids.
 
 ## Screws
 
@@ -123,11 +147,11 @@ held by countersunk or socket cap screws, in posts at the wall. They go to the c
 
 **Places** decides where the posts are:
 
-- **Where the case is smallest** (default): in a board case they use the space inside that the board, batteries and wires
+- **Where the case is smallest** (default): around a board they use the space inside that the board, batteries and wires
   leave free, and stick out for the rest, by up to about 5 mm. They are never above the board, as it could not be taken out then,
   so a stacked case with little free space beside its board gets them outside. Beside the board and batteries, a screw may
   be up to 45 mm from its corner if that makes the case smaller. A gasket has to go around everything
-  inside, so with one they are outside too, as they are in a case from an outline, where nothing is known of the contents.
+  inside, so with one they are outside too, as they are in an empty case, where nothing is known of the contents.
 - **Inside, nothing sticks out:** the case is larger instead, with straight sides.
 
 | Lid screws | Meaning |
@@ -226,7 +250,7 @@ There are three ways to connect the case:
 | Screw length | Without the head for a socket cap, with it for a countersunk screw |
 | Insert hole, length | Follow the screw diameter; check your inserts' data sheet |
 
-The rest is as for a case from an outline.
+The rest is as for a [case from a sketch](#parameters).
 
 | Closure | Notes |
 |---|---|
@@ -272,7 +296,7 @@ as in the FusedFilamentDesign add-on. It needs *Layer height* to match your slic
 
 *Batteries and contacts* in the tree only shows how they fit; don't print it.
 
-## Board cases
+## Boards and batteries
 
 ![Board and tray lifted out, the tray, the base, and a section](docs/board-case.png)
 
@@ -281,7 +305,7 @@ floor usually fills the case and hides the electronics.
 
 1. Draw a sketch with the board's outline, including any free space it needs beside it, and a circle
    for each mounting hole.
-2. Select it and click **Board case**.
+2. Select it and click **Case from sketch**.
 
 From the bottom of the case up there are the board, a loose spacer on each mounting hole, the battery
 tray and the lid. A screw through each mounting hole clamps them together. The screw is
@@ -316,20 +340,18 @@ case about 10 mm longer or wider, so if you want no snaps, first consider screws
 | Tray position | *Automatic*, or *Manual* with a rotation and an offset from the board's centre |
 | Bottom of the case on the other side | Turns the case over |
 | Contact wiring | *Tabs through bottom of tray*: the solder tabs of the end contacts stick out above the board. *Wire channels*: wires run inside the tray to one hole above the board; the tray is a few mm longer. *No contact wiring*: only the slots |
-| Total length, width and height | 0 for as small as possible; the panel shows the actual size beside the field |
-| Split height | 0 to choose one, which the panel shows as well |
 
-**Automatic position:** the case is made as small as possible first. For that size, the tray goes
+**Automatic position:** without an outline, the case is made as small as possible first. For that size, the tray goes
 where the nuts, inserts or screw heads need no extra height; otherwise the batteries are raised, and a note says
 which hole is the reason and by how much. Holes under the battery contacts cannot work at all, so then
 the case grows a little, also with a note.
 
-### The shape of the case
+### The shape of the case without an outline
 
 ![A round case, an L-shaped one, and the same round case with the smallest tray](docs/board-shapes.png)
 
 If the batteries fit inside the board's shape, or there are none, the case has that shape: round, L-shaped or anything else that
-an outline case can be. The batteries are turned to fit, also at other angles than those of the walls. The tray stands on
+an outline can be. The batteries are turned to fit, also at other angles than those of the walls. The tray stands on
 ribs and clicks in where the walls are straight, or curve only slightly.
 
 If they do not fit, a note says so, and the case is the smallest rectangle around board and batteries. It is also a
@@ -350,7 +372,7 @@ A stacked case usually stands on its lid, with the batteries at the bottom. Its 
 under the lid, so that you open them in the same way as on other cases. Set **Stands on** to *Base* for latches on the lid.
 Nothing else depends on it, and the base is still printed with its floor on the bed.
 
-A board case can have snap tabs, clips, latches, spring catches or screws like a case from an outline, and also these, so that almost nothing sticks out:
+All [closures](#closures) are possible. With these, almost nothing sticks out:
 
 - **Hinge and inside snap:** snap tabs inside the wall opposite the hinge. That wall is about 3 mm thicker.
 - **Hinge and inside spring catch:** the V-shaped spring of the battery cases, in a pocket in that wall; push its pad in to
@@ -379,10 +401,9 @@ in from the side.
 | Battery lid | Sliding, screwed or hinged. Screws are the same as those of the board's lid. Its hinge or opening is never next to the board's lid |
 | Wire diameter | Two wires go from the contacts through the wall to the board. Push them through before the contacts go in |
 
-With separate lids, only the board's lid can have a gasket, and it cannot be held by separate clips, as there is no room
-for them between the halves. *Screws* suit the board's lid well, as it is rarely opened.
+With separate lids, only the board's lid can have a gasket. *Screws* suit the board's lid well, as it is rarely opened.
 
-### Without batteries
+### A board without batteries
 
 ![The board fixed to the base, and to the lid](docs/board-alone.png)
 
@@ -396,16 +417,16 @@ Set **Layout** to *No batteries* for a case around only the board, which is scre
 
 *Board to tray or lid* starts at 13 mm, to leave room for a tray's solder tabs. Lower it for a flatter case.
 
-The case has the shape of the board, which needs mounting holes. For a board without holes, a sliding lid, a cover over the box or no lid at all, use a case from an outline.
+The case has the shape of the board unless you set an outline. A board needs mounting holes; for one without, use its shape as the outline.
 
-### Sketching on a board case
+### Sketching on a case
 
 **Planes and outlines to sketch on:** the Base has a plane on its bottom and on each wall, and the Lid
-one on its top. On each plane is an outline sketch with the edges of the case, the board and its holes
-or height, and the batteries. They are hidden at first. To cut an opening, activate the body, make a sketch
+one on its top. On each plane is an outline sketch with the edges of the case, and the board and its holes
+or height and the batteries, if there are any. They are hidden at first. To cut an opening, activate the body, make a sketch
 on the plane (see [Openings](#openings)), and bring in lines of the outline as external geometry to measure from. The lines keep
 their identity when the case changes; the outline's *LineNames* property says which is which. The
-origin is that of the board sketch.
+origin is that of the board's sketch, or of the outline's if there is no board.
 
 ## Openings
 
@@ -454,13 +475,13 @@ or a wall. With three or more posts, this includes the board or display on them,
 
 ### Presets
 
-Select a flat outside face of a case's Base or Lid, or one of a board case's planes, and click
+Select a flat outside face of a case's Base or Lid, or one of the planes of a case from a sketch, and click
 **Connector, light, button, knob or display**. Choose what it is for, where its middle goes and its rotation.
 You get a fully constrained sketch with openings in the usual style, and with posts for a display.
 Both can be changed like any others: to place it in another way, delete the constraints *X* and *Y* in the
 sketch. Choosing another preset or rotation draws the sketch again.
 
-On the walls of a board case, a USB socket starts at the height for a board that has it on the side
+On the walls of a case with a board, a USB socket starts at the height for a board that has it on the side
 facing the bottom. For the other side, set *Middle, Y* to the board's thickness plus half the socket's height.
 
 | Preset | Size without gaps, mm | From |
@@ -595,15 +616,15 @@ own size: the radius, or the width and height of the chamfer. For the upright ed
 - A small lip on the inner edge of the base's rim holds the gasket in place, if the wall is wide
   enough. Stretch the gasket around it.
 - The gasket is drawn as printed, so its lip overlaps the lid in the assembly view.
-- Holes inside the outline are ignored.
+- Holes inside the outline are ignored, except for mounting holes of a board in the same sketch.
 - Ellipses and splines are replaced by arcs within 0.02 mm.
 - "Clip 2", "Latch 2" and so on in the tree are links to the first one, so there is one body to print.
 
 ## Code
 
 - `freecad/snapfitcase/geometry/`: numbers and outlines in, solids out, without documents. Its `__init__.py` lists the modules.
-- `outline_case.py`, `battery_case.py`, `board_case.py`, `rain_cover.py`, `openings.py`, `presets.py`: the document objects. What they share is in
-  `parameters.py`, `case.py`, `assembly.py` (bodies), `joints.py` (moving parts), `source.py` (reading sketches) and `naming.py` (stable
+- `sketch_case.py`, `battery_case.py`, `rain_cover.py`, `openings.py`, `presets.py`: the document objects. What they share is in
+  `parameters.py`, `case.py`, `closures.py`, `faces.py` (planes to sketch on), `assembly.py` (bodies), `joints.py` (moving parts), `source.py` (reading sketches) and `naming.py` (stable
   names for faces and edges).
 - `commands.py`, `panels.py`, `views.py`: the buttons, the panels and the tree.
 - `preferences.py`, `preference_page.py`: the user's own defaults, and the page to set them.
@@ -615,11 +636,12 @@ own size: the radius, or the width and height of the chamfer. For the upright ed
     freecadcmd tests/test_document.py    # PART=basics to limit
     freecadcmd tests/test_battery.py     # CLOSURE=0,1 VARIANTS=aa1,c6 to limit
     freecadcmd tests/test_board.py       # VARIANTS=usual,hooks to limit
+    freecadcmd tests/test_combined.py    # WHAT=empty,tray CLOSURES=snaps,slide to limit
     freecadcmd tests/test_beside.py      # VARIANTS=one,two to limit
     freecadcmd tests/test_edges.py       # PART=outlines,cells,boards,limits,posts, ONLY=rect/snap or SHARE=0/4 to limit
     freecadcmd tests/test_openings.py    # PART=walls,grills,posts,holders,limits to limit
     freecadcmd tests/test_rain_cover.py  # ENTITIES=box,sphere to limit
-    freecad tests/test_gui.py            # drives the real panel, then exits; PART=outline, batteries, closures, boards, openings, presets, covers or defaults
+    freecad tests/test_gui.py            # drives the real panel, then exits; PART=outline, sketches, batteries, closures, boards, openings, presets, covers or defaults
     freecad tests/test_drag.py           # drags parts; WHICH=snap, clips, latch, spring, slide, hinge, slots, pins, beside or below
 
 ## AI disclosure

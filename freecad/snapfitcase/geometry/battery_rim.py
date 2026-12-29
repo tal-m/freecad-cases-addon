@@ -60,7 +60,7 @@ def _hinge_place(box):
 
 
 def _posts(box, base, lid, hinge):
-    """(base, lid) with screws in posts at the wall, opposite the hinge, for an outline case."""
+    """(base, lid) with screws in posts at the wall, opposite the hinge, for a case from a sketch."""
     p, result = box.p, box.result
     screw_posts.build(box.hollow, box.shared, result, Blanks(base, box.cavity, lid, box.dome))
     below = block(-FAR, FAR, -FAR, FAR, -p.bottom - 60, -p.bottom)
@@ -70,7 +70,7 @@ def _posts(box, base, lid, hinge):
 
 
 def _latched(box, base, lid, whole, outline, place, hinge):
-    """(base, lid) with latches opposite the hinge, or the spring catches of an outline case."""
+    """(base, lid) with latches opposite the hinge, or the spring catches of a case from a sketch."""
     latch_places = None
     if box.plan.beside:
         corners, latch_places = _latch_corners(box, whole)

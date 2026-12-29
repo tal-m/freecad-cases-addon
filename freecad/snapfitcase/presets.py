@@ -244,7 +244,7 @@ def support(obj, sub=""):
     if face.Surface.TypeId != "Part::GeomPlane":
         return None
     normal = face.normalAt(0, 0)
-    for plane, outline in planes:  # better: its origin is where the board's is
+    for plane, outline in planes:  # better: its origin is where that of the case's sketch is
         to = plane.Placement
         if to.Rotation.multVec(UP).dot(normal) > 1 - 1e-6 and abs(normal.dot(face.CenterOfMass - to.Base)) < 1e-4:
             return _on_plane(body, plane, outline)
@@ -252,7 +252,7 @@ def support(obj, sub=""):
 
 
 def _planes(body):
-    """[(plane, outline sketch)] of a board case."""
+    """[(plane, outline sketch)] of a case from a sketch."""
     outlines = {o.CaseFace: o for o in body.Group if "CaseFace" in o.PropertiesList}
     bases = {face + "Plane": outline for face, outline in outlines.items()}
     return [(o, bases[_base_name(o)]) for o in body.Group if o.TypeId == "PartDesign::Plane" and _base_name(o) in bases]

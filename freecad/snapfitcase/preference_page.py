@@ -5,10 +5,10 @@ import FreeCAD as App
 from PySide import QtWidgets
 
 from . import preferences
-from .board_case import BOARD, TRAY
-from .outline_case import CLOSING, HINGE, LID_SCREWS
+from .closures import CLOSING, HINGE, LID_SCREWS
 from .panels import make_field
 from .parameters import NUT_CLEARANCE, PRINTING, WALLS, changed, number
+from .sketch_case import BOARD, TRAY
 
 TITLE = "Case Workbench"
 _BY_NAME = {p.name: p for p in (*WALLS, *PRINTING, *CLOSING, *BOARD, *TRAY)}

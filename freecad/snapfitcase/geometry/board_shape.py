@@ -1,20 +1,20 @@
 # SPDX-License-Identifier: MIT
-"""Cases that follow the outline of a board that is not a rectangle, and how such a board is turned upright."""
+"""Cases that follow a given outline, or that of a board that is not a rectangle, and how such an outline is turned upright."""
 
 import math
 
 import FreeCAD as App
 import Part
 
-from . import screw_posts
+from . import enclosure
 from .outline import Outline, outline_face, rect_around
-from .solids import UP, V, CaseError
+from .solids import UP, V, CaseError, block
 
 SAME = 1.005  # sizes this close are the same
 
 
 def upright(wire):
-    """The turn about Z that puts the smallest rectangle around a board upright, by as little as possible."""
+    """The turn about Z that puts the smallest rectangle around an outline upright, by as little as possible."""
     angles = {0.0}
     for edge in wire.Edges:
         if edge.Curve.TypeId in ("Part::GeomLine", "Part::GeomLineSegment"):
@@ -31,6 +31,16 @@ def upright(wire):
     return next(turn for turn, size in zip(turns, areas) if size <= SAME * min(areas))
 
 
+def room_around(drawing, p, by):
+    """The Outline of the hollow: the given one, or for a board that is not a rectangle one with this much room around it.
+
+    None if the case is a rectangle around a board."""
+    if drawing.outline:
+        return Outline(drawing.outline, rounding=p.shell.rounding)
+    board = shape_of(drawing.board)
+    return board and around(board, by, p, (p.length_total, p.width_total))
+
+
 def shape_of(wire):
     """The Outline of a board, or None for an upright rectangle."""
     outline = Outline(wire)
@@ -40,9 +50,10 @@ def shape_of(wire):
 def around(outline, by, p, wanted=(0.0, 0.0)):
     """The Outline of a hollow with this much room around a board, or more for these outside dimensions."""
     hollow = _grown(outline, by, p.shell)
-    skin = screw_posts.arrange(hollow, p.shell)[1] if p.shell.screws and p.shell.screws_inside else hollow
-    box = skin.bounds
-    more = max((size - own) / 2 - p.shell.side for size, own in zip(wanted, (box.wide, box.high)))
+    if not any(wanted):
+        return hollow
+    box = enclosure.outside(hollow, p.shell)
+    more = max((size - own) / 2 for size, own in zip(wanted, (box.wide, box.high)))
     return _grown(outline, by + more, p.shell) if more > 1e-6 else hollow
 
 
@@ -57,6 +68,14 @@ def _grown(outline, by, shell):
         except Exception:
             pass
     raise CaseError(f"A gap in the board's outline is too narrow for {by:.1f} mm of room around the board.")
+
+
+def filled(room, by, low, high):
+    """The solid inside a Rect or Outline grown by this."""
+    if isinstance(room, Outline):
+        return room.prism(by, low, high)
+    r = room.around(by)
+    return block(r.x0, r.x1, r.y0, r.y1, low, high)
 
 
 def to_edge(hole, room):

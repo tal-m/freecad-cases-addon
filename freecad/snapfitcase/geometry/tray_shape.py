@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Where the battery tray goes in a case that follows the board's outline, and what holds it at the walls.
+"""Where the battery tray goes in a case that follows an outline, and what holds it at the walls.
 
 Both can be anywhere along the outline that is straight, or nearly so."""
 
@@ -8,7 +8,7 @@ import math
 import numpy as np
 
 from .boards import SIDES, Spot, Wall
-from .outline import Sampled, outward
+from .outline import Outline, Sampled, outward
 from .solids import V, CaseError
 from .tray_place import Place, needed_at
 
@@ -21,18 +21,20 @@ APART = 6.0  # between those
 OPPOSITE = -0.5  # the most for the dot product of the directions of two fingers
 
 
-def choose(p, sizes, lay, fixings, hollow, middle):
-    """(Place, ribs, fingers or holding screws), or None if the batteries do not fit in the Outline of the hollow.
+def choose(p, sizes, lay, fixings, hollow, middle, board=None):
+    """(Place, ribs, fingers or holding screws), or a CaseError if the batteries do not fit in the Outline of the hollow.
 
-    middle: of the board, which places are measured from"""
-    return _Search(p, sizes, lay, fixings, hollow, middle).run()
+    middle: which places are measured from; board: its edge, if that may be too close to the walls for what holds the tray"""
+    return _Search(p, sizes, lay, fixings, hollow, middle, board).run()
 
 
 class _Search:
-    def __init__(self, p, sizes, lay, fixings, hollow, middle):
+    def __init__(self, p, sizes, lay, fixings, hollow, middle, board):
         self.p, self.sizes, self.lay, self.fixings, self.hollow = p, sizes, lay, fixings, hollow
         self.middle = np.array((middle.x, middle.y))
         self.edge = Sampled(hollow.face)
+        self.board = Sampled(Outline(board).face) if board else None
+        self.problem = "The batteries do not fit inside the outline."
         ways = np.roll(self.edge.points, -1, axis=0) - self.edge.points
         before = np.roll(ways, 1, axis=0)
         turns = np.arctan2(before[:, 0] * ways[:, 1] - before[:, 1] * ways[:, 0], (before * ways).sum(axis=1))
@@ -47,9 +49,9 @@ class _Search:
             for place in sorted(places, key=lambda q: q.rank):
                 try:
                     return (place, *self._held(place))
-                except CaseError:
-                    pass
-        return None
+                except CaseError as exc:
+                    self.problem = str(exc)
+        raise CaseError(self.problem)
 
     def _along_sides(self):
         """The directions of the longest straight sides."""
@@ -71,10 +73,10 @@ class _Search:
         if not len(spots):
             return []
         cos, sin, own = math.cos(math.radians(angle)), math.sin(math.radians(angle)), self.lay.inside.centre
-        holes = np.array([(f.hole.x, f.hole.y) for f in self.fixings])
+        holes = np.array([(f.hole.x, f.hole.y) for f in self.fixings]).reshape(-1, 2)
         u, v = (holes[:, None, k] - spots[None, :, k] for k in (0, 1))
-        needed = needed_at(self.p, self.lay, self.fixings, u * cos + v * sin + own.x, v * cos - u * sin + own.y)
-        each, needed, layer = needed, needed.max(axis=0), self.p.shell.layer
+        each = needed_at(self.p, self.lay, self.fixings, u * cos + v * sin + own.x, v * cos - u * sin + own.y)
+        needed, layer = each.max(axis=0, initial=0.0), self.p.shell.layer
         layers = np.where(np.isfinite(needed), np.ceil(np.maximum(0, needed / layer - 1e-6)), np.inf)
         off = np.hypot(*(spots - self.middle).T)
         found, left = [], np.isfinite(layers)
@@ -84,7 +86,7 @@ class _Search:
             best = next(i for i in order if left[i])
             x, y = (spots[best] - self.middle).tolist()
             place = Place(angle, "", box.wide, box.high, [], [], x=x, y=y, needed=round(float(layers[best]) * layer, 6), inside=box)
-            place.culprit = self.fixings[int(each[:, best].argmax())]
+            place.culprit = self.fixings[int(each[:, best].argmax())] if self.fixings else None
             found.append(place)
             left &= np.hypot(*(spots - spots[best]).T) > APART
         return found
@@ -100,32 +102,11 @@ class _Search:
             xs = self.middle[0] + step * np.arange(-count(box.wide), count(box.wide) + 1)
             ys = self.middle[1] + step * np.arange(-count(box.high), count(box.high) + 1)
             spots = np.stack([a.ravel() for a in np.meshgrid(xs, ys, indexing="ij")], axis=1)
-        return spots[self._encloses(spots)]
-
-    def _encloses(self, spots):
-        """Which points are inside the outline."""
-        a = self.edge.points
-        b = np.roll(a, -1, axis=0)
-        inside = np.zeros(len(spots), bool)
-        for (x0, y0), (x1, y1) in zip(a, b):
-            if y0 != y1:
-                crosses = (spots[:, 1] < y0) != (spots[:, 1] < y1)
-                inside ^= crosses & (spots[:, 0] < x0 + (spots[:, 1] - y0) * (x1 - x0) / (y1 - y0))
-        return inside
+        return spots[self.edge.encloses(spots)]
 
     def _fits(self, spots, angle):
         """Where no point of the outline is within the batteries' walls."""
-        gap = self.sizes.clear + SLACK
-        half = np.array((self.pack.wide, self.pack.high)) / 2 + gap
-        cos, sin = math.cos(math.radians(angle)), math.sin(math.radians(angle))
-        turn = np.array(((cos, -sin), (sin, cos)))  # to the batteries' frame, for rows
-        edge, seen = self.edge.points @ turn, spots @ turn
-        good = np.ones(len(spots), bool)
-        for k in range(0, len(spots), 4000):
-            some = seen[k : k + 4000]
-            near = (np.abs(some[:, None, 0] - edge[None, :, 0]) < half[0]) & (np.abs(some[:, None, 1] - edge[None, :, 1]) < half[1])
-            good[k : k + 4000] = ~near.any(axis=1)
-        return good
+        return self.edge.clear_of(spots, angle, self.pack.around(self.sizes.clear + SLACK))
 
     # At the walls
 
@@ -170,6 +151,7 @@ class _Search:
         """Four that are far from each other, clear of the spacers, with the batteries between them."""
         for width in (8.0, 6.0, 4.0, 3.0):
             walls = [w for w in self._walls(width) if self._clear(w, self.sizes.rib + 0.3, 0.5, lambda f: f.outer, self.fixings)]
+            walls = [w for w in walls if self._beside_board(w, self.sizes.rib + self.sizes.clear)]
             if len(walls) < 4:
                 continue
             at = np.array([_middle(w) for w in walls])
@@ -180,18 +162,19 @@ class _Search:
             apart = min(np.hypot(*(at[i] - at[j])) for i in picked for j in picked if i < j)
             if apart > width + 2 and _surround(at[picked], centre):
                 return [_spot(walls[i]) for i in picked]
-        raise CaseError("There is no room for ribs under the tray.")
+        raise CaseError("There is no room at the walls for ribs under the tray. They can be left out if the board's screws go from the tray into the case.")
 
     def _fingers(self, place, ribs):
         """Two on opposite sides, or two holding screws."""
         sizes = self.sizes
         across = max(sizes.zone, sizes.beside)
         widths = [2 * sizes.holder.half] if sizes.holder else (min(self.p.shell.tab_width, 12.0), 8.0, 6.0, 5.0)
+        post = sizes.clear + (sizes.holder.off + sizes.holder.half if sizes.holder else self.p.shell.engagement)  # or a ridge, that the board passes
         taken = np.array([_middle(r.wall) for r in ribs])
         for width in widths:
             walls = [
                 w for w in self._walls(width)
-                if self._clear(w, across, 0.5, lambda f: f.boss, self.fixings) and self._beside(w, place, across)
+                if self._clear(w, across, 0.5, lambda f: f.boss, self.fixings) and self._beside(w, place, across) and self._beside_board(w, post)
                 and all(np.hypot(*(_middle(w) - at)) > (width + r.width) / 2 + 1 for at, r in zip(taken, ribs))
             ]
             if len(walls) < 2:
@@ -208,15 +191,24 @@ class _Search:
                 return [_spot(walls[i]) for i in sorted(pair)]
         raise CaseError(f"There is no room for {'holding screws' if sizes.holder else 'snaps'} of the tray.")
 
+    def _beside_board(self, wall, deep):
+        """Whether the board leaves this much room at a wall."""
+        return self.board is None or not self.board.encloses(_patch(wall, deep)).any()
+
     def _beside(self, wall, place, deep):
         """Whether the batteries leave this much room at a wall, and there is room at all."""
-        points = np.array([
-            (q.x, q.y) for s in np.linspace(-0.5, wall.length + 0.5, 7) for q in (wall.point(s, off, 0) for off in np.linspace(0.3, deep, 5))
-        ])
+        points = _patch(wall, deep)
         cos, sin = math.cos(math.radians(place.rotation)), math.sin(math.radians(place.rotation))
         u, v = (points - self.middle - (place.x, place.y)).T
         x, y = np.abs(u * cos + v * sin), np.abs(v * cos - u * sin)
-        return not ((x < self.pack.wide / 2) & (y < self.pack.high / 2)).any() and bool(self._encloses(points).all())
+        return not ((x < self.pack.wide / 2) & (y < self.pack.high / 2)).any() and bool(self.edge.encloses(points).all())
+
+
+def _patch(wall, deep):
+    """Points all over the place in front of a wall."""
+    return np.array([
+        (q.x, q.y) for s in np.linspace(-0.5, wall.length + 0.5, 7) for q in (wall.point(s, off, 0) for off in np.linspace(0.3, deep, 5))
+    ])
 
 
 def _side(out):

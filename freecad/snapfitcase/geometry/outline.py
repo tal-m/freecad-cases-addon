@@ -532,6 +532,29 @@ class Sampled:
         x, y = relative @ tangent, relative @ outward(tangent)
         return bool(np.any((x > x0) & (x < x1) & (y > 0.05) & (y < reach)))
 
+    def encloses(self, points):
+        """Which points are inside the outline."""
+        a = self.points
+        b = np.roll(a, -1, axis=0)
+        inside = np.zeros(len(points), bool)
+        for (x0, y0), (x1, y1) in zip(a, b):
+            if y0 != y1:
+                crosses = (points[:, 1] < y0) != (points[:, 1] < y1)
+                inside ^= crosses & (points[:, 0] < x0 + (points[:, 1] - y0) * (x1 - x0) / (y1 - y0))
+        return inside
+
+    def clear_of(self, middles, angle, size):
+        """For which of these places of its middle a turned Rect of this size does not touch the outline."""
+        cos, sin = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+        turn = np.array(((cos, -sin), (sin, cos)))  # to the frame of the Rect, for rows
+        edge, seen = self.points @ turn, middles @ turn
+        good = np.ones(len(middles), bool)
+        for k in range(0, len(middles), 4000):
+            some = seen[k : k + 4000]
+            near = (np.abs(some[:, None, 0] - edge[None, :, 0]) < size.wide / 2) & (np.abs(some[:, None, 1] - edge[None, :, 1]) < size.high / 2)
+            good[k : k + 4000] = ~near.any(axis=1)
+        return good
+
     def farthest(self, normal):
         """How far the outline reaches in this direction."""
         return (self.points @ normal).max()

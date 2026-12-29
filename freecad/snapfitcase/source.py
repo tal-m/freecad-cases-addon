@@ -19,6 +19,25 @@ class Source:
     edges: list  # [(name, edge)]
     warnings: list = field(default_factory=list)
 
+    def move(self, placement):
+        """Move all shapes, but not the frame."""
+        for shape in (self.outer, *self.inner, *(edge for _name, edge in self.edges)):
+            shape.Placement = placement * shape.Placement
+
+    def move_into(self, frame):
+        """As seen in another frame, flat onto its plane."""
+        change = frame.inverse() * self.frame
+        if abs(change.Rotation.multVec(UP).z) < 1 - 1e-7:
+            raise CaseError("The outline and the board must be drawn on parallel planes.")
+        change.Base.z = 0
+        self.move(change)
+        self.frame = frame
+
+    def along_outer(self):
+        """The edges of the outer wire."""
+        middle = lambda edge: Part.Vertex(edge.valueAt((edge.FirstParameter + edge.LastParameter) / 2))
+        return [(name, edge) for name, edge in self.edges if middle(edge).distToShape(self.outer)[0] < 1e-5]
+
 
 def read(link, reverse):
     """The Source for a property with an object and its picked sub-elements."""

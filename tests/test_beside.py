@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Checks of board cases with the batteries beside the board.  Run: freecadcmd tests/test_beside.py  (VARIANTS=a,b limits)."""
+"""Checks of cases with the batteries beside the board.  Run: freecadcmd tests/test_beside.py  (VARIANTS=a,b limits)."""
 
 import math
 import os
@@ -15,11 +15,11 @@ os.environ["HELPERS"] = os.environ["BATTERY_HELPERS"] = os.environ["BOARD_HELPER
 import FreeCAD as App
 import Part
 from test_battery import params
-from test_board import CATCH, FLUSH, HOOKS, INSIDE, N06, SCREWS, SPRING, board, inside_snaps, inside_springs, lid_screws_fit, nut_goes_in, shell, sunk_roof
+from test_board import CATCH, FLUSH, HOOKS, INSIDE, N06, SCREWS, SPRING, board, drawn, inside_snaps, inside_springs, lid_screws_fit, nut_goes_in, shell, sunk_roof
 from test_geometry import common, moved, overhang
 
 from freecad.snapfitcase.geometry import batteries as ba
-from freecad.snapfitcase.geometry import battery_case, battery_plan, board_case, board_rim, boards
+from freecad.snapfitcase.geometry import battery_case, battery_plan, boards, enclosure, sketch_case
 from freecad.snapfitcase.geometry.solids import CaseError
 
 V, UP = App.Vector, App.Vector(0, 0, 1)
@@ -108,7 +108,7 @@ def check(name, spec):
     more = dict(dict(channels=True, closure=ba.SLIDE_SNAP), **more)
     cells = replace(params(kind, count=count), tab_length=0.0, **more)
     p = boards.BoardParams(cells=cells, shell=shell(**sh), **other)
-    r = board_case.build(outline, holes, p, [(f"g{i}", e) for i, e in enumerate(outline.Edges, 1)])
+    r = sketch_case.build(drawn(outline, holes), p)
     took = time.time() - t0
     bad = []
 
@@ -131,7 +131,7 @@ def check(name, spec):
     expect(abs(low + p.shell.bottom) < 1e-6, f"something is below the bottom: {low:.2f}")
 
     # Printing: nothing hangs in the air that does not in the outline and battery cases themselves
-    plain = board_rim.build(r.inside, r.shell)
+    plain = enclosure.build(r.inside, r.shell)
     known = overhang(plain.base, UP)
     if two:
         known += overhang(battery_case.build(r.cells).base, UP)

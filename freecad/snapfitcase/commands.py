@@ -4,7 +4,7 @@
 import FreeCAD as App
 import FreeCADGui as Gui
 
-from . import battery_case, board_case, openings, outline_case, panels, presets, rain_cover
+from . import battery_case, openings, panels, presets, rain_cover, sketch_case
 from .views import icon
 
 
@@ -47,25 +47,17 @@ class _Create:
 
 
 class CreateCase(_Create):
-    ICON, MENU, WHAT = "SnapFitCase", "Case from outline", "case"
-    TIP = "Create a two-part case around the selected closed outline (a sketch, a flat face, or closed edges)"
-
-    def create(self, doc, picked):
-        return outline_case.create(doc, picked[0].Object, picked[0].SubElementNames)
-
-    def look(self):
-        Gui.SendMsgToActiveView("ViewFit")
-
-
-class CreateBoardCase(CreateCase):
-    ICON, MENU, WHAT = "BoardCase", "Board case", "board case"
+    ICON, MENU, WHAT = "SnapFitCase", "Case from sketch", "case"
     TIP = (
-        "Create a case for a circuit board with batteries above or beside it, or without. Select a sketch "
-        "with the board's outline and a circle for each mounting hole"
+        "Create a case around the selected closed outline: a sketch, a flat face, or closed edges. With circles in it, it is taken for "
+        "a circuit board with its mounting holes, and the case is made around that, with room for batteries"
     )
 
     def create(self, doc, picked):
-        return board_case.create(doc, picked[0].Object, picked[0].SubElementNames)
+        return sketch_case.create(doc, picked[0].Object, picked[0].SubElementNames)
+
+    def look(self):
+        Gui.SendMsgToActiveView("ViewFit")
 
 
 class CreateBatteryCase(CreateCase):
@@ -126,9 +118,8 @@ class CreateRainCover(_Create):
 
 
 COMMANDS = {
-    "SnapFitCase_Create": CreateCase,
+    "SketchCase_Create": CreateCase,
     "BatteryCase_Create": CreateBatteryCase,
-    "BoardCase_Create": CreateBoardCase,
     "RainCover_Create": CreateRainCover,
     "CaseOpenings_Create": CreateOpenings,
     "CasePreset_Create": CreatePreset,

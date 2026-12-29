@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """The parameters and results that all cases have in common."""
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 
 import FreeCAD as App
 import Part
@@ -51,6 +51,7 @@ class Params:
     drawer: bool = False  # the same, but the base pulls out sideways
     lidless: bool = False
     exit_side: int = 0  # by which a sliding lid or a drawer leaves
+    exit_angle: float = None  # direction of that side, if already known
     spring: bool = False  # spring catches opposite the hinge instead of latches
     screws: bool = False  # the lid is screwed on
     screw_count: int = 0  # zero to choose one
@@ -99,6 +100,11 @@ class Params:
         return self.hooks and (self.in_walls or self.outside_snap or self.hinge_screws)
 
     @property
+    def latches(self):
+        """Whether latches hold the hinged lid."""
+        return self.hooks and not (self.spring or self.inside_snap or self.inside_spring or self.outside_snap or self.hinge_screws)
+
+    @property
     def in_walls(self):
         """Whether the hinge or what holds the lid is inside, in thicker walls."""
         return self.hooks and (self.inside_snap or self.inside_spring or self.slots_inside)
@@ -111,7 +117,9 @@ class Params:
     @property
     def roof(self):
         """The outside of the top."""
-        return self.total_height + self.top
+        if self.lidless:
+            return self.total_height
+        return self.total_height + self.top + (self.clearance if self.drawer else 0.0)
 
     @property
     def bed(self):
@@ -144,11 +152,10 @@ class Result:
     warnings: list = field(default_factory=list)
 
 
-def fitted(build, p, grow=None):
+def fitted(build, p, grow):
     """(build(p), the last TooLow or None).  The case grows until everything fits.
 
-    grow: p for (p, by how much the split is too low, and the total height); the default changes both."""
-    grow = grow or (lambda p, split, total: replace(p, split_height=p.split_height + split, total_height=p.total_height + total))
+    grow: p for (p, by how much the split is too low, and the total height)"""
     low = None
     for _ in range(10):
         try:
