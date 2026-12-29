@@ -114,7 +114,7 @@ VARIANTS = {
     "n06": (board(80, 60, 4), "AA", 2, N06, {}),
     "n06_nuts_spring": (board(80, 60, 4), "AA", 2, dict(**N06, **SPRING), dict(nuts=True)),
     # Little room
-    "tight": (board(60, 40, 3), "AA", 2, {}, {}),
+    "tight": (board(60, 40, 3), "AA", 2, {}, dict(insert_length=5)),
     "tight_nuts": (board(60, 40, 3), "AA", 2, {}, dict(nuts=True)),
     "small": (board(30, 30, 3, 2.2), "AAA", 2, {}, dict(nuts=True)),
     "small_board": (board(25, 20, 2.5, 2.0), "AA", 2, {}, {}),

@@ -123,7 +123,7 @@ VARIANTS = {
     "screws": dict(screws=True),
     "screws_nuts": dict(screws=True, nuts=True, gasket=0),
     "screws_socket": dict(screws=True, nuts=True, socket_head=True, side=3),
-    "screws_m3": dict(screws=True, screw=3, insert_hole=4, insert_length=5, lid_screw_length=16, socket_head=True, gasket=0, side=1),
+    "screws_m3": dict(screws=True, screw=3, insert_hole=4, insert_length=3, lid_screw_length=16, socket_head=True, gasket=0, side=1),
     "screws_long": dict(screws=True, lid_screw_length=16, count=6),
     "screws_n06": dict(screws=True, nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=2.4, count=3),
     "screws_thick": dict(screws=True, side=5, gasket=0),

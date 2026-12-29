@@ -23,7 +23,7 @@ from .battery_layout import Layout
 from .board_parts import base_and_lid, beneath_note, contents, edge_notes, hardware, length_notes, post, post_holes
 from .boards import ALONE, LYING, STACKED, THROUGH, TWO_LIDS, UNIT, BoardResult, Fixing
 from .outline import Outline, Rect, rect_around
-from .screws import LENGTHS, SHELF, counted
+from .screws import BEYOND, LENGTHS, SHELF, counted
 from .snaps import tooth
 from .solids import UP, V, CaseError, cylinder, finished, fused, need, need_not_negative, need_positive, on_slope, placeholder, round_up, without
 
@@ -221,8 +221,8 @@ def _in_base(p, sizes, result):
         front, x, y = h.off + h.half, h.hole.x, h.hole.y
         wall, ends = h.spot.wall, (h.spot.middle - h.half, h.spot.middle + h.half)
         column = wall.prism([(wall.root, root), (front, root), (front, lev.tray), (wall.root, lev.tray)], *ends)
-        adds.append(column.common(wall.prism(on_slope(wall.root, front, lev.tray - h.insert_length - 1 - SHELF, lev.tray), *ends)))
-        cuts.append(cylinder(x, y, lev.tray - h.insert_length - 1, lev.tray + 1, h.insert_hole / 2))
+        adds.append(column.common(wall.prism(on_slope(wall.root, front, lev.tray - h.insert_length - BEYOND - SHELF, lev.tray), *ends)))
+        cuts.append(cylinder(x, y, lev.tray - h.insert_length - BEYOND, lev.tray + 1, h.insert_hole / 2))
         cuts.append(cylinder(x, y, lev.tray - h.deep, lev.tray + 1, h.bore))
     return adds, cuts
 

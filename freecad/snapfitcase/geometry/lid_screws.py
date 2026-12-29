@@ -6,7 +6,8 @@ from dataclasses import dataclass
 import Part
 
 from .screws import (
-    GRIP, SHELF, around_insert, bridged_hole, clearance_radius, corner_radius, counted, flat_head, hexagon, nut_from_side, nut_size, nut_slot, socket_head,
+    BEYOND, GRIP, SHELF, around_insert, bridged_hole, clearance_radius, corner_radius, counted, flat_head, hexagon, nut_from_side, nut_size, nut_slot,
+    socket_head,
 )
 from .solids import V, TooLow, cylinder, need, need_positive, round_down, round_up
 
@@ -62,7 +63,7 @@ def _nut_seat(p, tip):
 
 
 def _below_insert(p, parting):
-    return parting - p.insert_length - 1.0
+    return parting - p.insert_length - BEYOND
 
 
 def post_low(p, head, parting, top):

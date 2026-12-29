@@ -912,7 +912,7 @@ def beside():
         expect(doc.CaseAssembly.solve() == 0 and all(b.Placement.isSame(case.Frame, 1e-6) for b in (base, doc.Lid, doc.BatteryLid)), "  joints agree")
 
     one, two = boards.ONE_LID, boards.TWO_LIDS
-    become(["4 screws M2.5 x 6", "4 heat-set"], Layout=one)
+    become(["4 screws M2.5 x 4", "4 heat-set"], Layout=one)
     expect(not doc.Tray.Tip.InUse and not doc.BatteryLid.Tip.InUse and not case.Notes, f"one lid: no tray, no battery lid {case.Notes}")
     marks += [build_on(base, n) for n in ("Bottom", "Floor")]
     shown = case.Proxy.shown(case)

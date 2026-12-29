@@ -164,7 +164,7 @@ A gasket has to go around everything inside, so with one, posts that are not *In
 |---|---|
 | Screw diameter, length | M2 x 6 by default. In a deep lid the heads are sunk as far as needed; with longer screws less |
 | Screw into | Heat-set inserts in the base from above, or nuts that slide in from the side |
-| Insert hole, length | 0 for the usual ones: 3.2 and 2 mm for M2. Longer inserts need higher posts |
+| Insert hole, length | 0 for the usual ones: 3.2 and 2 mm for M2, 4 and 3 mm for M3, with 1 mm below them for the screw's end. Longer inserts need higher posts |
 
 With a gasket, the posts stop the lid at the right height, so tighten the screws until it rests on them.
 

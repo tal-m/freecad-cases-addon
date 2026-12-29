@@ -95,6 +95,12 @@ def through(shape, at, x, y, half=60):
     return sum(e.Length for e in shape.common(Part.makeLine(a, b)).Edges)
 
 
+def far_side(shape, at, x, y):
+    """How far in the material reaches there, whatever is cut into it from outside."""
+    line = Part.makeLine(at.multVec(V(x, y, 1)), at.multVec(V(x, y, -19)))
+    return max(-at.inverse().multVec(v.Point).z for v in shape.common(line).Vertexes)
+
+
 def walls():
     for wall, floor in ((2.0, 1.2), (1.2, 0.8), (4.0, 3.0)):
         body = tub(wall, floor)
@@ -210,7 +216,7 @@ def behind():
                 r = op.build(tub(2.0, 1.2), wires, at, up, op.Params(style=op.BEVELLED, circles=op.POSTS, inserts=False, height=height, longest=longest, **printer))
                 way = placed([Part.Face(rect(24.39, 7.59)).extrude(V(0, 0, -20))], at)[0]
                 # Beside a post and a slope: the wall's depth there, and that of the post
-                thick, top = (through(r.shape, at, *q) for q in ((2.49, 8.5), (spots[1][0], spots[1][1] + 1.4)))
+                thick, top = (far_side(r.shape, at, *q) for q in ((2.49, 8.5), (spots[1][0], spots[1][1] + 1.4)))
                 post = top - thick
                 good = r.shape.isValid() and len(r.shape.Solids) == 1 and not r.warnings and r.shape.common(way).Volume < 1e-3
                 good = good and top >= wall + height - 0.01 and (not longest or post < longest + 0.01) and float(r.hardware.split(" to ")[1].split(" mm")[0]) > 3.99
@@ -292,7 +298,7 @@ def limits():
     expect(any("flat, closed wall" in w for w in r.warnings), f"beyond the edge: {r.warnings}")
     r = make([rect(8, 6)], style=op.BEVELLED, bevel=5)
     expect(any("limited" in w for w in r.warnings), f"wide bevel: {r.warnings}")
-    r = make([ring(1.6)], circles=op.POSTS, height=2)
+    r = make([ring(1.6)], circles=op.POSTS, height=1)
     expect(any("too short" in w for w in r.warnings), f"short posts: {r.warnings}")
     # Rib behind, another part behind, another in front
     rib = body.fuse(Part.makeBox(3, 2, H, V(L - 5, W / 2 - 1, 0)))
@@ -338,7 +344,7 @@ def limits():
             way.translate(V(0, 0, -lip - 0.001))
             way.Placement = frame(name).multiply(way.Placement)
             expect(r.shape.common(way).Volume < 1e-3 and len(r.shape.Solids) == 1 and any("weakened" in w for w in r.warnings) == close, f"pane past posts at {x}, {name} {r.warnings}")
-    refused("cuts a mounting post off", [rect(12, 8)] + [ring(1.6, a, b) for a in (-9, 9) for b in (-6, 6)], frame("Right"), style=op.WINDOW, circles=op.POSTS)
+    refused("cuts a mounting post off", [rect(12, 8)] + [ring(1.6, a, b) for a in (-9, 9) for b in (-6, 6)], frame("Right"), style=op.WINDOW, circles=op.POSTS, insert_length=5)
     # The same from a sketch on the inside of the wall
     inner = at.multiply(App.Placement(V(0, 0, -2), App.Rotation()))
     a, b = make([rect(8, 6)], style=op.BEVELLED), make([rect(8, 6)], inner, style=op.BEVELLED)

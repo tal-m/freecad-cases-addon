@@ -364,7 +364,7 @@ class _Work:
     def depth(self, f):
         """(the most that a hole in a post can have, what it gets)"""
         most = self.thick + self.length - self.thinnest
-        return most, min(most, max(self.thick + self.length - self.wall, f.deep))
+        return most, min(most, f.deep)
 
     def standing(self, centre, around, start, length):
         """A post on a wall that is this thick, with a slope below it if it needs one."""

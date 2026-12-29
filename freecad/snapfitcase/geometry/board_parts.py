@@ -11,7 +11,7 @@ from . import clips, enclosure, hinges, latches, screw_posts
 from .board_shape import filled, to_edge
 from .boards import NUT_BELOW, POSTS, SIDES, THROUGH, Wall
 from .outline import Outline
-from .screws import LENGTHS, bridged_hole, counted, nut_from_side
+from .screws import BEYOND, LENGTHS, bridged_hole, counted, nut_from_side
 from .shell import fitted
 from .solids import FAR, UP, V, cylinder, on_slope, round_up, shifted, solid_on
 
@@ -144,8 +144,8 @@ def post_holes(p, f, room):
     if p.route == POSTS:
         under_insert = p.below - f.insert_length
         return [
-            cylinder(x, y, under_insert - 0.5, top, f.insert_hole / 2),
-            cylinder(x, y, max(f.blind, min(f.tip_at, under_insert) - 0.5), top, f.bore),
+            cylinder(x, y, under_insert - BEYOND, top, f.insert_hole / 2),
+            cylinder(x, y, max(f.blind, min(f.tip_at - 0.5, under_insert - BEYOND)), top, f.bore),
         ]
     pocket = cylinder(x, y, p.shell.bed - 1, f.head_at, f.head / 2 + 0.2)
     return bridged_hole(pocket, x, y, f.head_at, top, f.bore, p.shell.layer)

@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 import FreeCAD as App
 import Part
 
-from .screws import GRIP, LENGTHS, around_insert, chosen_insert, clearance_radius, socket_head
+from .screws import BEYOND, GRIP, LENGTHS, around_insert, chosen_insert, clearance_radius, socket_head
 from .solids import V, block, cylinder, need, x_prism, z_prism
 
 ROOT2 = math.sqrt(2)
@@ -45,7 +45,7 @@ def fastener(d, inserts, hole, length, nozzle):
     """hole, length: of the insert, zero for the usual one"""
     if inserts:
         hole, length = chosen_insert(d, hole, length)
-        return Fastener(d, hole / 2, around_insert(hole, nozzle), length, length + 1.0, GRIP * length, f"M{d:g} x {length:g} mm")
+        return Fastener(d, hole / 2, around_insert(hole, nozzle), length, length + BEYOND, GRIP * length, f"M{d:g} x {length:g} mm")
     radius = 0.425 * d + 0.05
     return Fastener(d, radius, radius + max(1.2, 3 * nozzle), 2 * d, 2 * d, 1.5 * d)
 

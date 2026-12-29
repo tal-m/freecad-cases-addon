@@ -11,7 +11,8 @@ import Part
 from .batteries import BatteryParams
 from .outline import rect_around
 from .screws import (
-    GRIP, LENGTHS, SHELF, around_insert, chosen_insert, clearance_radius, corner_radius, hexagon, holds, nut_size, nut_slot, smallest_holding, socket_head,
+    BEYOND, GRIP, LENGTHS, SHELF, around_insert, chosen_insert, clearance_radius, corner_radius, hexagon, holds, nut_size, nut_slot, smallest_holding,
+    socket_head,
 )
 from .shell import Params, Result
 from .solids import UP, V, need, placeholder, prism, round_down, round_up
@@ -338,7 +339,7 @@ class Fixing(_Screw):
         else:
             self.post = self.around_insert
             lowest, highest = self.blind + 0.5, p.below - GRIP * self.insert_length
-            missing = max(lowest - highest, self.blind + self.insert_length + 0.5 - p.below)
+            missing = max(lowest - highest, self.blind + self.insert_length + BEYOND - p.below)
         need(missing <= 1e-6, f"Board to {p.foot} must be at least {round_up(p.below + missing):.1f} mm for the {self.part[0].split()[-1]}s below the board.")
         self.longest = self.head_at - lowest
         self._choose_length(p.screw_length, self.head_at - highest, self.longest)
@@ -346,7 +347,7 @@ class Fixing(_Screw):
         if p.nuts:
             self.nut_at = min(self.head_at - self.length + self.nut + 0.5, p.below - ROOF)
         # The post needs nothing below this
-        self.post_low = (self.nut_at - slot if p.nuts else p.below - self.insert_length) - SHELF
+        self.post_low = (self.nut_at - slot if p.nuts else p.below - self.insert_length - BEYOND) - SHELF
 
 
 class Holder(_Screw):
@@ -362,7 +363,7 @@ class Holder(_Screw):
         self.off = self.pocket + 0.1  # of its axis from the wall
         self.half = self.outer = self.around_insert  # of the post's width
         self._choose_length(0, self.seat + GRIP * self.insert_length)
-        self.deep = max(self.insert_length + 1, self.length - self.seat + 0.5)
+        self.deep = max(self.insert_length + BEYOND, self.length - self.seat + 0.5)
         self.head_at = p.under + self.seat
 
     def at(self, spot):
