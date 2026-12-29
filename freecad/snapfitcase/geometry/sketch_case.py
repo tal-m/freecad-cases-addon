@@ -55,9 +55,9 @@ def build(drawing, p):
         result.size = whole.wide, whole.high, enclosure.height(result.shell)
     result.faces = board_faces.faces(drawing, p, result)
 
-    ears = [*result.tabs, *result.hooks] if p.shell.hooks else []
+    ears = result.ears(p.shell.slots_inside) if p.shell.hooks else []
     if result.battery_box and p.cells.hinged:
-        ears += [replace(t, placement=result.turn * t.placement) for t in (*result.battery_box.tabs, *result.battery_box.hooks)]
+        ears += result.battery_box.ears(p.cells.slots, result.turn)
     enclosure.trim(result, whole=p.layout != TWO_LIDS, ears=ears)
     return result
 

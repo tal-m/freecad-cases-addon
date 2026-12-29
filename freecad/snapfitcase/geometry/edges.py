@@ -36,7 +36,7 @@ def trim(result, p, walls=None, lid_walls=None, ears=(), sliding=False, drawer=F
     lid_side: thickness of the lid's walls, if not a side wall"""
     lid_side = lid_side or p.side
     lids = [name for name in ("lid", "battery_lid") if getattr(result, name, None) and getattr(result, name).Volume > 1.01]
-    footprint = _profile(result.base, _bed(result.base), ears) if sliding else None
+    footprint = walls or _profile(result.base, _bed(result.base), ears) if p.top_edge and lids else None
     if p.bottom_edge:
         for name in ["lid"] if drawer else ["base"]:  # a drawer's cover is below it as well
             _cut(result, [name], False, p.bottom_edge, None if drawer else walls, ears, (lid_side, lid_side) if drawer else (p.side, p.bottom), p)
@@ -46,16 +46,27 @@ def trim(result, p, walls=None, lid_walls=None, ears=(), sliding=False, drawer=F
         else:
             for name in lids:
                 _cut(result, [name], True, p.top_edge, lid_walls if name == "lid" else None, ears, (lid_side, p.top), p)
+            if not drawer:  # whose front ends the cover
+                _cut_beside(result, footprint, p.top_edge, ears, p)
 
 
-def _cut(result, names, top, edge, walls, ears, thick, p, most=math.inf):
+def _cut_beside(result, walls, edge, ears, p):
+    """The same edge as on the lid for what the base has beside it, such as the wall behind a lid on slots."""
+    if "Top" not in result.trimmed:
+        return
+    low, top = result.trimmed["Top"]
+    if result.base.BoundBox.ZMax > low and result.base.common(walls.prism(0, low, top)).Volume > 0.01:
+        _cut(result, ["base"], True, Edge(edge.kind, top - low), walls, ears, (math.inf, math.inf), p, bed=-top)
+
+
+def _cut(result, names, top, edge, walls, ears, thick, p, most=math.inf, bed=None):
     turn = upside_down if top else lambda shape: shape
     parts = [turn(getattr(result, name)) for name in names]
-    bed = min(_bed(part) for part in parts)
+    bed = min(_bed(part) for part in parts) if bed is None else bed
     walls = walls or _profile(parts[0], bed, ears)
     size = min(edge.size, most, _limit(edge, *thick, 2 * p.nozzle), 0.6 * max(part.BoundBox.ZMax - bed for part in parts))
     outer = walls.face.OuterWire
-    for part in parts if len(parts) == 1 else ():
+    for part in parts if math.isfinite(thick[1]) else ():
         holes = [w for f in _level_faces(part, bed) for w in f.Wires if not w.isSame(f.OuterWire)]
         size = min([size] + [outer.distToShape(w)[0] - p.nozzle for w in holes if walls.face.isInside(w.Vertexes[0].Point, 1e-6, True)])
     size, keep = _beside_ears(parts, walls, bed, size)

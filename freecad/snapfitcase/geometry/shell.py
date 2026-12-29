@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """The parameters and results that all cases have in common."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import FreeCAD as App
 import Part
@@ -150,6 +150,11 @@ class Result:
     strain: float = 0.0
     bend: float = 0.0  # how far snap tabs or springs flex
     warnings: list = field(default_factory=list)
+
+    def ears(self, slots_inside, turn=App.Placement()):
+        """Tabs where something stands out from the walls, turned; slots inside them do not."""
+        found = self.tabs if slots_inside else [*self.tabs, *self.hooks]
+        return [replace(t, placement=turn * t.placement) for t in found]
 
 
 def fitted(build, p, grow):

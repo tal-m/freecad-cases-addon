@@ -67,6 +67,8 @@ def compare(plain, made, edge, long, where, expect, around=0.75):
 OUTLINE = {
     "snap": {}, "clips": dict(clips=True), "latch": dict(hooks=True, teardrop=True), "latch_low": dict(hooks=True, gasket=0, split_height=9, total_height=20),
     "pins": dict(hooks=True, pins=True, teardrop=True), "spring": dict(hooks=True, spring=True), "screws": dict(screws=True),
+    "slots_low": dict(hooks=True, inside_spring=True, slots_inside=True, flush_back=False, gasket=0, total_height=22, split_height=18),
+    "flush_low": dict(hooks=True, inside_spring=True, slots_inside=True, flush_back=True, gasket=0, total_height=22, split_height=18),
     "screws_in": dict(screws=True, screws_inside=True, gasket=0, corner=4.0),
     **{n: test_closures.VARIANTS[n] for n in ("corner", "corner_sharp", "slots_out", "lip_pins", "flush_screws", "slide", "slide_screw", "cover_grip", "drawer", "none")},
 }
@@ -86,7 +88,7 @@ def outline(wire, more, edge, expect):
     plain, made = (enclosed(wire, q) for q in (p, replace(p, bottom_edge=edge, top_edge=edge)))
     where = {"Bottom": ("lid",)} if p.drawer else {"Bottom": ("base",)}
     if not p.lidless:
-        where["Top"] = ("base", "lid") if p.slide else ("lid",)
+        where["Top"] = ("base", "lid") if p.slide or as_high_behind(p) else ("lid",)
     compare(plain, made, edge, Outline(wire).at(p.side).OuterWire.Length, where, expect, 0.6 if p.total_height <= 20 else 0.75)
     names = naming.for_enclosure(made, made.shell, Outline(wire, rounding=p.rounding), [(f"g{i}", e) for i, e in enumerate(wire.Edges, 1)])
     for n in ("base", "lid"):
@@ -97,20 +99,31 @@ def outline(wire, more, edge, expect):
             expect(all(any(k.startswith(f"{prefix}{i}") for k in got) for i in range(1, len(wire.Edges) + 1)), f"{n}: an edge has no name")
 
 
+def as_high_behind(p):
+    """Whether the wall behind a lid on slots inside comes near its top."""
+    return p.slots_inside and p.total_height <= 22
+
+
 def cells():
     for closure in batteries.CLOSURES:
         for edge in (Edge(CHAMFER, 0.8), Edge(FILLET, 1.0)):
             yield f"{closure}/{edge.kind}", lambda expect, closure=closure, edge=edge: battery(closure, edge, expect)
 
 
-def battery(closure, edge, expect):
-    p = test_battery.params("AA", count=2, closure=closure, channels=True)
+    for closure in (batteries.HINGE_IN, batteries.HINGE_SPRING, batteries.HINGE_SCREW):
+        for edge in (Edge(CHAMFER, 0.8), Edge(FILLET, 1.5)):  # with a wall behind the lid that is as high
+            yield f"{closure}, slots/{edge.kind}", lambda expect, closure=closure, edge=edge: battery(closure, edge, expect, slots=True)
+
+
+def battery(closure, edge, expect, **more):
+    p = test_battery.params("AA", count=2, closure=closure, channels=True, **more)
     plain, made = battery_case.build(p), battery_case.build(replace(p, bottom_edge=edge, top_edge=edge))
     where = {"Bottom": ("base",)}
     if closure not in batteries.LIDLESS:
-        where["Top"] = ("base", "lid") if closure in batteries.SLIDING else ("lid",)
+        where["Top"] = ("base", "lid") if closure in batteries.SLIDING or more else ("lid",)
     x, y, _z = made.size
-    compare(plain, made, edge, 2 * (x + y) - 10, where, expect, 0.6)
+    behind = x if more else 0  # along the back, both the lid and the wall behind it have one
+    compare(plain, made, edge, 2 * (x + y) + behind - 10, where, expect, 0.6)
     names = naming.for_batteries(made, p)
     expect(all(sum(v.startswith("Face") for v in names[n].values()) == len(getattr(made, n).Faces) for n in ("base", "lid")), "not all faces have names")
 

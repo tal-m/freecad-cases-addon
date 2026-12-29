@@ -23,7 +23,7 @@ def build(p):
     result, low = fitted(_build, p, lambda q, split, total: replace(q, height_total=max(q.height_total, _height(q)) + split + total))
     if low and p.height_total > 0:
         result.warnings.append(f"The case height cannot be {p.height_total:g} mm; {result.size[2]:.1f} mm is the least for {low.reason}.")
-    ears = [replace(t, placement=result.turn * t.placement) for t in (*result.tabs, *result.hooks)] if p.hinged else ()
+    ears = result.ears(p.slots, result.turn) if p.hinged else ()
     edges.trim(result, p, ears=ears, sliding=p.closure in SLIDING, drawer=p.drawer, lid_side=sleeve(p) if p.closure == COVER else None)
     return result
 

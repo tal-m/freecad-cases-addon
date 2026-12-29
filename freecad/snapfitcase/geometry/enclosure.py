@@ -112,7 +112,8 @@ def trim(result, whole=True, ears=()):
     walls = lid_walls = None
     if not p.sideways:
         walls = around(p.side + (outline_covers.beyond(p) if p.cover else 0.0)) if whole else None
-        lid_walls = around(result.lid_wall or p.side)
+        if p.flush_back or not p.slots_inside:  # otherwise the lid stands before a wall of the base
+            lid_walls = around(result.lid_wall or p.side)
     lid_side = outline_covers.thickness(p) if p.cover else None
     edges.trim(result, p, walls, lid_walls, ears, sliding=p.slide, drawer=p.drawer, lid_side=lid_side)
 
