@@ -10,9 +10,12 @@ from .solids import V, need, round_up, wall_prism
 
 
 class Pivot:
-    """Sizes of the ears and of what turns between them, for the screws in these parameters."""
+    """Sizes of two equal ears and of what turns between them, for the screws in these parameters.
 
-    def __init__(self, p):
+    The screw's head is sunk into one ear, and its end is level with the other, over the nut."""
+
+    def __init__(self, p, end=None, most=math.inf):
+        """end: thickness of the plastic between the head or nut and what turns; most: half of what is between the ears"""
         n, c, d = p.nozzle, p.clearance, p.screw_diameter
         flats, nut = nut_size(d)
         self.radius = d / 2
@@ -21,18 +24,18 @@ class Pivot:
         self.nut_corner = corner_radius(flats + 2 * p.nut_clearance)
         self.nut_depth = nut + 0.6
         self.ear = self.nut_corner + 2 * n  # ear radius around the screw
-        self.ear_head = max(4 * n, 0.6 * d)  # thickness of the ears
-        self.ear_nut = self.nut_depth + 3 * n
-        self.half = p.screw_length / 2
-        self.width = p.screw_length - self.ear_head - self.ear_nut - 2 * c  # of what turns
-        self.start = -self.half + self.ear_head + c  # its end at the screw's head
+        head, high = socket_head(d)
+        self.head, self.head_depth = head / 2 + 0.25, high + 0.1  # radius and depth of its hole
+        self.half = (p.screw_length + high) / 2
+        self.inner = min(most, self.half - max(self.head_depth, self.nut_depth) - (end or 3 * n))  # where the ears start
+        self.start, self.width = c - self.inner, 2 * (self.inner - c)  # of what turns
         self.eye = d / 2 + c + max(3 * n, 0.5 * d)  # its radius
         self.out = self.ear + 0.5  # screw's distance from the wall
 
     @property
     def ears(self):
         """Where they are along the screw, the one with the nut last."""
-        return (-self.half, -self.half + self.ear_head), (self.half - self.ear_nut, self.half)
+        return (-self.half, -self.inner), (self.inner, self.half)
 
     def bore(self, radius, start, end, level):
         """A round hole along the screw, with a roof that prints as a short bridge or none."""
@@ -46,7 +49,7 @@ class Pivot:
         return hole.fuse(wall_prism([(o, level + h) for o, h in roof], start, end))
 
     def cuts(self, level):
-        """The hole, and a hexagonal nut pocket.
+        """The hole, one for the head, and a hexagonal nut pocket.
 
         level: height of the screw"""
         out, half = self.out, self.half
@@ -54,27 +57,7 @@ class Pivot:
         first = math.pi / 6 if self.teardrop else 0.0  # a corner at the top, or a flat
         angles = [first + i * math.pi / 3 for i in range(6)]
         pocket = [(out + self.nut_corner * math.cos(a), level + self.nut_corner * math.sin(a)) for a in angles]
-        return [hole, wall_prism(pocket, half - self.nut_depth, half + 1)]
-
-
-class EvenPivot(Pivot):
-    """One with equal ears: the screw's head is sunk into one of them, and its end is level with the other, over the nut."""
-
-    def __init__(self, p, end, most=math.inf):
-        """end: thickness of the plastic between the head or nut and what turns; most: half of what is between the ears"""
-        super().__init__(p)
-        head, high = socket_head(p.screw_diameter)
-        self.head, self.head_depth = head / 2 + 0.25, high + 0.1  # radius and depth of its hole
-        self.half = (p.screw_length + high) / 2
-        self.inner = min(most, self.half - max(self.head_depth, self.nut_depth) - end)  # where the ears start
-        self.start, self.width = p.clearance - self.inner, 2 * (self.inner - p.clearance)
-
-    @property
-    def ears(self):
-        return (-self.half, -self.inner), (self.inner, self.half)
-
-    def cuts(self, level):
-        return [*super().cuts(level), self.bore(self.head, -self.half - 1, self.head_depth - self.half, level)]
+        return [hole, self.bore(self.head, -half - 1, self.head_depth - half, level), wall_prism(pocket, half - self.nut_depth, half + 1)]
 
 
 def check(p, pivot, result, what):

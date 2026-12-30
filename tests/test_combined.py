@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Every closure with everything that can be in a case from a sketch.  Run: freecadcmd tests/test_combined.py  (WHAT=, CLOSURES= limit)."""
 
+import math
 import os
 import sys
 import time
@@ -57,6 +58,9 @@ WHAT = {
     "in_alone": (lambda: drawn(*BARE, BIG()), boards.ALONE, dict(above=10.0)),
     "in_on_lid": (lambda: drawn(*BARE, SMALL_ELL()), boards.ALONE, dict(above=10.0, on_lid=True)),
     "in_stacked": (lambda: drawn(*BARE, BIG()), boards.STACKED, {}),
+    "in_least": (lambda: drawn(*BARE, BIG()), boards.STACKED, dict(least_tray=True)),
+    "in_taper": (lambda: drawn(*board(70, 50, 3.5), poly((9, -10), (85, -10), (85, 52), (9, 46))), boards.STACKED, dict(least_tray=True)),
+    "in_tight": (lambda: drawn(*board(70, 50, 3.5), poly((11, -8), (83, -8), (83, 44), (11, 44))), boards.STACKED, {}),
     "in_posts": (lambda: drawn(*BARE, BIG()), boards.STACKED, dict(route=boards.POSTS)),
     "in_one_lid": (lambda: drawn(*BARE, BIG()), boards.ONE_LID, {}),
     "in_ell_beside": (lambda: drawn(*BARE, SMALL_ELL()), boards.ONE_LID, {}),
@@ -91,6 +95,21 @@ def ways(r):
     else:
         for far in (1, 3, 8, 20, 50, 90):
             yield f"by {far} mm", motion * App.Placement(UP * far, App.Rotation()) * motion.inverse()
+
+
+def held_evenly(what, r, expect):
+    """The batteries are not turned, and what holds the tray is symmetric, or missing with a warning."""
+    expect(r.rotation % 90 == 0, f"the batteries are turned by {r.rotation}")
+    tight = what == "in_tight"
+    expect(tight == any("not enough room around the board" in str(w) for w in r.warnings), "warning about the snaps")
+    expect((len(r.ribs), len(r.fingers)) == ((0, 0) if tight else (4, 2)), f"{len(r.ribs)} ribs, {len(r.fingers)} snaps")
+    if what in ("in_stacked", "in_least"):
+        middle = r.shape.bounds.centre
+        for spots in (r.ribs, r.fingers):
+            at = [s.wall.point(s.middle, 0, 0) - V(middle.x, middle.y) for s in spots]
+            same = [all(min(math.hypot(q.x * x - o.x, q.y * y - o.y) for o in at) < 0.05 for q in at) for x, y in ((-1, 1), (1, -1))]
+            # The smallest tray follows the board, which is not in the middle.
+            expect(any(same) if r.shape and what == "in_least" else all(same), "ribs or snaps are not symmetric")
 
 
 def check(what, closure):
@@ -169,6 +188,8 @@ def check(what, closure):
         expect(not want or abs(got - want) < 0.01, f"not the wanted size: {got:.2f} instead of {want}")
     if what == "empty":
         expect(abs(r.shell.total_height - 30) < 0.01 or "to make room" in " ".join(r.warnings), f"inside height {r.shell.total_height}")
+    if what.startswith("in_") and layout == boards.STACKED and p.in_one:
+        held_evenly(what, r, expect)
     maps = naming.for_sketch_case(r, p)
     for n in ("base", "lid", "tray"):
         expect(sum(v.startswith("Face") for v in maps[n].values()) == len(getattr(r, n).Faces), f"{n}: not all faces have names")

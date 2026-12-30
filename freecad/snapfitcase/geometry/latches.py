@@ -17,11 +17,11 @@ from .snaps import MAX_STRAIN, TARGET_STRAIN, percent
 from .solids import V, finished, need_split, need_total, placed, turned, upside_down, wall_prism
 
 
-class Sizes(pivots.EvenPivot):
+class Sizes(pivots.Pivot):
     """Distances outward from the wall, and heights from the screws."""
 
     def __init__(self, p):
-        super().__init__(p, 3 * p.nozzle)
+        super().__init__(p)
         n, c, d = p.nozzle, p.clearance, p.screw_diameter
         self.engagement = p.engagement
         self.spring = max(d, 4 * n)  # thickness of the C-shaped spring

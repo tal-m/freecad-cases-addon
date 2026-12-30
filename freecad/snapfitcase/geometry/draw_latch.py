@@ -45,7 +45,7 @@ LONG, SHORT = 13.9, 11.0  # of the lever, from its screw to its end: as wanted, 
 SHOWN, SOFT, TOUCH = 1.0, 0.6, 0.5  # radii of edges
 
 
-class Sizes(pivots.EvenPivot):
+class Sizes(pivots.Pivot):
     def __init__(self, p):
         super().__init__(p, max(1.8, 3 * p.nozzle), most=3.0)
         n, c, d = p.nozzle, p.clearance, p.screw_diameter

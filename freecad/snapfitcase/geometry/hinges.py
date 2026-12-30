@@ -142,7 +142,7 @@ def place(outline, p):
 
 def _places_for_pins(p, sampled, fits):
     """Tabs for hinges on screws."""
-    length, room = p.screw_length, p.screw_diameter + 2.0  # to put the screw in, with its head
+    length, room = 2 * pivots.Pivot(p).half, p.screw_diameter + 2.0  # to put the screw in, with its head
     frames = [sampled.frame(i, length) for i in range(sampled.count)]
     aligned = [i for i, frame in enumerate(frames) if frame and fits(frame)]
     count = max(2, round((len(aligned) * sampled.step + length) / p.tab_spacing))

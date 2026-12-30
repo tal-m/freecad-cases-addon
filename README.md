@@ -367,6 +367,10 @@ If the batteries fit inside the board's shape, or there are none, the case has t
 an outline can be. The batteries are turned to fit, also at other angles than those of the walls. The tray stands on
 ribs and clicks in where the walls are straight, or curve only slightly.
 
+In an outline, the batteries are parallel to the case or the board whenever they fit that way, or to a slanted side if that saves height.
+Ribs and snaps are mirror images of each other as far as the shape allows. They need 2 to 3 mm between the board and the walls, or 5 mm with a low base; if there is less, a
+warning says so and the tray is not held, unless the board's screws go from the tray into the case.
+
 If they do not fit, a note says so, and the case is the smallest rectangle around board and batteries. It is also a
 rectangle with the batteries beside the board. A board that is drawn at an angle gets a case at that angle.
 

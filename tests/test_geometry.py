@@ -195,15 +195,15 @@ def motions(r, p):
 
 def pinned(r, p, expect):
     """The result with the screws of its hinge in the base."""
-    z, screws, head = pivots.Pivot(p), [], socket_head(p.screw_diameter)[0] / 2
+    z, screws, (head, high) = pivots.Pivot(p), [], socket_head(p.screw_diameter)
     level = r.lid_motion.Base.z
     expect(level + z.ear <= p.roof + 1e-6, "ears are higher than the lid")
     for t in r.hooks:
         way = -1 if t.flip else 1
         bar = lambda radius, a, b: placed(Part.makeCylinder(radius, b - a, V(way * a, -z.out, 0), V(way, 0, 0)), t, level)
-        screws.append(bar(z.radius, -z.half, z.half))
+        screws.append(bar(z.radius, high - z.half, z.half))
         nut = bar(nut_size(p.screw_diameter)[0] / 2 + p.nut_clearance - 0.02, z.half - z.nut_depth, z.half + 3)
-        for what, tool in (("screw", bar(head, -z.half - p.screw_length - 1, -z.half)), ("nut", nut)):
+        for what, tool in (("screw", bar(head / 2, -z.half - p.screw_length - 1, high - z.half)), ("nut", nut)):
             expect(common(tool, r.base) + common(tool, r.lid) < 0.01, f"no way in for a hinge's {what}")
         axis = r.lid_motion.inverse().multVec(t.placement.multVec(V(0, -z.out, level)))
         expect(math.hypot(axis.x, axis.y) < 1e-3, "hinges are not in line")
@@ -423,7 +423,7 @@ def faults(p, name, wire):
         latched, hinged = len(r.tabs) * (p.hooks and not p.spring), len(r.hooks) * p.pins
         if latched + hinged and n in ("base", "lid"):
             spans = bridges(s, u, s.BoundBox.ZMin if u.z > 0 else s.BoundBox.ZMax)
-            expect(len(spans) == (0 if p.teardrop else 4 * latched + (3 if n == "base" else 1) * hinged), f"{n} has {len(spans)} bridges")
+            expect(len(spans) == (0 if p.teardrop else 4 * latched + (4 if n == "base" else 1) * hinged), f"{n} has {len(spans)} bridges")
             o -= sum(spans)
             if p.teardrop:  # the two upper sides of each nut pocket slope 30 degrees
                 roofs = [

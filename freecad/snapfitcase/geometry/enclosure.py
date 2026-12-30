@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import FreeCAD as App
 
-from . import clips, draw_latch, edges, gasket, hinges, latches, outline_covers, outline_rim, screw_posts, springs
+from . import clips, draw_latch, edges, gasket, hinges, latches, outline_covers, outline_rim, pivots, screw_posts, springs
 from .notes import STIFF, THIN, Note
 from .outline import Outline
 from .shell import OUTSIDE, Blanks, Result, check_printing, note_rounding, tabs_around
@@ -63,10 +63,10 @@ def least_beside(p):
     """Width of a hollow that the closure needs, along the wall with the hinge."""
     if not p.hooks:
         return 0.0
-    latch, catch = draw_latch.room(p) if p.latches and p.draw_latch else p.screw_length + 2, p.tab_width + 12 * p.nozzle + 4
+    latch, catch = draw_latch.room(p) if p.latches and p.draw_latch else 2 * pivots.Pivot(p).half + 2, p.tab_width + 12 * p.nozzle + 4
     needs = outline_rim.least_front(p) if p.rim else catch if p.spring else latch
     if p.pins:
-        needs = max(needs, 2 * p.screw_length + p.screw_diameter + 3)
+        needs = max(needs, 4 * pivots.Pivot(p).half + p.screw_diameter + 3)
     return needs + 2 * max(0.0, p.corner - p.side)
 
 

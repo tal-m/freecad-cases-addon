@@ -51,52 +51,71 @@ def build(p, sizes, lay, screws, result, whole, low, high):
     """The plate between two heights.  whole: limits()"""
     if not p.least_tray:
         return whole(low, high)
-    core = _core(p, lay, screws, result)
+    middle = core(p, lay, [f for f in screws if f not in result.holders], result.turn)
     arms = []
     if p.in_one:
         held = [(spot, max(DEEP, sizes.rib + 0.5 if sizes.hooked else 0.0)) for spot in result.ribs]
         held += [(spot, max(DEEP, sizes.zone)) for spot in result.fingers]
         held += [(h.spot, h.off + h.half) for h in result.holders]
-        arms = [_arm(core, *_patch(spot, deep)) for spot, deep in held]
-        arms += _bumpers(p, result, core, [spot for spot, _deep in held])
-    plate = fused(z_prism(core.tolist(), low, high), [z_prism(arm.tolist(), low, high) for arm in arms])
+        arms = [_arm(middle, *_patch(spot, deep)) for spot, deep in held]
+        arms += _bumpers(p, result, middle, [spot for spot, _deep in held])
+    plate = fused(z_prism(middle.tolist(), low, high), [z_prism(arm.tolist(), low, high) for arm in arms])
     return plate.common(whole(low, high))
 
 
-def _core(p, lay, screws, result):
+def core(p, lay, screws, turn):
     """The smallest convex polygon around the batteries and the board's screws."""
     r = lay.inside.around(p.cells.side)
-    points = [result.turn.multVec(V(x, y)) for x in (r.x0, r.x1) for y in (r.y0, r.y1)]
+    points = [turn.multVec(V(x, y)) for x in (r.x0, r.x1) for y in (r.y0, r.y1)]
     points = [(q.x, q.y) for q in points]
     for f in screws:
-        if f not in result.holders:
-            radius = max(f.boss, f.outer) / math.cos(math.pi / 24)
-            points += [(f.hole.x + radius * math.cos(k * math.pi / 12), f.hole.y + radius * math.sin(k * math.pi / 12)) for k in range(24)]
+        radius = max(f.boss, f.outer) / math.cos(math.pi / 24)
+        points += [(f.hole.x + radius * math.cos(k * math.pi / 12), f.hole.y + radius * math.sin(k * math.pi / 12)) for k in range(24)]
     return _hull(points)
 
 
 def _patch(spot, deep):
-    """(corners, middle) of the place at a wall for something."""
+    """(corners, middle, way out) of the place at a wall for something."""
     half = spot.width / 2 + AROUND
     ends = [spot.wall.point(spot.middle + s, off, 0) for s in (-half, half) for off in (-1.0 - spot.wall.sag, deep)]
     middle = spot.wall.point(spot.middle, deep / 2, 0)
-    return np.array([(q.x, q.y) for q in ends]), np.array((middle.x, middle.y))
+    return np.array([(q.x, q.y) for q in ends]), np.array((middle.x, middle.y)), np.array((spot.wall.out.x, spot.wall.out.y))
 
 
-def _arm(core, patch, middle):
-    """From a place at the wall to the nearest part of the core."""
+def _arm(core, patch, middle, out):
+    """From a place at the wall to the core: straight away from the wall, or if that misses it to its nearest part."""
     if _inside(core, middle):
         return _hull(patch)
-    at = _nearest(core, middle)
-    way = at - middle
+    along = np.array((-out[1], out[0]))
+    ends = [_first(core, middle + along * s, -out) for s in ((patch - middle) @ along)[[0, -1]]]
+    if None not in ends:
+        way = -out * max(ends)
+    else:
+        way = _nearest(core, middle) - middle
     return _hull(np.concatenate((patch, patch + way + way / np.hypot(*way) * INTO)))
 
 
+def _first(core, start, way):
+    """How far a ray goes until it gets into the core, or None."""
+    enters, leaves = 0.0, math.inf
+    for a, b in zip(core, np.roll(core, -1, axis=0)):
+        inward = np.array((a[1] - b[1], b[0] - a[0]))
+        level, speed = (start - a) @ inward, way @ inward
+        if abs(speed) < 1e-9:
+            if level < 0:
+                return None
+        elif speed > 0:
+            enters = max(enters, -level / speed)
+        else:
+            leaves = min(leaves, -level / speed)
+    return enters if enters < leaves else None
+
+
 def _bumpers(p, result, core, spots):
-    """Arms toward the sides where nothing else touches the wall."""
+    """Arms toward the sides where nothing else keeps the tray from sliding."""
     edge, found = _boundary(result), []
     for out in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-        if any(spot.wall.out.x * out[0] + spot.wall.out.y * out[1] > 0.9 for spot in spots):
+        if any(spot.wall.out.x * out[0] + spot.wall.out.y * out[1] > 0.5 for spot in spots):
             continue
         out, along = np.array(out), np.array((-out[1], out[0]))
         far = (core @ out).max()
@@ -106,7 +125,7 @@ def _bumpers(p, result, core, spots):
             continue
         wall = ahead.min()
         patch = np.array([along * (at + s) + out * (wall + off) for s in (-BUMPER / 2, BUMPER / 2) for off in (-DEEP, 2.0)])
-        found.append(_arm(core, patch, along * at + out * (wall - DEEP / 2)))
+        found.append(_arm(core, patch, along * at + out * (wall - DEEP / 2), out))
     return found
 
 

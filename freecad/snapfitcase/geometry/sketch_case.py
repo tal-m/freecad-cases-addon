@@ -159,7 +159,7 @@ def _in_shape(drawing, p, sizes, lay, result):
         hollow = board_shape.room_around(drawing, p, beside)
         if not hollow:
             return None
-        found = tray_shape.choose(p, sizes, lay, fixings, hollow, drawing.middle, drawing.board if given else None)
+        found = tray_shape.choose(p, sizes, lay, fixings, hollow, drawing.middle, result.warnings, drawing.board if given else None)
     except CaseError:
         if given:
             raise
