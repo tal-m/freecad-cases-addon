@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Openings and mounting posts in every wall.  Run with freecadcmd; PART=walls,grills,posts,lowest,behind,holders,limits"""
+"""Openings and mounting posts in every wall.  Run with freecadcmd; PART=walls,grills,posts,lowest,behind,holders,plugs,limits"""
 
 import os
 import sys
@@ -108,7 +108,7 @@ def walls():
             at, thick = frame(name), floor if name == "Bottom" else wall
             level = name == "Bottom"
             wires = placed([rect(12, 7, -12, 0), ell(4, 0), slot(16, 0), ring(2.5, -12, 10)], at)
-            for style in op.STYLES:
+            for style in [q for q in op.STYLES if q != op.PLUG]:
                 r = op.build(body, wires, at, V(0, 0, 1), op.Params(style=style))
                 tag = f"{style}, {name}, wall {thick}"
                 good = r.shape.isValid() and len(r.shape.Solids) == 1 and abs(r.wall - thick) < 1e-6 and not r.warnings
@@ -277,6 +277,54 @@ def holders():
                     expect(all(rod.common(r.shape).Volume > 0.5 for rod in lifted), "and are held")
 
 
+def plugs():
+    """A notch from the rim, and a soft plug that slides into it"""
+    out = {"Front": V(0, -1, 0), "Right": V(1, 0, 0)}
+    for wall, nozzle, layer, name in ((2.4, 0.6, 0.3, "Front"), (2.0, 0.4, 0.2, "Right"), (4.0, 0.4, 0.2, "Right")):
+        body, outward = tub(wall, 1.6), out[name]
+        at = frame(name)
+        for shape, x, y, slit in ((rect(20, 1.6), 3, 15, False), (rect(20, 1.6), 0, 5, True), (rect(2, 12), -4, 10, False), (slot(), 0, 14, True)):
+            shape = shape.copy()
+            shape.translate(V(x, y))
+            wires = placed([shape], at)
+            r = op.build(body, wires, at, V(0, 0, 1), op.Params(style=op.PLUG, nozzle=nozzle, layer=layer, slit=slit))
+            tag = f"plug, {name}, wall {wall}, at {x}, {y}, slit {slit}"
+            case, plug = r.shape, r.bracket
+            expect(not r.warnings and case.isValid() and len(case.Solids) == 1 and plug.isValid() and len(plug.Solids) == 1, f"{tag}: one part each {r.warnings}")
+            expect(steep(case, V(0, 0, 1), 0) < 0.05, f"{tag}: the case has no overhang {steep(case, V(0, 0, 1), 0):.2f}")
+            bed = min((v.Point.dot(outward) for v in plug.Vertexes))
+            expect(steep(plug, outward, bed) < 0.05, f"{tag}: the plug has no overhang {steep(plug, outward, bed):.2f}")
+            box = Part.makeBox(L, W, H)
+            expect(plug.cut(box).Volume < 1e-3 and abs(plug.BoundBox.ZMax - H) < 1e-3, f"{tag}: level with the outside and the rim")
+            tight = case.common(plug).Volume
+            expect(0.1 < tight < 0.22 * wall * (H / 2 - y + 12), f"{tag}: it is only squeezed a little, {tight:.2f} mm3")
+            up = lambda d, way=V(0, 0, 1): (lambda q: (q.translate(way * d), case.common(q).Volume)[1])(plug.copy())
+            expect(all(up(d) < 0.02 for d in (3, 6, 12)), f"{tag}: slides in from the rim {[round(up(d), 2) for d in (3, 6, 12)]}")
+            expect(up(1, outward) > 10 and up(1, outward * -1) > 10, f"{tag}: cannot be pushed in or pulled out {up(1, outward):.0f}, {up(1, outward * -1):.0f}")
+            board = Part.Face(shape).extrude(V(0, 0, 100))
+            board.translate(V(0, 0, -50))
+            board.Placement = at.multiply(board.Placement)
+            expect(plug.common(board).Volume < 1e-3, f"{tag}: the board fits through")
+
+    body, at = tub(2.4, 1.6), frame("Front")
+    make = lambda wires, where=at, b=body, **k: op.build(b, placed(wires, where), where, V(0, 0, 1), op.Params(style=op.PLUG, **k))
+    for text, args, k in (
+        ("too close to the rim", ([rect(20, 1.6, 0, 19)],), {}),
+        ("too deep into the case", ([rect(20, 1.6, 0, -16)],), {}),
+        ("exactly one slot", ([rect(5, 1.6, -10, 5), rect(5, 1.6, 10, 5)],), {}),
+        ("has to be in a side wall", ([rect(20, 1.6)], frame("Bottom")), {}),
+        ("in the way of the plug's flange", ([rect(20, 1.6, 23, 14)],), {}),
+        ("cannot share", ([rect(20, 1.6, 0, 14), ring(1.6, -30, 0), ring(1.6, 30, 0)],), dict(circles=op.HOLD)),
+        ("between the slot and the rim", ([rect(20, 1.6)], at, body.cut(Part.makeBox(5, 10, 5, V(L / 2, -2, H - 12)))), {}),
+        ("not straight", ([rect(20, 1.6)], at, body.cut(Part.makeBox(9, 10, 5, V(L / 2 + 1, -2, H - 5)))), {}),
+    ):
+        try:
+            make(*args, **k)
+            expect(False, f"should refuse: {text}")
+        except op.CaseError as exc:
+            expect(text in str(exc), f"refuses: {exc}")
+
+
 def limits():
     body = tub(2, 1.2)
     at = frame("Right")
@@ -352,8 +400,8 @@ def limits():
 
 
 try:
-    for name in os.environ.get("PART", "walls,grills,posts,lowest,behind,holders,limits").split(","):
-        {"walls": walls, "grills": grills, "posts": posts, "lowest": lowest, "behind": behind, "holders": holders, "limits": limits}[name]()
+    for name in os.environ.get("PART", "walls,grills,posts,lowest,behind,holders,plugs,limits").split(","):
+        {"walls": walls, "grills": grills, "posts": posts, "lowest": lowest, "behind": behind, "holders": holders, "plugs": plugs, "limits": limits}[name]()
 except Exception:
     failures += 1
     traceback.print_exc()

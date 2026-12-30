@@ -12,11 +12,11 @@ from dataclasses import dataclass, field, replace
 import FreeCAD as App
 import Part
 
-from . import holders
+from . import holders, plug
 from .screws import counted, holds, smallest_holding
 from .solids import FAR, UP, V, CaseError, block, cylinder, need, prism, round_up, shifted, turned, without
 
-OPEN, BEVELLED, WINDOW, SKIN, GRILL = STYLES = ["Open", "Bevelled", "Window", "Thin skin", "Grill"]
+OPEN, BEVELLED, WINDOW, SKIN, GRILL, PLUG = STYLES = ["Open", "Bevelled", "Window", "Thin skin", "Grill", "Slot with a soft plug"]
 HEXAGONS, GRID, BARS = PATTERNS = ["Hexagons", "Grid", "Bars"]
 CUT, POSTS, HOLD, LOOPS, RELIEF = CIRCLES = [
     "Openings", "Mounting posts", "Posts and a hold-down bracket", "Loops for wires", "Strain relief for a cable",
@@ -42,6 +42,7 @@ class Params:
     pattern: str = HEXAGONS
     gap: float = 3.0
     bar: float = 0.0  # between the gaps, zero for the usual width
+    slit: bool = False  # in a plug
     height: float = 0.0  # of the posts, zero for the least that holds the screws, together with the wall
     longest: float = 0.0  # that posts may be, the wall is thicker below higher ones; zero for no limit
     held: float = 3.0  # thickness of what the bracket holds down
@@ -74,7 +75,7 @@ class Result:
     wall: float = 0.0  # its thickness
     spots: list = field(default_factory=list)  # (index of a wire, placement, low corner, high corner) of what it became, small ones first
     top: float = None  # height of the posts in those frames
-    bracket: Part.Shape = None  # a part to screw on, where it goes
+    bracket: Part.Shape = None  # a part to screw on, or a plug, where it goes
 
 
 def is_circle(wire):
@@ -117,6 +118,7 @@ class _Work:
         self.thick = self.wall  # of the wall where the posts stand
         self.length = p.stands  # of the posts from there on
         self.slim = False  # posts, as the wall holds most of the screws
+        self.gaps = self.faces  # what else must be free in front and behind
         self.margins = {}  # {(x, y) of a circle: how far what it became reaches}
         self.stand = holders.Wall(self.wall, self.root(), self.upright, p.nozzle, p.layer)
 
@@ -135,7 +137,10 @@ class _Work:
 
     def run(self):
         p, result = self.p, self.result
-        opening = {OPEN: self.open, BEVELLED: self.bevelled, SKIN: self.skin, WINDOW: self.window, GRILL: self.grill}[p.style]
+        opening = {OPEN: self.open, BEVELLED: self.bevelled, SKIN: self.skin, WINDOW: self.window, GRILL: self.grill, PLUG: self.plug}[p.style]
+        if p.style == PLUG:
+            need(p.circles not in (HOLD, RELIEF), "A plug cannot share its sketch with a bracket or a strain relief. Use a separate sketch for each.")
+            need(len(self.faces) == 1, "A soft plug needs exactly one slot in the sketch. Use a separate sketch for each.")
         behind = self.thicken() if self.holes and p.posts else []
         for i, face in enumerate(self.faces):
             opening(face, self.thick if i in behind else self.wall)
@@ -211,6 +216,17 @@ class _Work:
             self.warn("The pane does not fit so close to the edge of the case.")
         box = face.BoundBox
         self.panes.append(f"{box.XLength + 2 * p.ledge:.1f} x {box.YLength + 2 * p.ledge:.1f} x {p.pane:g} mm")
+
+    def plug(self, face, wall):
+        p = self.p
+        need(self.upright, "A slot with a soft plug has to be in a side wall. In the bottom or top a slot prints well without one.")
+        there, back = self.levelled, self.levelled.inverse()
+        made = plug.build(turned(self.body, back), turned(face, back), wall, p.nozzle, p.layer, p.clearance, p.slit)
+        self.adds.append(turned(made.holder, there))
+        self.cuts += [turned(cut, there) for cut in made.cuts]
+        self.gaps = [turned(made.notch, there)]
+        self.free.append(("The plug", turned(made.flange, there)))
+        self.result.bracket = turned(made.plug, self.inward * there)
 
     def pocket(self, face, start, end, wider=0.0):
         """From this deep in the wall to its inside, with a slope if its upper edge needs one, and
@@ -484,7 +500,7 @@ class _Work:
                 break
         near = [("rest of this part", self.body)] + [(name, other) for name, other in self.others if not name.startswith("board")]
         for where, a, b in (("right behind", self.wall + 0.05, self.wall + NEAR), ("in front of", -NEAR, -0.05)):
-            slabs = [_solid(face, a, b) for face in self.faces]
+            slabs = [_solid(face, a, b) for face in self.gaps]
             hit = [name for name, other in near if any(_touch(other, slab) for slab in slabs)]
             if hit:
                 self.warn(f"The {' and the '.join(hit)} {'is' if len(hit) == 1 else 'are'} {where} an opening.")
@@ -495,7 +511,7 @@ class _Work:
             text = f" runs into the {' and the '.join(hit)}."
             need(not (hit and self.holes and self.p.posts), f"{POST}, or the wall made thicker for it,{text} Move the circles, or make room there.")
             if hit:
-                self.warn(STANDING[self.p.circles] + text)
+                self.warn(("The plug's holder" if self.p.style == PLUG else STANDING[self.p.circles]) + text)
             for what, shape in self.free:
                 if _touch(self.body, shape) or shape.cut(room).Volume > 0.02:
                     text = f"{what} runs into a wall or something else of this part. Move the circles away from it."
@@ -509,7 +525,7 @@ class _Work:
     def spot(self, i, wire):
         """The box around an opening or post, to name its faces after it."""
         p, box = self.p, wire.BoundBox
-        margin = 0.1 + {WINDOW: 2 * p.ledge + 2 * p.pane + 3, SKIN: self.wall, BEVELLED: self.wall}.get(p.style, 0)
+        margin = 0.1 + {WINDOW: 2 * p.ledge + 2 * p.pane + 3, SKIN: self.wall, BEVELLED: self.wall, PLUG: 12}.get(p.style, 0)
         if p.circles != CUT and is_circle(wire):
             centre = wire.Edges[0].Curve.Center
             margin = self.margins[centre.x, centre.y]

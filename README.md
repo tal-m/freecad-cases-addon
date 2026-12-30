@@ -460,6 +460,8 @@ All shapes in one sketch get the same style; use another sketch for another styl
 | Thin skin | Closed outside, with only two layers left (one line in a side wall), for a light to shine through |
 | Grill | Many small holes, for ventilation or a sensor that needs outside air: *Hexagons*, a *Grid* or *Bars*. *Gap size* and *Bar width* are adjustable |
 
+| Slot with a soft plug | For a board or flat cable that goes through a side wall, see [below](#slots-with-a-soft-plug) |
+
 A grill stays inside the shape you draw. Bars in a side wall stand upright, and those longer than 25 mm are tied together
 in between. In side walls the holes have bridges or shallow roofs no wider than a gap, so keep gaps there below about 10 mm.
 
@@ -496,6 +498,24 @@ of an opening in a side wall is a bridge, so very wide ones are better in the bo
 Notes in the panel tell when an opening is not on a flat wall, when a rib, latch, lid or the battery tray is
 right behind or in front of it, and when a post, loop or bracket runs into another part
 or a wall. With three or more posts, this includes the board or display on them, as far as its outer holes reach.
+
+### Slots with a soft plug
+
+![Base, plug, gasket and lid; the closed case; and the channel for the plug](docs/slot-plug.png)
+
+A sensor board that sticks out of the case needs a long slot, which would print with a long bridge. With this style the wall
+gets a notch instead, open at the rim where base and lid meet, and a **plug** to print in TPU fills it. The slot in the plug is
+the shape you draw, so draw the board's cross-section, one per sketch, on a side wall of the base or lid.
+
+- The plug is level with the outside. A flange on its inside slides into a channel from the rim, and the closed case keeps it there,
+  so it can be neither pulled out nor pushed in. Nothing sticks out.
+- The slot is in the base or in the lid, not in both, so the **gasket** stays one ring, which lies on the plug or below it.
+  A slot that is too close to the rim, or crosses it, is an error that says how far to move it; or change *Split height*.
+- *Slit in the plug* opens it from the slot to the rim, to put it around a board whose ends are too large to go through.
+- Print the plug on its wide side. The case needs no supports.
+- It needs about 3 mm of room inside the wall, 6 mm below the slot (above, in the lid), and about 5 mm beside it. Keep it away from latches, snaps and
+  posts, and from the side with the hinge. Notes tell what is in the way.
+- The plug does not hold the board: mount that inside. It keeps splashes out, but is not waterproof.
 
 ### Component library
 

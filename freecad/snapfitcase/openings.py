@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Openings in the walls of a case, and what stands inside them, from a sketch on an outside face.
 
-Circles can become posts, loops for wires, or a strain relief.  A bracket or clamp that is screwed on is a
+Circles can become posts, loops for wires, or a strain relief.  A bracket or clamp that is screwed on, or a soft plug, is a
 part of its own: it gets a Body, which stays when it is not needed, but hidden."""
 
 import FreeCAD as App
@@ -10,12 +10,12 @@ import Part
 from . import assembly, joints, naming, parameters, source
 from .case import Proxy, in_words, keep_notes
 from .geometry import cutouts
-from .geometry.cutouts import BEVELLED, CIRCLES, GRILL, HOLD, LOOPS, PATTERNS, POSTS, RELIEF, SKIN, STYLES, WAYS, WINDOW
+from .geometry.cutouts import BEVELLED, CIRCLES, GRILL, HOLD, LOOPS, PATTERNS, PLUG, POSTS, RELIEF, SKIN, STYLES, WAYS, WINDOW
 from .geometry.solids import UP, CaseError, need, placeholder
 from .parameters import HIDDEN, INSERT, INSERTS, READ_ONLY, USUAL_INSERT, Parameter
 
 SIDES = ("Base", "Lid")  # that can have openings
-SCREWED_ON = {HOLD: "Bracket", RELIEF: "Clamp"}  # names of the part
+LOOSE = {HOLD: "Bracket", RELIEF: "Clamp", PLUG: "Plug"}  # names of the part, by what the circles are or the style
 FASTENERS = [INSERTS, "Self-tapping screws"]
 SELF_TAPPING = FASTENERS[1]
 PARAMETERS = [
@@ -23,7 +23,9 @@ PARAMETERS = [
         "Style", "Opening", STYLES, "Style",
         "Open: straight through. Bevelled: wider at the outside, for plugs. Window: with a ledge inside to glue a clear pane on. "
         "Thin skin: closed outside, but thin enough for a light to shine through. "
-        "Grill: many small holes, to let air through for cooling or a sensor",
+        "Grill: many small holes, to let air through for cooling or a sensor. "
+        "Slot with a soft plug: for a board or flat cable through a side wall. The wall gets a notch from the rim, without a long bridge, "
+        "and a plug to print in TPU fills it, with the slot as drawn",
     ),
     Parameter("GrillPattern", "Opening", PATTERNS, "Pattern", "Shape of the holes in the grill. Bars stand upright in a side wall"),
     Parameter("GrillGap", "Opening", 3.0, "Gap size", "Width of each hole in the grill, between its flat sides"),
@@ -40,6 +42,10 @@ PARAMETERS = [
     Parameter(
         "SkinThickness", "Opening", 0.0, "Skin thickness (0 = thinnest)",
         "What is left of the wall; 0 for two layers, or one line in a side wall",
+    ),
+    Parameter(
+        "PlugSlit", "Opening", False, "Slit in the plug",
+        "From the slot to the plug's edge at the rim, to put the plug around a board whose ends are too large to go through the slot",
     ),
     Parameter(
         "CirclesAre", "Circles", CIRCLES, "Circles are",
@@ -107,7 +113,7 @@ class Openings(Proxy):
                 obj, style="Style", bevel="BevelWidth", pane="PaneThickness", ledge="PaneLedge",
                 skin="SkinThickness", height="PostHeight", longest="MaxPostLength", held="HeldThickness",
                 wire="WireDiameter", way="WireWay", circles="CirclesAre",
-                pattern="GrillPattern", gap="GrillGap", bar="GrillBar",
+                pattern="GrillPattern", gap="GrillGap", bar="GrillBar", slit="PlugSlit",
                 screw="PostScrewDiameter",
                 insert_hole="PostInsertHole", insert_length="PostInsertLength",
             ),
@@ -136,6 +142,7 @@ class Openings(Proxy):
             **dict.fromkeys(("PaneThickness", "PaneLedge"), obj.Style == WINDOW),
             "SkinThickness": obj.Style == SKIN,
             **dict.fromkeys(("GrillPattern", "GrillGap", "GrillBar"), obj.Style == GRILL),
+            "PlugSlit": obj.Style == PLUG,
             "HeldThickness": kind == HOLD,
             "WireDiameter": kind in (LOOPS, RELIEF),
             "WireWay": kind == LOOPS,
@@ -149,11 +156,19 @@ class Openings(Proxy):
         return {}
 
     def summary(self, obj):
-        return f"Needs {obj.Hardware}." if obj.Hardware else ""
+        needs = [f"Needs {obj.Hardware}."] if obj.Hardware else []
+        if obj.Style == PLUG:
+            needs.append("Print the plug in TPU, on its wide side.")
+        return " ".join(needs)
+
+
+def loose_part(obj):
+    """The name of the part that openings have besides the case, or None."""
+    return LOOSE.get(obj.Style) or LOOSE.get(obj.CirclesAre)
 
 
 class BracketFeature(Proxy):
-    """First feature in the Body of what is screwed on inside: a bracket or clamp, in its place in the case."""
+    """First feature in the Body of what is not one with the case: a bracket, clamp or plug, in its place in the case."""
 
     def __init__(self, obj, openings):
         super().__init__(obj)
@@ -166,8 +181,8 @@ class BracketFeature(Proxy):
         need(openings, "The openings that this belongs to are gone.")
         obj.Shape = openings.BracketShape.copy()
         parameters.put(body, "Placement", openings.Case.Frame)
-        name = SCREWED_ON.get(openings.CirclesAre)
-        if name and body.Label.rstrip("0123456789") in SCREWED_ON.values():  # not renamed by the user
+        name = loose_part(openings)
+        if name and body.Label.rstrip("0123456789") in LOOSE.values():  # not renamed by the user
             if not body.Label.startswith(name):
                 body.Label = name
         if (name is not None) != obj.InUse:
@@ -192,7 +207,7 @@ def arrange_brackets(doc):
     have = {o.Openings for o in features if o not in gone}
     missing = [
         o for o in doc.Objects
-        if isinstance(getattr(o, "Proxy", None), Openings) and o not in have and o.CirclesAre in SCREWED_ON and o.isValid()
+        if isinstance(getattr(o, "Proxy", None), Openings) and o not in have and loose_part(o) and o.isValid()
     ]
     added = [_add_bracket(openings) for openings in missing]
     return bool(gone) or any(added)
@@ -200,7 +215,7 @@ def arrange_brackets(doc):
 
 def _add_bracket(openings):
     """Whether it could be done."""
-    case, name = openings.Case, SCREWED_ON[openings.CirclesAre]
+    case, name = openings.Case, loose_part(openings)
     found = joints.structure(case)
     if found is None:
         return False
@@ -209,8 +224,9 @@ def _add_bracket(openings):
     feature = body.newObject("PartDesign::FeaturePython", name + "Shell")
     BracketFeature(feature, openings)
     body.Tip = feature
-    assembly.dress(feature, "ViewProviderBracket", "Clip")
-    assembly.dress(body, None, "Clip")
+    colour = "Gasket" if openings.Style == PLUG else "Clip"
+    assembly.dress(feature, "ViewProviderBracket", colour)
+    assembly.dress(body, None, colour)
     joints.add_fixed(found.group, name, found.bodies[openings.Side], body)
     return True
 

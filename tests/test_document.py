@@ -1428,6 +1428,47 @@ def every_component():
             expect(good, f"{name}, {turn}: {made.Hardware} {made.Notes} {made.getStatusString()} constrained {sk.FullyConstrained}")
 
 
+def plugged():
+    """A slot with a soft plug, in the base and in the lid"""
+    ways = [(gasket, side, closure) for closure in (closures.SCREWS, closures.LATCHES) for gasket in (2.0, 0.0) for side in ("Base", "Lid")]
+    for gasket, side, closure in ways[int(os.environ.get("FIRST", 0)) :: int(os.environ.get("EVERY", 1))]:
+        doc = App.newDocument("Plugged")
+        sk = board_sketch(doc, 90, 60)
+        doc.recompute()
+        case = sketch_case.create(doc, sk)
+        case.Layout, case.NozzleDiameter, case.LayerHeight = boards.ALONE, 0.6, 0.3
+        case.BoardToBottom, case.BoardToTray, case.SplitHeight = 8, 28, 24
+        case.SideWallThickness, case.GasketThickness, case.Closure = 2.4, gasket, closure
+        joints.update(doc)
+        part, other, tag = doc.getObject(side), doc.getObject("Lid" if side == "Base" else "Base"), f"plug in the {side}, gasket {gasket}, {case.Closure}"
+        # Latches and hinge are on the long sides
+        face, along, out = ("Front", V(1, 0, 0), V(0, -1, 0)) if closure == closures.SCREWS else ("Right", V(0, 1, 0), V(1, 0, 0))
+        frame = case.Frame * doc.getObject(face + "Plane").Placement
+        wall = part.Shape.slice(along, 20)
+        points = [v.Point for w in wall for v in w.Vertexes]
+        front = max(q.dot(out) for q in points)
+        heights = [q.z for q in points if q.dot(out) > front - 0.3]
+        edge = max(heights) if side == "Base" else min(heights)
+        x, y, _z = frame.inverse().multVec(along * 20 + out * front + V(0, 0, edge - 5 if side == "Base" else edge + 5))
+        lines = openings.create(drawn(part, face, [(x, y - 0.8, 20, 1.6)]))
+        lines.Style = cutouts.PLUG
+        joints.update(doc)
+        plug = doc.getObject("Plug")
+        expect(plug is not None and all(o.isValid() for o in doc.Objects), f"{tag} {[(o.Name, o.getStatusString()) for o in doc.Objects if not o.isValid()]}")
+        if not plug:
+            continue
+        expect(not lines.Notes, f"{tag}: notes {lines.Notes}")
+        expect(len(plug.Shape.Solids) == 1 and len(part.Shape.Solids) == 1 and 0.1 < plug.Shape.common(part.Shape).Volume < 8, f"{tag}: squeezed {plug.Shape.common(part.Shape).Volume:.2f}")
+        hit = [(o, plug.Shape.common(doc.getObject(o).Shape).Volume) for o in (other.Name, *(["Gasket"] if gasket else []))]
+        # The gasket is drawn before its sealing lip is bent
+        expect(all(v < (12 if o == "Gasket" and side == "Lid" else 0.02) for o, v in hit), f"{tag}: free of the others {hit}")
+        named = {e for e in lines.Shape.ElementMap.values() if e.startswith("Face")}
+        expect(len(named) == len(lines.Shape.Faces), f"{tag}: all faces have names")
+        if os.environ.get("SAVE"):
+            doc.saveAs(f"{os.environ['SAVE']}_{side}_{gasket:g}_{closure[:5]}.FCStd")
+        App.closeDocument(doc.Name)
+
+
 def ready_made():
     """Components on planes and faces of a case, and moved there"""
     doc, case, made = component_doc("Presets")
@@ -1648,8 +1689,8 @@ def edged():
 
 
 try:
-    for name in os.environ.get("PART", "basics,closures,latches,notes,springs,shared,names,battery_names,recovery,sources,batteries,battery_sketches,boards,fastened,inside,defaults,beside,alone,shaped,openings,openings_others,held,presets,components,library,covers,edges").split(","):
-        {"basics": basics, "closures": clips_and_screws, "latches": latches, "notes": notes, "springs": springs, "shared": shared_closures, "names": names, "battery_names": battery_names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "battery_sketches": battery_sketches, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "alone": alone, "shaped": shaped, "openings": cut_open, "openings_others": cut_others, "held": held_down, "presets": ready_made, "components": every_component, "library": own_components, "covers": rain_covers, "edges": edged}[name]()
+    for name in os.environ.get("PART", "basics,closures,latches,notes,springs,shared,names,battery_names,recovery,sources,batteries,battery_sketches,boards,fastened,inside,defaults,beside,alone,shaped,openings,openings_others,held,plugged,presets,components,library,covers,edges").split(","):
+        {"basics": basics, "closures": clips_and_screws, "latches": latches, "notes": notes, "springs": springs, "shared": shared_closures, "names": names, "battery_names": battery_names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "battery_sketches": battery_sketches, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "alone": alone, "shaped": shaped, "openings": cut_open, "openings_others": cut_others, "held": held_down, "plugged": plugged, "presets": ready_made, "components": every_component, "library": own_components, "covers": rain_covers, "edges": edged}[name]()
 except Exception:
     failures += 1
     traceback.print_exc()
