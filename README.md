@@ -621,7 +621,7 @@ Scripts that create or change a case should call `freecad.snapfitcase.case.updat
 - Every part is an object of its own. What is printed in one piece, such as a draw latch with its ring, is one object.
 - There are as many clips, latches and spacers as the case needs. Brackets, clamps and plugs of its openings are included, and so are your own
   changes to the bodies. The board, batteries, screws, and parts that the case does not use, are not.
-- Soft parts, the gasket and plugs, go into a second file, whose name ends in *TPU*, because they need another filament.
+- Soft parts, the gasket and plugs, go into a second file, which is asked for after the first, because they need another filament.
 
 No supports are needed: overhangs are at most 45 degrees, apart from the short roofs of
 the latch nut pockets, short bridges over the screw holes if *Teardrop holes* is off, and the

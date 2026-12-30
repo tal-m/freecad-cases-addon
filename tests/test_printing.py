@@ -153,6 +153,9 @@ def loose():
     found, _notes = printing.pieces(case)
     expect([sum(n.startswith(k) for n in names(found)) for k in ("Bracket", "Clamp", "Plug")] == [2, 1, 1], f"{names(found)}")
     expect([q.name for q in found if q.soft] == ["Plug"], "the plug is soft")
+    path = os.path.join(tempfile.mkdtemp(), "plug.3mf")
+    printing.save(printing.collect([case])[1], path)
+    expect(read(path)[0] == {"Plug": 1}, "and in the file for soft parts")
     well_laid(found, "loose parts")
     openings.loose_parts(doc)[0].Openings.CirclesAre = cutouts.POSTS
     joints.update(doc)
@@ -213,12 +216,15 @@ def files():
     doc, case = new_case("Files", Closure=closures.LATCHES, LatchStyle="Draw latch", GasketThickness=2, FastenerCount=2)
     doc.Lid.Label = 'Lid "A" & <B>'
     path = os.path.join(os.environ.get("OUT") or tempfile.mkdtemp(), "box.3mf")
-    made, notes = printing.export([case], path)
-    expect(list(made) == [path, printing.soft_path(path)] and not notes, f"{[os.path.basename(p) for p in made]}")
+    soft_path = path.replace("box", "box-TPU")
+    hard, soft, notes = printing.collect([case])
+    printing.save(hard, path)
+    printing.save(soft, soft_path)
+    expect(not notes, "no notes")
     shells, count, apart = read(path)
     expect(shells == {"Base": 1, 'Lid "A" & <B>': 1, "Latch": 2}, f"lever and ring are one object, the others their own: {shells}")
     expect(count == {"Base": 1, 'Lid "A" & <B>': 1, "Latch": len(case.ClipPlacements)} and count["Latch"] == 2 and apart, f"copies, side by side: {count}")
-    expect(read(printing.soft_path(path))[0] == {"Gasket": 1}, "the gasket is in a file of its own")
+    expect(read(soft_path)[0] == {"Gasket": 1}, "the gasket is in a file of its own")
 
     # Changes that the user made to a body are exported
     pocket = doc.Base.newObject("PartDesign::SubtractiveBox", "Hole")
@@ -240,7 +246,7 @@ def files():
     case.SideWallThickness = 0.01
     doc.recompute()
     try:
-        printing.export([case], path)
+        printing.collect([case])
         expect(case.isValid(), "refuses a case with an error")
     except ValueError as exc:
         expect("error" in str(exc), f"refuses: {exc}")

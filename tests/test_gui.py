@@ -768,8 +768,8 @@ def export():
     asked, told = [], []
     files, box = QtWidgets.QFileDialog, QtWidgets.QMessageBox
     kept = files.getSaveFileName, box.information, box.question, box.warning
-    answer = [os.path.join(folder, "box"), box.No]
-    files.getSaveFileName = staticmethod(lambda _window, _title, start, _kinds: (asked.append(start), (answer[0], ""))[1])
+    answer = [[os.path.join(folder, "box")], box.No]
+    files.getSaveFileName = staticmethod(lambda _window, _title, start, _kinds: (asked.append(start), (answer[0][0] if len(answer[0]) == 1 else answer[0].pop(0), ""))[1])
     box.information = staticmethod(lambda _window, _title, text: told.append(text))
     box.warning = staticmethod(lambda _window, _title, text: told.append("no: " + text))
     box.question = staticmethod(lambda _window, _title, text: (told.append(text), answer[1])[1])
@@ -777,18 +777,25 @@ def export():
     try:
         run_it()
         path = os.path.join(folder, "box.3mf")
-        expect(asked[-1].endswith("Export.3mf") and os.path.getsize(path) > 1000 and "1 x Base" in told[-1] and "1 x Lid" in told[-1], f"saved: {told[-1:]}")
+        expect(asked[-1].endswith("Export.3mf") and os.path.getsize(path) > 1000 and "1 x Base" in told[-1] and "1 x Lid" in told[-1] and "no soft parts" in told[-1], f"saved: {told[-1:]}")
         stamp = os.path.getmtime(path)
         run_it()
         expect("Replace box.3mf?" == told[-1] and os.path.getmtime(path) == stamp, "asks before it replaces a file that the dialog did not ask about")
         answer[1] = box.Yes
         run_it()
         expect("1 x Base" in told[-1] and os.path.getmtime(path) > stamp, "and replaces it")
+        case.GasketThickness = 2
+        joints.update(doc)
+        answer[0], count = [path, os.path.join(folder, "soft.3mf"), ""], len(asked)
+        run_it()
+        expect(asked[count:][1:] == [os.path.join(folder, "box-TPU.3mf")] and os.path.getsize(os.path.join(folder, "soft.3mf")) > 1000 and "1 x Gasket" in told[-1], f"asks for a file for soft parts {asked[count:]} {told[-1:]}")
         case.SideWallThickness = 0.01
         doc.recompute()
         run_it()
         expect(told[-1].startswith("no: ") and "error" in told[-1], told[-1])
-        count, answer[0] = len(told), ""
+        case.SideWallThickness = 2
+        joints.update(doc)
+        count, answer[0] = len(told), [""]
         run_it()
         expect(len(told) == count, "Cancel")
     finally:

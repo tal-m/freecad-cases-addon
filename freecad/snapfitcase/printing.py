@@ -92,25 +92,20 @@ def _lying(shape, down):
 # --------------------------------------------------------------------------
 
 
-def export(cases, path):
-    """Write the parts of these cases to a 3MF file, and soft ones to another.  Returns ({path: [Piece]}, notes)."""
+def collect(cases):
+    """(the Pieces of these cases, the soft ones, notes about them)"""
     found, notes = [], []
     for case in cases:
         some, more = pieces(case)
         found += some
         notes += more
     need(found, "There are no parts to print.")
-    hard, soft = [q for q in found if not q.soft], [q for q in found if q.soft]
-    files = {name: some for name, some in ((path, hard), (soft_path(path), soft)) if some}
-    models = {name: _model(some) for name, some in files.items()}  # all of them before anything is written
-    for name, model in models.items():
-        _write(name, model)
-    return files, notes
+    return [q for q in found if not q.soft], [q for q in found if q.soft], notes
 
 
-def soft_path(path):
-    """The file for soft parts beside this one."""
-    return path[: -len(".3mf")] + " TPU.3mf"
+def save(some, path):
+    """Write Pieces to a 3MF file."""
+    _write(path, _model(some))  # nothing is written if one of them is faulty
 
 
 def _model(some):

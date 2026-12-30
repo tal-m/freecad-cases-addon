@@ -125,37 +125,51 @@ class CreateRainCover(_Create):
 
 
 class ExportForPrinting:
+    TITLE = "Export for printing"
     TIP = (
         "Save the parts of the selected case, or of all, as 3MF files to print: each lying on its right side, as an object of its own. "
         "Soft parts, such as a gasket, go into a second file"
     )
 
     def GetResources(self):
-        return {"Pixmap": icon("ExportPrint"), "MenuText": "Export for printing...", "ToolTip": self.TIP}
+        return {"Pixmap": icon("ExportPrint"), "MenuText": self.TITLE + "...", "ToolTip": self.TIP}
 
     def IsActive(self):
         return App.ActiveDocument is not None and not Gui.Control.activeDialog() and bool(printing.printables(App.ActiveDocument))
 
     def Activated(self):
-        doc, window = App.ActiveDocument, Gui.getMainWindow()
+        doc, title = App.ActiveDocument, self.TITLE
         cases = printing.printables(doc, [q.Object for q in Gui.Selection.getSelectionEx()])
-        folder = os.path.dirname(doc.FileName) or os.path.expanduser("~")
-        path, _kind = QtWidgets.QFileDialog.getSaveFileName(window, "Export for printing", os.path.join(folder, doc.Label + ".3mf"), "3MF files (*.3mf)")
-        if not path:
-            return
-        if not os.path.exists(path):  # otherwise the dialog has asked
-            path = path if path.lower().endswith(".3mf") else path + ".3mf"
-            there = [os.path.basename(name) for name in (path, printing.soft_path(path)) if os.path.exists(name)]
-            ask = QtWidgets.QMessageBox.question
-            if there and ask(window, "Export for printing", f"Replace {' and '.join(there)}?") != QtWidgets.QMessageBox.Yes:
-                return
+        start = os.path.join(os.path.dirname(doc.FileName) or os.path.expanduser("~"), doc.Label)
+        lines = []
         try:
-            files, notes = printing.export(cases, path)
+            hard, soft, notes = printing.collect(cases)
+            # Each file is asked for, because in a sandbox such as Flatpak only files that were chosen in a dialog may be writable.
+            for some, what, ending in ((hard, title, ""), (soft, f"{title}: soft parts (TPU)", "-TPU")):
+                path = self.ask(what, start + ending + ".3mf") if some else None
+                if path:
+                    printing.save(some, path)
+                    lines.append(f"Saved {path}\n" + "\n".join(f"  {q.count} x {q.name}" for q in some))
+                    start = os.path.splitext(path)[0]
         except (CaseError, OSError) as exc:
-            QtWidgets.QMessageBox.warning(window, "Export for printing", str(exc))
+            QtWidgets.QMessageBox.warning(Gui.getMainWindow(), title, "\n\n".join([*lines, str(exc)]))
             return
-        lines = [f"{name}\n" + "\n".join(f"  {q.count} x {q.name}" for q in some) for name, some in files.items()]
-        QtWidgets.QMessageBox.information(window, "Export for printing", "\n\n".join(["Saved:", *lines, *notes]))
+        if lines:
+            none = [] if soft else ["There are no soft parts (gasket or plug)."]
+            QtWidgets.QMessageBox.information(Gui.getMainWindow(), title, "\n\n".join([*lines, *none, *notes]))
+
+    @staticmethod
+    def ask(title, start):
+        """The file to write, or None."""
+        window = Gui.getMainWindow()
+        path, _kind = QtWidgets.QFileDialog.getSaveFileName(window, title, start, "3MF files (*.3mf)")
+        if not path or path.lower().endswith(".3mf"):
+            return path or None
+        path += ".3mf"  # which the dialog has not asked about
+        question = QtWidgets.QMessageBox.question
+        if os.path.exists(path) and question(window, title, f"Replace {os.path.basename(path)}?") != QtWidgets.QMessageBox.Yes:
+            return None
+        return path
 
 
 COMMANDS = {
