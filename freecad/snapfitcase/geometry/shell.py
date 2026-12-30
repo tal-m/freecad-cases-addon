@@ -70,7 +70,8 @@ class Params:
     least_size: tuple = (0.0, 0.0)  # of the outside, if that goes around the posts
     hinge_side: int = 0
     flat_latch: bool = False  # a tail to pull from behind instead of a lip
-    latch_on_base: bool = False  # for a case that stands on its lid: the latches turn on the base and close over the lid's screws
+    draw_latch: bool = False  # a lever that pulls a ring into a pocket, instead of either
+    latch_on_base: bool = False  # the latches turn on the base and close over the lid's screws, or pull at a pocket on the lid
     screw_diameter: float = 2.0  # of latches and hinges
     screw_length: float = 12.0
     nut_clearance: float = 0.15  # per side
@@ -145,7 +146,8 @@ class Result:
     base: Part.Shape = None
     lid: Part.Shape = None
     gasket: Part.Shape = None
-    clip: Part.Shape = None  # in printing orientation
+    clip: Part.Shape = None  # in printing orientation, unless there is a latch_print
+    latch_print: Part.Shape = field(default_factory=lambda: Part.makeCompound([]))  # a draw latch, with its ring turned back to print it
     clip_placements: list = field(default_factory=list)
     tabs: list = field(default_factory=list)
     held_by: int = 0  # how many snaps or catches there are at the front, which are not among the tabs

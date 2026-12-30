@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Latches that turn on a screw in the lid and snap under a screw in the base, opposite a hinge.
 
-For a case that stands on its lid they are the other way up: on the base, to snap over the lid's screw.
+They can also be the other way up: on the base, to snap over the lid's screw, for a case that stands on its lid or
+to be opened from above.  For the latches with a ring see draw_latch.
 """
 
 import math
@@ -9,7 +10,8 @@ import math
 import FreeCAD as App
 import Part
 
-from . import pivots
+from . import draw_latch, pivots
+from .notes import STIFF, Note
 from .shell import gasket_room, join
 from .snaps import MAX_STRAIN, TARGET_STRAIN, percent
 from .solids import V, finished, need_split, need_total, placed, turned, upside_down, wall_prism
@@ -56,6 +58,8 @@ class Sizes(pivots.Pivot):
 
 def hang_beside(p, ceiling):
     """(ceiling, drop): raise the lid as far as the latches need, and hang them on its side."""
+    if p.draw_latch:
+        return draw_latch.least_height(p, ceiling), 0.0
     z = Sizes(p)
     below, above = z.room(3.0 if p.flat_latch else 0.0)
     least = z.ear + 0.25
@@ -75,6 +79,9 @@ def hang_beside(p, ceiling):
 
 def build(outline, p, result, blanks, side, hinge):
     """Mounts on the base and lid, and the latch."""
+    if p.draw_latch:
+        draw_latch.build(outline, p, result, blanks, side, hinge)
+        return
     z = Sizes(p)
     pivots.check(p, z, result, "latches")
     level = p.parting - p.latch_drop
@@ -144,10 +151,8 @@ def _rise_and_tail(p, z, level, result):
             )
     result.strain = z.strain(rise)
     if result.strain > MAX_STRAIN:
-        result.warnings.append(
-            f"The latches are short and stiff {percent(result.strain)} and may wear; use "
-            "smaller screws, a lower snap engagement or a taller case."
-        )
+        text = f"The latches are short and stiff {percent(result.strain)} and may wear; use smaller screws, a lower snap engagement or a taller case."
+        result.warnings.append(Note(STIFF, text))
     return rise, tail
 
 

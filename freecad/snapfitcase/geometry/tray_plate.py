@@ -8,7 +8,7 @@ import math
 import numpy as np
 
 from .outline import Outline, Sampled
-from .solids import V, fused, z_prism
+from .solids import UP, V, fused, shifted, z_prism
 
 CUT = 0.6  # of the corners, as those of the base may be a little round
 AROUND = 1.5  # an arm, beside what is on it
@@ -18,8 +18,23 @@ BUMPER = 8.0  # width of an arm that only touches the wall
 TOUCHES = 0.3  # more than the clearance
 
 
-def limits(p, result):
+def limits(p, sizes, result):
     """prism(low, high) of all that the tray may take."""
+    whole = _hollow(p, result)
+    way = result.lid_motion.Rotation.multVec(UP).cross(UP)  # to the hinge, or away from it
+    points = [v.Point.dot(way) for v in (result.shape.face if result.shape else result.inside.wire()).Vertexes] if p.shell.hooks else [0.0]
+    more = sizes.to_turn(p, max(points) - min(points), p.under + p.floor) - sizes.clear if p.shell.hooks else 0.0
+    if more <= 0:
+        return whole
+
+    def clear_of_lid(low, high):
+        solid = whole(low, high)
+        return solid.common(shifted(solid, *(way * more)[:2])).common(shifted(solid, *(way * -more)[:2]))
+
+    return clear_of_lid
+
+
+def _hollow(p, result):
     c = p.shell.clearance
     if result.shape:
         inner = Outline(result.shape.at(-c - CUT).OuterWire)
@@ -39,7 +54,8 @@ def build(p, sizes, lay, screws, result, whole, low, high):
     core = _core(p, lay, screws, result)
     arms = []
     if p.in_one:
-        held = [(spot, max(DEEP, sizes.zone if spot in result.fingers else 0.0)) for spot in [*result.ribs, *result.fingers]]
+        held = [(spot, max(DEEP, sizes.rib + 0.5 if sizes.hooked else 0.0)) for spot in result.ribs]
+        held += [(spot, max(DEEP, sizes.zone)) for spot in result.fingers]
         held += [(h.spot, h.off + h.half) for h in result.holders]
         arms = [_arm(core, *_patch(spot, deep)) for spot, deep in held]
         arms += _bumpers(p, result, core, [spot for spot, _deep in held])

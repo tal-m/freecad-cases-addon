@@ -15,6 +15,7 @@ COLOURS = {
     "Clip": (0.93, 0.55, 0.23),
     "Tray": (0.62, 0.74, 0.55),
     "Spacers": (0.93, 0.55, 0.23),
+    "LatchPrint": (0.93, 0.55, 0.23),
     "Contents": (0.80, 0.68, 0.38),
 }
 
@@ -119,10 +120,12 @@ def assemble(case, name):
     return bodies
 
 
-def draw(case, name, part, label):
-    """Show one of a case's MORE_SHAPES in its assembly."""
+def draw(case, name, part, label, shown=True):
+    """Put one of a case's MORE_SHAPES in its assembly."""
     obj = case.Document.addObject("Part::FeaturePython", name)
     Drawn(obj, case, part)
     obj.Label = label
     case.getParentGeoFeatureGroup().addObject(obj)
     dress(obj, "ViewProviderContents" if part == "Contents" else "ViewProviderPart", part)
+    if App.GuiUp and not shown:
+        obj.ViewObject.Visibility = False

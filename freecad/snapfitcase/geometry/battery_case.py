@@ -90,7 +90,7 @@ def _leave_right(shell):
 def _note_size(p, least, result):
     for name, wanted, limit in (("length", p.length_total, least.wide), ("width", p.width_total, least.high)):
         if 0 < wanted < limit - 0.005:
-            result.warnings.append(f"The case {name} cannot be {wanted:g} mm; {limit:.1f} mm is the least with these parameters.")
+            result.warnings.append(f"The case {name} cannot be {wanted:g} mm; {limit:.1f} mm is the least for the batteries, contacts and walls.")
 
 
 class _Case:

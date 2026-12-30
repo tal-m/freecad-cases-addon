@@ -3,6 +3,7 @@
 
 import math
 
+from .notes import STIFF, Note
 from .solids import need, round_up
 
 TARGET_STRAIN = 0.010
@@ -48,7 +49,8 @@ def note_bending(result, thickness, bend, length, factor=CANTILEVER, advice="A l
     result.strain = strain(thickness, bend, length, factor)
     danger = risk(result.strain)
     if danger:
-        result.warnings.append(f"The snap tabs are {length:.1f} mm long, bend {bend:.1f} mm and {danger} {percent(result.strain)}. {advice}")
+        text = f"The snap tabs are {length:.1f} mm long, bend {bend:.1f} mm and {danger} {percent(result.strain)}. {advice}"
+        result.warnings.append(Note(STIFF, text))
 
 
 # --------------------------------------------------------------------------

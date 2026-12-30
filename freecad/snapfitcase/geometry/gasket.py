@@ -2,6 +2,7 @@
 """The gasket, and the lip on the base's rim that keeps it in place."""
 
 from . import rim_lip
+from .notes import SEAL, Note
 from .solids import finished, round_up
 
 
@@ -70,9 +71,8 @@ def _sealing_lip(p, thickness):
 def _advise(p, thickness, rise, sealing, result):
     supple, least_foot = _supple(p), 2 * p.layer
     if not sealing:
-        result.warnings.append(
-            "The gasket is too thin or the wall too narrow for a sealing lip, so the gasket is a plain flat ring and seals less well."
-        )
+        text = "The gasket is too thin or the wall too narrow for a sealing lip, so the gasket is a plain flat ring and seals less well."
+        result.warnings.append(Note(SEAL, text))
     elif rise < supple - 1e-6:
         wall = supple + 1.1 * p.nozzle + MARGIN
         height = max((supple + least_foot) / 1.25, supple + least_foot - p.nozzle)
@@ -81,7 +81,5 @@ def _advise(p, thickness, rise, sealing, result):
             wanted.append(f"a side wall of {round_up(wall):.2f} mm")
         if thickness < height:
             wanted.append(f"a gasket of {round_up(height):.2f} mm")
-        result.warnings.append(
-            "The gasket's sealing lip is short, so it is stiffer and seals with less reserve; "
-            f"{' and '.join(wanted or ['a thicker side wall'])} would give it full height."
-        )
+        text = f"{' and '.join(wanted or ['a thicker side wall'])} would give it full height."
+        result.warnings.append(Note(SEAL, f"The gasket's sealing lip is short, so it is stiffer and seals with less reserve; {text}"))

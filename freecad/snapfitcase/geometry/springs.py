@@ -13,6 +13,7 @@ import FreeCAD as App
 
 from .hinges import swing
 from .latches import ridge_groove
+from .notes import STIFF, Note
 from .shell import gasket_room, join
 from .snaps import length_for, percent, risk, strain, tooth
 from .solids import V, block, need_split, placed, placeholder, wall_prism
@@ -50,10 +51,8 @@ def build(outline, p, result, blanks, side, hinge):
     danger = risk(result.strain)
     if danger:
         remedy = "Hooks instead of slots, a" if p.slots else "A"
-        result.warnings.append(
-            f"The springs are {s.length:.1f} mm long, bend {result.bend:.1f} mm and {danger} {percent(result.strain)}. "
-            f"{remedy} higher split or a lower snap engagement helps."
-        )
+        text = f"The springs are {s.length:.1f} mm long, bend {result.bend:.1f} mm and {danger} {percent(result.strain)}. "
+        result.warnings.append(Note(STIFF, f"{text}{remedy} higher split or a lower snap engagement helps."))
 
     parts = _Parts(p, s, result.bend, aside, max(t.sag for t in places))
     everywhere = lambda *shapes: [placed(shape, t, p.parting) for t in places for shape in shapes]

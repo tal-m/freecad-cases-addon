@@ -113,7 +113,7 @@ def on_slope(back, front, low, high):
 
 
 def block(x0, x1, y0, y1, z0, z1):
-    x0, x1 = min(x0, x1), max(x0, x1)
+    (x0, x1), (z0, z1) = sorted((x0, x1)), sorted((z0, z1))
     return Part.makeBox(x1 - x0, y1 - y0, z1 - z0, V(x0, y0, z0))
 
 

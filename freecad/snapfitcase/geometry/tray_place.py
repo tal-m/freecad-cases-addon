@@ -6,13 +6,15 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from . import enclosure
+from . import enclosure, hinges, rim_slots
 from .boards import Holder, Spot, Wall
+from .notes import LARGER, Note
 from .outline import Rect
 from .snaps import length_for, strain
 from .solids import CaseError
 
 STEP = 0.25  # of the search
+LEAST_SPRING = 12.0  # length of a rib that bends
 
 
 class Sizes:
@@ -29,11 +31,49 @@ class Sizes:
         self.strain = strain(self.thick, e, self.height)
         self.beside = self.rib  # from the wall to where the board may start
         self.holder = Holder(p) if p.holder else None
+        self._note_split(p)
+        self.free = self.split < self.usual  # what is at the walls then stands free of the lid, above the base's rim
+        self.hooked = self.free and p.in_one and not self.holder  # the ribs have hooks for the tray, instead of its fingers
+        if self.free:
+            self.rib = max(2.4, self.rib)
         if not p.in_one:
             self.zone, self.beside = c, 0.0
         elif self.holder:
             self.zone = self.holder.off + self.holder.pocket + 0.1
             self.beside = max(self.rib, self.holder.off + self.holder.half)
+        elif self.hooked:
+            self._bend_ribs(p, e)
+
+    def _note_split(self, p):
+        """The wanted height of the base, and what limits it."""
+        c, e, plate = self.clear, p.shell.engagement, p.under + p.floor
+        self.tooth = plate + self.height  # of a finger
+        self.ridge = self.tooth + 0.3 + e + 0.1  # that it snaps below, on the base
+        self.usual = self.ridge + c + e + 0.2 if p.in_one and not self.holder else plate + 0.2
+        self.least = min(self.usual, max(p.below + p.thickness, 2.0))
+        chosen = p.split and not p.shell.full_height
+        self.split = max(self.least, p.split) if chosen else math.inf
+
+    def _bend_ribs(self, p, e):
+        """Ribs that are springs: they let the edge of the tray pass, and hook over it."""
+        c = self.clear
+        self.hook = p.under + p.floor + 0.05 + e  # height of its edge
+        self.root = max(0.0, min(self.split, self.hook - LEAST_SPRING))  # from there up they are free of the wall
+        long = self.hook - self.root
+        self.behind = c + e + 0.2  # room to bend
+        thick = long * (0.002 / e) ** (1 / 3)  # holds with about 8 N at a width of 8 mm
+        self.edge = self.behind + min(4.5, max(1.8, 3 * p.shell.nozzle, thick))  # their inner side
+        self.rib = self.beside = self.edge + c + 1.6
+        self.zone = self.edge + 2 * c + e
+        self.strain = strain(self.edge - self.behind, e, long)
+
+    def to_turn(self, p, depth, high):
+        """Room that something of this height needs in front and behind, for a hinged lid to turn past it."""
+        above = high - self.split - p.shell.gasket
+        if not self.free or not p.shell.hooks or above <= 0:
+            return self.clear
+        rim = rim_slots.raised_wall(p.shell)[0] if p.shell.slots_inside else 0.0
+        return max(self.clear, hinges.room_to_turn(hinges.axis_beyond(p.shell, rim), depth, above) + 0.2)
 
 
 @dataclass
@@ -100,9 +140,8 @@ class _Search:
                 if found:
                     percent = 100 * (q.area / smallest - 1)
                     if percent > 0.5:
-                        self.result.warnings.append(
-                            f"The case is {percent:.0f}% larger than the board and batteries need. Otherwise: {reason[0].lower() + reason[1:]}."
-                        )
+                        text = f"The case is {percent:.0f}% larger than the board and batteries need. Otherwise: {reason[0].lower() + reason[1:]}."
+                        self.result.warnings.append(Note(LARGER, text))
                     return found
         raise CaseError(reason + ", wherever the tray goes.")
 
@@ -124,10 +163,13 @@ class _Search:
         found = []
         for rotation in (0, 90, 180, 270) if p.rotation is None else (p.rotation,):
             lying = (long, short) if rotation % 180 == 0 else (short, long)
-            for pair in "xy" if p.in_one else "x":
+            for pair in self._pairs(max(self.board[0], lying[0]), max(self.board[1], lying[1])):
                 board, tray, size = [], [], []
                 for k, axis in enumerate("xy"):
-                    beside, zone = (sizes.beside, sizes.zone) if axis == pair else (0.0, sizes.clear)
+                    if axis == pair:
+                        beside, zone = sizes.beside, sizes.zone
+                    else:
+                        beside, zone = self._to_turn(k, max(self.board[k], lying[k]))
                     board.append(self.board[k] + 2 * beside)
                     tray.append(lying[k] + 2 * zone)
                     size.append(max(board[k], tray[k]))
@@ -136,6 +178,24 @@ class _Search:
                 slack = [max(0.0, s - (a + b) / 2) for s, a, b in zip(size, board, tray)]
                 found.append(Place(rotation, pair, *size, slack, tray, shell=shell))
         return found
+
+    def _to_turn(self, k, depth):
+        """Room in front of and behind the board and the batteries, so that a hinged lid turns past them and the screws."""
+        p, room = self.p, lambda high: self.sizes.to_turn(self.p, depth, high)
+        beside = 0.0
+        for f in self.fixings:
+            inside = self.board[k] / 2 - abs((f.hole.x, f.hole.y)[k] - self.centre[k])  # from the board's edge
+            parts = [(f.outer, p.under), (max(f.boss, f.pocket + 0.2 + p.shell.nozzle), p.under + max(p.floor, f.top))]
+            beside = max(beside, *(room(high) + radius - inside for radius, high in parts)) if self.sizes.free else 0.0
+        return beside, room(p.under + p.floor + self.lay.walls)
+
+    def _pairs(self, wide, high):
+        """The walls that can have the ribs.  Those that stand free must not be where a hinged lid swings in."""
+        if not self.p.in_one:
+            return "x"
+        if self.sizes.free and self.p.shell.hooks:
+            return "x" if enclosure.hinge_angle(Rect(0, wide, 0, high), self.p.shell) % 180 else "y"
+        return "xy"
 
     def _outer(self, wide, high):
         """((outside length, width), pinned parameters) for a hollow of this size."""
@@ -230,20 +290,23 @@ def _edges(p, sizes, place, fixings):
         for side in ("Left", "Right") if place.pair == "x" else ("Front", "Back"):
             wall = Wall.of(side, place.inside)
             near = [(f, *wall.spot(f.hole)) for f in fixings]
-            here = _ribs(sizes, side, wall, near)
+            here = _ribs(p, sizes, side, wall, near)
             ribs += here
-            held += _held(p, sizes, side, wall, near, here)
+            if not sizes.hooked:
+                held += _held(p, sizes, side, wall, near, here)
     return ribs, held
 
 
-def _ribs(sizes, side, wall, near):
-    """One near each end of the wall, clear of the spacers."""
-    spacers = [(s - f.outer - 0.5, s + f.outer + 0.5) for f, s, off in near if off < sizes.rib + f.outer + 0.3]
+def _ribs(p, sizes, side, wall, near):
+    """One near each end of the wall, clear of the spacers, and hooks also of what is around the screws in the tray."""
+    radius = lambda f: max(f.outer, f.boss) if sizes.hooked else f.outer
+    spacers = [(s - radius(f) - 0.5, s + radius(f) + 0.5) for f, s, off in near if off < sizes.rib + radius(f) + 0.3]
+    first = sizes.to_turn(p, wall.length, sizes.hook + 1 if sizes.hooked else p.under) + 2 if sizes.free else 0.0
     ribs = []
     for from_end in (False, True):
         taken = [(wall.length - b, wall.length - a) for a, b in spacers] if from_end else spacers
         for size in (8.0, 6.0, 4.0, 3.0):
-            starts = [k for k in np.arange(0, wall.length / 2 - size - 1, 0.5) if all(b <= k or a >= k + size for a, b in taken)]
+            starts = [k for k in np.arange(first, wall.length / 2 - size - 1, 0.5) if all(b <= k or a >= k + size for a, b in taken)]
             if starts:
                 middle = float(starts[0]) + size / 2
                 ribs.append(Spot(side, wall.length - middle if from_end else middle, size, wall))

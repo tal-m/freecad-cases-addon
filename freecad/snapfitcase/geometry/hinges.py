@@ -407,6 +407,44 @@ def _slots(p, result, hooks):
     return Hinge(everywhere(block, wide), everywhere(tongue.profile(c, embed), half), everywhere(tongue.slot(c), space))
 
 
+def stop_lean(high, axis, away):
+    """How much something this high in front of the lid must lean outward, as the lid swings out a little while its front rises.
+
+    axis: its height above the lid's edge; away: its distance"""
+    return max(0.0, (axis - high / 2) / away) + high / (8 * away)
+
+
+def axis_beyond(p, rim=0.0):
+    """(distance of the hinge's axis from the hollow, its height above the lid's edge)
+
+    rim: from the hollow to where slots inside the wall start"""
+    if p.slots_inside:
+        return Tongue(p).axis(rim)
+    if p.pins:
+        return p.side + pivots.Pivot(p).out, 0.0
+    if p.slots:
+        return Tongue(p).axis(p.side + p.clearance)
+    return p.side + 5 * p.nozzle, -axis_depth(p)
+
+
+def room_to_turn(axis, depth, high):
+    """How far something this high above the lid's edge must be from the walls in front and at the back, for the lid to turn past it.
+
+    axis: see axis_beyond(); depth: of the hollow"""
+    if high <= 0:
+        return 0.0
+    out, level = axis
+    most = 0.0
+    for angle in np.radians(np.arange(1, 90)):
+        cos, sin = math.cos(angle), math.sin(angle)
+        for z in np.arange(0.0, high + 1.0, 0.5) - level:  # on the lid's inner walls, from its edge upward
+            for x in (out, out + depth):
+                if x * sin + z * cos + level <= high:
+                    now = x * cos - z * sin
+                    most = max(most, x - now if x > out else now - x)
+    return most
+
+
 def swing(axis, points, face, rim, facing_out):
     """How far the lid's points near the front wall dig into it while the lid turns open.
 

@@ -23,6 +23,19 @@ def default(p):
     return usual if isinstance(p.default, list) and value not in p.default else value
 
 
+def is_silent(kind):
+    """Whether the user does not want to see this kind of warning.  kind: one of geometry.notes.KINDS, or None"""
+    return kind is not None and not App.ParamGet(PATH + "/Warnings").GetBool(kind, True)
+
+
+def silence(kind, on):
+    group = App.ParamGet(PATH + "/Warnings")
+    if on:
+        group.SetBool(kind, False)
+    else:
+        group.RemBool(kind)
+
+
 def is_set(name):
     """Whether the user has their own default for a parameter."""
     return any(key == name for _kind, key, _value in App.ParamGet(PATH).GetContents() or ())

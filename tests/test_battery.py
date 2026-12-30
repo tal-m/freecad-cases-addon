@@ -14,6 +14,7 @@ os.environ["HELPERS"] = "1"
 
 import FreeCAD as App
 import Part
+from draw import draw_latch_works
 from test_geometry import common, holding, moved, overhang, pinned
 
 from freecad.snapfitcase.geometry import batteries as b
@@ -58,6 +59,7 @@ CLOSURES = {
     "in_catch": dict(inside_spring=True, **HOOKS),
     "catch": dict(spring=True, **HOOKS),
     "latch": HOOKS,
+    "draw": dict(draw_latch=True, latch_on_base=True, **HOOKS),
     "snaps": {},
     "clips": dict(clips=True),
     "cover": dict(cover=True),
@@ -203,7 +205,11 @@ def check(name, wanted):
     up = V(0, 0, 1)
     pull = way(shell.exit_angle) if shell.drawer else None
     gasket = 0 if shell.lidless or shell.drawer or shell.slide else shell.gasket
-    for n, s, u in (("base", r.base, up), ("lid", r.lid, pull or up * -1), ("gasket", r.gasket, up), ("clip", r.clip, up)):
+    if shell.draw_latch:
+        draw_latch_works(r, r.shell, expect, r.raised)
+    clip = r.latch_print.Solids[0] if shell.draw_latch else r.clip
+    for n, s, u in (("base", r.base, up), ("lid", r.lid, pull or up * -1), ("gasket", r.gasket, up), ("clip", clip, up)):
+        rounded = shell.draw_latch and n in ("lid", "clip")  # its edges
         expect(s.isValid() and len(s.Solids) == 1 and s.isClosed(), f"{n} not a valid solid")
         o = overhang(s, u)
         lines = []  # bridges one line wide over the slots
@@ -231,8 +237,8 @@ def check(name, wanted):
             if n == "base" and not p.channels and p.tab_length:
                 roofs = 0 if roofs < 1.3 * 3.2 * len(lay.plates) else roofs  # over the tab holes
             sunk = (n == "base" and p.nuts and screwed) or (n == "lid" and p.socket_head and screwed)
-            expect(not roofs or sunk or ((shell.latches or hinged and p.pins) and n in ("base", "lid")), f"{n} has flat roofs {roofs:.1f}")
-        expect(o - max(roofs, flat) < 0.05, f"{n} overhang {o - roofs:.2f} mm2")
+            expect(not roofs or sunk or rounded or ((shell.latches or hinged and p.pins) and n in ("base", "lid")), f"{n} has flat roofs {roofs:.1f}")
+        expect(o - max(roofs, flat) < (40 if rounded else 0.05), f"{n} overhang {o - roofs:.2f} mm2")
     if shell.lidless:
         r.lid = moved(r.lid, V(0, 0, 500))  # not used
         if not p.channels and not p.tab_length:
@@ -454,7 +460,7 @@ def check(name, wanted):
             expect(holding(r.base, moved(r.lid, up * 0.6)) > 0.1, "snap does not hold")
         if shell.cover or not gasket:
             expect(holding(r.base, moved(r.lid, up * -0.2)) > 1, "cover has no stop")
-    if shell.latches:
+    if shell.latches and not shell.draw_latch:
         place = r.clip_placements[0]
         clip = r.clip.copy()
         clip.Placement = place.multiply(clip.Placement)

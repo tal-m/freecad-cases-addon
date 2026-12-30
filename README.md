@@ -91,7 +91,7 @@ Those for a board and batteries are [below](#boards-and-batteries).
 |---|---|
 | Total length, width, height | Outside size, without what stands out for the closure. 0 for as small as possible; the panel shows the actual size beside the field |
 | Inside height | *Without a board:* free height from the bottom to the lid, or to the tray with the batteries |
-| Split height | Where the case splits, above the inside of its bottom. 0 to choose a height, which the panel shows. If it or the case is too low for the closure, it gets higher and a note says so. Sliding lids, covers and open cases do not split |
+| Split height | Where the case splits, above the inside of its bottom. 0 to choose a height, which the panel shows. If it or the case is too low for the closure, it gets higher and a note says so. A stacked case can be split as low as the board, see [below](#a-low-base). Sliding lids, covers and open cases do not split |
 | Side wall, bottom, top thickness | Wall thicknesses, added outside the enclosed volume |
 | Corner radius | *Every kind of case:* of the outside corners between straight sides. 0 for the usual rounding, which follows from the wall thickness. The inside stays as it is, so the radius is limited to what the wall allows, about twice its thickness at a right angle; a note says when it is |
 | Base edge, lid edge | *Every kind of case:* a [fillet or chamfer](#edges) around the bottom and the top, each with its own size. Sharp by default |
@@ -108,7 +108,8 @@ Those for a board and batteries are [below](#boards-and-batteries).
 | Hinge side | *With a hinge:* 0 puts the hinge on the longest suitable side, 1 on the next, and so on |
 | Hinge style | *With a hinge:* hooks, tabs on the lid that go into slots behind it or inside the wall, or screws |
 | Number of fasteners | Tabs, snaps, clips, latches, spring catches or screws that hold the lid, without the hinges. 0 for automatic: one latch or outside spring catch, two screws opposite a hinge, four or more around a lid, and tabs by their spacing. If there is no room for all, a note says how many there are |
-| Latch style | *Hooks and latches:* *Flat* (default) is level with its mounts; *Pull lip* is a little shorter and sticks out for an easy grip |
+| Latch style | *Hooks and latches:* *Flat* (default) is level with its mounts; *Pull lip* is a little shorter and sticks out for an easy grip; *Draw latch* pulls the lid down with a lever and a ring, see [below](#draw-latches) |
+| Turn latches over | *Hooks and latches:* latches are opened at their lower end; turned over, at their upper end |
 | Screw diameter, length | *Latches, or a hinge on screws:* length is without the head, and sets the width of latches and hinges. M2 x 12 by default |
 | Nut clearance | *Latches, or a hinge on screws:* gap per side around the nuts. Follows the fit clearance by default |
 | Teardrop holes | *Latches, or a hinge on screws:* screw holes come to a 45 degree point in each part's printing direction, and nut pockets have a corner there. Turn off for short bridges instead |
@@ -174,6 +175,10 @@ With a gasket, the posts stop the lid at the right height, so tighten the screws
 thickness, tabs, latch style, and the screws of latches, hinges, lids and boards. Existing cases do not change.
 Only what differs from the built-in defaults is stored.
 
+The same page can turn off common warnings by kind, such as that a board with two mounting holes may tilt or that the gasket's
+sealing lip is short. That applies to all cases, from their next recompute on. The panel shows each warning on its own, apart
+from errors that keep the case from being built.
+
 ## Hooks and latches
 
 The back of the lid tilts in under ledges on the base; the front is held by latches. The lid
@@ -183,6 +188,21 @@ Each latch needs **two screws and two nuts**: the latch turns on the one in the 
 under the one in the base. The *Hardware* property lists what to buy. Plain nuts sit flush in
 their pockets when the screw length is as entered. Tighten the screws only until snug; the latch
 must turn freely. A drop of thread locker keeps the nuts in place.
+
+### Draw latches
+
+![A draw latch closed, its mounts, turned over with the lever on the lid, and as it is printed](docs/draw-latch.png)
+
+With the latch style *Draw latch*, a lever on the base hooks a ring into a pocket on the lid and pulls the lid down. The ring
+stretches a little and passes the lever's screw, so the latch stays shut until you lift the lever. It presses harder on a gasket than the
+other styles.
+
+- Each needs **one screw and one nut**, about 30 mm of the wall, about 16 mm of height in the base plus the gasket's thickness, and 9 mm
+  in the lid. The case becomes higher where needed.
+- With **Turn latches over** the lever is on the lid, which then needs about 19 mm.
+- Lever and ring are printed in one piece, already joined. Print the hidden *Draw latch (to print)*, in which the ring is turned back
+  so that both lie on the bed; the body *Latch* shows it closed. Move the ring a few times to free it.
+- In the assembly, lever and ring turn as one.
 
 ## Hinge styles and spring catch
 
@@ -329,6 +349,15 @@ where the nuts, inserts or screw heads need no extra height; otherwise the batte
 which hole is the reason and by how much. Holes under the battery contacts cannot work at all, so then
 the case grows a little, also with a note.
 
+### A low base
+
+![A base that ends just above the board, and the tray held by its hooks](docs/low-split.png)
+
+The base usually reaches up to the tray's snaps. If you set a lower **Split height**, down to the top of the board, the ribs
+under the tray become springs that go up past its edge and hook over it. To take the tray out, bend them toward the outside. The case is then
+about 7 mm longer or wider. With a hinged lid, the ribs are on the walls beside the hinge, and board and tray keep away from where the lid
+swings in; a warning says if it still touches something. With holding screws there are posts instead, which stand on the bottom.
+
 ### The shape of the case without an outline
 
 ![A round case, an L-shaped one, and the same round case with the smallest tray](docs/board-shapes.png)
@@ -353,6 +382,7 @@ is held at the walls keeps arms to its ribs and snaps, and to the walls that kee
 
 A stacked case usually stands on its lid, with the batteries at the bottom. Its latches therefore turn on the base and click
 under the lid, so that you open them in the same way as on other cases. Set **Stands on** to *Base* for latches on the lid.
+Draw latches always have their lever on the base, unless you turn them over.
 Nothing else depends on it, and the base is still printed with its floor on the bed.
 
 All [closures](#closures) are possible. With these, almost nothing sticks out:
@@ -576,6 +606,7 @@ roofs of nut pockets and sunk socket caps in battery cases.
 | Lid | PETG | Top on the bed (flip it); the cover of a drawer stands on its closed end |
 | Clip | PETG | As modelled, standing on its end; print one per position (see *Tab Count*) |
 | Latch | PETG | As modelled, lying on its side; print one per position |
+| Draw latch | PETG | The hidden *Draw latch (to print)*, as modelled; print one per position |
 | Rain cover | PETG | Top, or top of the hat, on the bed (flip it) |
 | Gasket | TPU | As modelled, flat side down |
 
@@ -597,8 +628,9 @@ centres the lid and covers the gap, and takes no room inside the case.
   wall of two lines plus the fit clearance. A thin lid makes it lower.
 - Under a hinged lid it ends about 12 mm before the hinge, or the lid could not turn. It also leaves room for snaps inside the wall. The recess ends there too,
   which keeps the lid from being pulled forward off its hinge.
-- With a gasket there is no room for it. Then a lid with the hinge style *Slots* and an outside snap has two small ribs
-  inside the front wall instead, which reach about 3 lines plus the gasket's thickness into the base.
+- With a gasket there is no room for it.
+- A lid with the hinge style *Slots* and outside snaps is also kept from sliding forward by small stops on the base, in front of the
+  lid's wall on both sides of each snap.
 
 ## Edges
 
@@ -661,7 +693,7 @@ the code.
   [Fused Filament Design](https://github.com/Rahix/FusedFilamentDesign) add-on for FreeCAD: the
   [bridges over nut sockets and sunk screw heads](https://blog.rahix.de/design-for-3d-printing/#the-overhanging-counterbore-trick), which leave the
   screw hole open without support, and [teardrop holes](https://blog.rahix.de/design-for-3d-printing/#horizontal-holes).
-- The draw latch, which is being tested and not yet an option, is inspired by [this one on Printables](https://www.printables.com/model/189696-draw-latch);
+- The draw latch is inspired by [this one on Printables](https://www.printables.com/model/189696-draw-latch);
   the original is, as far as we know, [this one on Thingiverse](https://www.thingiverse.com/thing:3969571).
 
 These are ideas only: no code or models were copied.

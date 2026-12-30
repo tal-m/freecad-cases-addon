@@ -58,7 +58,7 @@ class Case(Proxy):
         parameters.add(obj, self.PARAMETERS)
         add("App::PropertyString", "Hardware", "Result", "Screws and nuts to buy", READ_ONLY)
         add("App::PropertyFloat", "TabStrainPercent", "Result", "Estimated peak strain in a tab when it snaps", READ_ONLY)
-        add("App::PropertyString", "Notes", "Result", "Warnings from the last recompute", READ_ONLY)
+        add("App::PropertyString", "Notes", "Result", "Warnings from the last recompute, one on each line", READ_ONLY)
         for name in self.ACTUAL.values():
             add("App::PropertyLength", name, "Result", "What the case has now", READ_ONLY)
         for kind, names in (
@@ -92,10 +92,7 @@ class Case(Proxy):
         obj.ClipMotion = result.clip_motion
         obj.Hardware = result.hardware
         obj.TabStrainPercent = round(100 * result.strain, 2)
-        notes = " ".join(dict.fromkeys(warnings + result.warnings))
-        if notes and notes != obj.Notes:
-            App.Console.PrintWarning(f"{obj.Label}: {notes}\n")
-        obj.Notes = notes
+        keep_notes(obj, warnings + result.warnings)
 
     # What depends on the parameters.  These work on the object, because the proxy has no state.
 
@@ -131,8 +128,18 @@ class Case(Proxy):
         return {}
 
     def summary(self, obj):
-        """What to tell about a valid case."""
-        return obj.Notes
+        """What to tell about a valid case, besides its Notes."""
+        return ""
+
+
+def keep_notes(obj, warnings):
+    """Put warnings in the Notes, except those that the user does not want, and report the new ones."""
+    wanted = [text for text in dict.fromkeys(warnings) if not preferences.is_silent(getattr(text, "kind", None))]
+    known = obj.Notes.splitlines()
+    for text in wanted:
+        if text not in known:
+            App.Console.PrintWarning(f"{obj.Label}: {text}\n")
+    obj.Notes = "\n".join(wanted)
 
 
 def in_words(part):

@@ -34,19 +34,23 @@ class Pivot:
         """Where they are along the screw, the one with the nut last."""
         return (-self.half, -self.half + self.ear_head), (self.half - self.ear_nut, self.half)
 
-    def cuts(self, level):
-        """The hole, with a roof that prints as a short bridge or none, and a hexagonal nut pocket.
-
-        level: height of the screw"""
-        out, half, r = self.out, self.half, self.hole
-        side = r / math.sqrt(2)
+    def bore(self, radius, start, end, level):
+        """A round hole along the screw, with a roof that prints as a short bridge or none."""
+        out, side = self.out, radius / math.sqrt(2)
         if self.teardrop:
             roof = [(out - side, side), (out, 2 * side), (out + side, side)]
         else:
-            flat = r * (math.sqrt(2) - 1)
-            roof = [(out - side, side), (out - flat, r), (out + flat, r), (out + side, side)]
-        hole = Part.makeCylinder(r, 2 * half + 2, V(-half - 1, -out, level), V(1, 0, 0))
-        hole = hole.fuse(wall_prism([(o, level + h) for o, h in roof], -half - 1, half + 1))
+            flat = radius * (math.sqrt(2) - 1)
+            roof = [(out - side, side), (out - flat, radius), (out + flat, radius), (out + side, side)]
+        hole = Part.makeCylinder(radius, end - start, V(start, -out, level), V(1, 0, 0))
+        return hole.fuse(wall_prism([(o, level + h) for o, h in roof], start, end))
+
+    def cuts(self, level):
+        """The hole, and a hexagonal nut pocket.
+
+        level: height of the screw"""
+        out, half = self.out, self.half
+        hole = self.bore(self.hole, -half - 1, half + 1, level)
         first = math.pi / 6 if self.teardrop else 0.0  # a corner at the top, or a flat
         angles = [first + i * math.pi / 3 for i in range(6)]
         pocket = [(out + self.nut_corner * math.cos(a), level + self.nut_corner * math.sin(a)) for a in angles]

@@ -6,6 +6,7 @@ from PySide import QtWidgets
 
 from . import preferences
 from .closures import CLOSING, HINGE, LID_SCREWS
+from .geometry.notes import KINDS
 from .panels import make_field
 from .parameters import NUT_CLEARANCE, PRINTING, WALLS, changed, number
 from .sketch_case import BOARD, TRAY
@@ -31,7 +32,7 @@ SETTINGS = [
         SnapEngagement=dict(default=0.0, label="Snap engagement (0 = nozzle diameter)"),
     ),
     *_pick(
-        HINGE, "LatchStyle", "ScrewDiameter", "ScrewLength", "TeardropHoles",
+        HINGE, "LatchStyle", "FlipLatches", "ScrewDiameter", "ScrewLength", "TeardropHoles",
         ScrewDiameter=dict(tip="Nominal diameter of the screws of latches and hinges"),
     ),
     *_pick(
@@ -53,7 +54,7 @@ class PreferencePage:
         self.form = QtWidgets.QWidget()
         self.form.setWindowTitle("Defaults")
         layout = QtWidgets.QVBoxLayout(self.form)
-        note = QtWidgets.QLabel("For new cases. Those that exist keep their own values.")
+        note = QtWidgets.QLabel("Values for new cases. Those that exist keep their own.")
         note.setWordWrap(True)
         layout.addWidget(note)
         self.fields, groups = [], {}
@@ -67,12 +68,29 @@ class PreferencePage:
             widget.setToolTip(p.tip)
             groups[p.group].addRow(p.label, widget)
             self.fields.append((p, widget, value))
+        box = QtWidgets.QGroupBox("Warnings to show")
+        rows = QtWidgets.QVBoxLayout(box)
+        about = QtWidgets.QLabel("In all cases, from their next recompute on. Errors, and warnings that are not listed, are always shown.")
+        about.setWordWrap(True)
+        rows.addWidget(about)
+        self.warnings = {}
+        for kind, (label, tip) in KINDS.items():
+            self.warnings[kind] = check = QtWidgets.QCheckBox(label)
+            check.setObjectName("Warn" + kind)
+            check.setToolTip(tip)
+            rows.addWidget(check)
+        layout.addWidget(box)
         reset = QtWidgets.QPushButton("Built-in defaults")
         reset.setObjectName("BuiltInDefaults")
         reset.setToolTip("Fill in the values that the workbench comes with")
-        reset.clicked.connect(lambda: self._fill(preferences.built_in))
+        reset.clicked.connect(self._reset)
         layout.addWidget(reset)
         layout.addStretch()
+
+    def _reset(self):
+        self._fill(preferences.built_in)
+        for check in self.warnings.values():
+            check.setChecked(True)
 
     def _fill(self, value_of):
         for p, widget, value in self.fields:
@@ -81,7 +99,11 @@ class PreferencePage:
 
     def loadSettings(self):
         self._fill(preferences.default)
+        for kind, check in self.warnings.items():
+            check.setChecked(not preferences.is_silent(kind))
 
     def saveSettings(self):
         for p, widget, value in self.fields:
             preferences.store(p, number(widget.property(value)))
+        for kind, check in self.warnings.items():
+            preferences.silence(kind, not check.isChecked())

@@ -27,7 +27,8 @@ V = App.Vector
 UP = V(0, 0, 1)
 HINGE = dict(hooks=True, lip=1.2)
 CLOSURES = {
-    "snaps": dict(gasket=1.6), "clips": dict(clips=True, gasket=1.6), "latch": dict(gasket=1.6, **HINGE), "spring": dict(spring=True, **HINGE),
+    "snaps": dict(gasket=1.6), "clips": dict(clips=True, gasket=1.6), "latch": dict(gasket=1.6, **HINGE),
+    "draw": dict(gasket=1.6, draw_latch=True, latch_on_base=True, **HINGE), "spring": dict(spring=True, **HINGE),
     "in_snap": dict(inside_snap=True, **HINGE), "in_spring": dict(inside_spring=True, slots_inside=True, **HINGE),
     "out_snap": dict(outside_snap=True, **HINGE), "hinge_screws": dict(hinge_screws=True, **HINGE),
     "slide": dict(slide=True), "slide_screw": dict(slide=True, slide_screw=True), "cover": dict(cover=True, grip=2.5), "cover_gasket": dict(cover=True, gasket=1.6),
@@ -52,7 +53,7 @@ WHAT = {
     "on_lid": (lambda: drawn(*BARE), boards.ALONE, dict(above=10.0, on_lid=True)),
     "stacked": (lambda: drawn(*BARE), boards.STACKED, {}),
     "one_lid": (lambda: drawn(*BARE), boards.ONE_LID, {}),
-    "two_lids": (lambda: drawn(*BARE), boards.TWO_LIDS, {}),
+    "two_lids": (lambda: drawn(*BARE), boards.TWO_LIDS, dict(battery_shell=shell(screws=True))),
     "in_alone": (lambda: drawn(*BARE, BIG()), boards.ALONE, dict(above=10.0)),
     "in_on_lid": (lambda: drawn(*BARE, SMALL_ELL()), boards.ALONE, dict(above=10.0, on_lid=True)),
     "in_stacked": (lambda: drawn(*BARE, BIG()), boards.STACKED, {}),

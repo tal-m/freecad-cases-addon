@@ -6,7 +6,7 @@ import Part
 
 from . import assembly, naming, parameters, source
 from .assembly import Drawn, PartFeature
-from .case import Proxy, size_text
+from .case import Proxy, keep_notes, size_text
 from .geometry import rain_cover
 from .geometry.rain_cover import COVERAGES, FITS, FRICTION, FROM_BOTTOM, FROM_TOP, PERCENT, SNAP
 from .geometry.screws import counted
@@ -112,9 +112,7 @@ class RainCover(Proxy):
         box = result.cover.BoundBox
         obj.Size = size_text((box.XLength, box.YLength, box.ZLength))
         obj.Snaps, obj.TabStrainPercent = len(result.snaps), round(100 * result.strain, 2)
-        obj.Notes = " ".join(result.warnings)
-        for text in result.warnings:
-            App.Console.PrintWarning(f"{obj.Label}: {text}\n")
+        keep_notes(obj, result.warnings)
 
     def uses(self, obj, part):
         return True
@@ -146,7 +144,7 @@ class RainCover(Proxy):
     def summary(self, obj):
         snaps = f", {counted(obj.Snaps, 'snap')}" if obj.Snaps else ""
         slots = "Print the hidden \"Parts with slots for the snaps\" instead of the originals. " if obj.CutShape.Solids else ""
-        return f"Size {obj.Size}{snaps}. {slots}{obj.Notes}"
+        return f"Size {obj.Size}{snaps}. {slots}".rstrip()
 
 
 class CoverFeature(PartFeature):

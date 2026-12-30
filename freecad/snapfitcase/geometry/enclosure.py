@@ -6,7 +6,8 @@ from dataclasses import replace
 
 import FreeCAD as App
 
-from . import clips, edges, gasket, hinges, latches, outline_covers, outline_rim, screw_posts, springs
+from . import clips, draw_latch, edges, gasket, hinges, latches, outline_covers, outline_rim, screw_posts, springs
+from .notes import STIFF, THIN, Note
 from .outline import Outline
 from .shell import OUTSIDE, Blanks, Result, check_printing, note_rounding, tabs_around
 from .snaps import MAX_STRAIN, TARGET_STRAIN, length_for, percent, risk, strain
@@ -62,7 +63,7 @@ def least_beside(p):
     """Width of a hollow that the closure needs, along the wall with the hinge."""
     if not p.hooks:
         return 0.0
-    latch, catch = p.screw_length + 2, p.tab_width + 12 * p.nozzle + 4
+    latch, catch = draw_latch.room(p) if p.latches and p.draw_latch else p.screw_length + 2, p.tab_width + 12 * p.nozzle + 4
     needs = outline_rim.least_front(p) if p.rim else catch if p.spring else latch
     if p.pins:
         needs = max(needs, 2 * p.screw_length + p.screw_diameter + 3)
@@ -160,7 +161,7 @@ def _check(p, result):
             if left < p.nozzle - 1e-6
             else "less than two nozzle widths, so it may be weak or leak"
         )
-        result.warnings.append(f"{where} {left:.2f} mm: {danger}.")
+        result.warnings.append(Note(THIN, f"{where} {left:.2f} mm: {danger}."))
 
 
 # --------------------------------------------------------------------------
@@ -215,7 +216,5 @@ def _tab_length(p, skirt, depth, tail):
 def _note_strain(p, result, skirt, length):
     result.strain = strain(skirt, p.engagement, length)
     if result.strain > 1.25 * TARGET_STRAIN:
-        result.warnings.append(
-            f"The tabs are only {length:.1f} mm long and {risk(result.strain) or 'are stiffer than ideal'} {percent(result.strain)}. "
-            "Raise the split height or reduce the snap engagement."
-        )
+        text = f"The tabs are only {length:.1f} mm long and {risk(result.strain) or 'are stiffer than ideal'} {percent(result.strain)}. "
+        result.warnings.append(Note(STIFF, text + "Raise the split height or reduce the snap engagement."))

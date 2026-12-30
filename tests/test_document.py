@@ -217,9 +217,58 @@ def latches():
     joints.update(doc)
     lip = doc.Base.Shape.BoundBox.united(doc.Clip.Shape.BoundBox).YLength
     expect(case.isValid() and flat < lip - 4, f"flat latch is slimmer: {lip:.1f} -> {flat:.1f}")
+    carrier = lambda: joints.structure(case).joints["Clip", 0].Reference1[0]
+    case.LatchStyle, case.FlipLatches = "Flat", True
+    joints.update(doc)
+    expect(case.isValid() and carrier() == doc.Base, "turned over, latches are on the base")
+    case.LatchStyle, case.FlipLatches = "Draw latch", False
+    joints.update(doc)
+    printed = doc.LatchPrint.Shape
+    expect(all(o.isValid() for o in doc.Objects) and carrier() == doc.Base and "1 screw M2 x 12 mm" in case.Hardware, f"a draw latch: {case.Hardware} {case.Notes}")
+    expect(len(doc.Clip.Shape.Solids) == 2 and len(printed.Solids) == 2 and printed.BoundBox.ZLength < 12 < doc.Clip.Shape.BoundBox.ZLength, "closed, and as it is printed")
+    expect("to print" in case.Proxy.summary(case), "the panel says what to print")
+    at = [doc.Clip.Placement, doc.Lid.Placement]
+    expect(doc.CaseAssembly.solve() == 0 and at[0].isSame(doc.Clip.Placement, 1e-5) and at[1].isSame(doc.Lid.Placement, 1e-5), "the solver accepts it")
+    case.FlipLatches, case.InsideHeight = True, 46
+    joints.update(doc)
+    expect(case.isValid() and carrier() == doc.Lid, f"turned over, the lever is on the lid {case.Notes} {case.getStatusString()}")
     case.Closure = "Separate clips"
     joints.update(doc)
-    expect(doc.Clip.Label == "Clip" and case.Hardware == "", "back to clips")
+    expect(doc.Clip.Label == "Clip" and case.Hardware == "" and not doc.LatchPrint.Shape.Solids, "back to clips")
+
+
+def notes():
+    """Warnings are apart from each other, and some can be turned off."""
+    from freecad.snapfitcase import preferences
+    from freecad.snapfitcase.geometry.notes import KINDS, TILT
+
+    doc = App.newDocument("Notes")
+    sk = board_sketch(doc, 70, 50)
+    sk.delGeometries([i for i, g in enumerate(sk.Geometry) if isinstance(g, Part.Circle)][:2])
+    doc.recompute()
+    case = sketch_case.create(doc, sk)
+    case.SplitHeight = 3
+    joints.update(doc)
+    both = case.Notes.splitlines()
+    expect(case.isValid() and len(both) == 2 and "may tilt" in both[0] and "reaches up to the board" in both[1], f"two warnings: {both}")
+    split = float(both[1].split("mm; ")[1].split(" mm")[0])
+    expect(near(max(case.SplitHeight.Value, split), split) and doc.Lid.Shape.BoundBox.ZMin < split + 0.01, "the case is split near the board")
+    expect(doc.Tray.Shape.BoundBox.ZMin > split + 5 and doc.Tray.Shape.common(doc.Base.Shape).Volume < 0.02, "below the tray")
+    try:
+        preferences.silence(TILT, True)
+        case.touch()
+        joints.update(doc)
+        expect(case.Notes.splitlines() == both[1:], f"one is turned off: {case.Notes}")
+    finally:
+        for kind in KINDS:
+            preferences.silence(kind, False)
+    case.touch()
+    joints.update(doc)
+    expect(case.Notes.splitlines() == both, "and on again")
+    case.Closure, case.LatchStyle = closures.LATCHES, "Draw latch"
+    joints.update(doc)
+    limits = [text for text in case.Notes.splitlines() if "Split height" in text]
+    expect(case.isValid() and len(limits) == 1 and "least for a draw latch" in limits[0], f"only the limit that counts: {limits}")
 
 
 def springs():
@@ -1599,8 +1648,8 @@ def edged():
 
 
 try:
-    for name in os.environ.get("PART", "basics,closures,latches,springs,shared,names,battery_names,recovery,sources,batteries,battery_sketches,boards,fastened,inside,defaults,beside,alone,shaped,openings,openings_others,held,presets,components,library,covers,edges").split(","):
-        {"basics": basics, "closures": clips_and_screws, "latches": latches, "springs": springs, "shared": shared_closures, "names": names, "battery_names": battery_names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "battery_sketches": battery_sketches, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "alone": alone, "shaped": shaped, "openings": cut_open, "openings_others": cut_others, "held": held_down, "presets": ready_made, "components": every_component, "library": own_components, "covers": rain_covers, "edges": edged}[name]()
+    for name in os.environ.get("PART", "basics,closures,latches,notes,springs,shared,names,battery_names,recovery,sources,batteries,battery_sketches,boards,fastened,inside,defaults,beside,alone,shaped,openings,openings_others,held,presets,components,library,covers,edges").split(","):
+        {"basics": basics, "closures": clips_and_screws, "latches": latches, "notes": notes, "springs": springs, "shared": shared_closures, "names": names, "battery_names": battery_names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "battery_sketches": battery_sketches, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "alone": alone, "shaped": shaped, "openings": cut_open, "openings_others": cut_others, "held": held_down, "presets": ready_made, "components": every_component, "library": own_components, "covers": rain_covers, "edges": edged}[name]()
 except Exception:
     failures += 1
     traceback.print_exc()

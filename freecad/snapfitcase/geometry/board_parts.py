@@ -10,6 +10,7 @@ import Part
 from . import clips, enclosure, hinges, latches, screw_posts
 from .board_shape import filled, to_edge
 from .boards import NUT_BELOW, POSTS, SIDES, THROUGH, Wall
+from .notes import SCREWS, Note
 from .outline import Outline
 from .screws import BEYOND, LENGTHS, bridged_hole, counted, nut_from_side
 from .shell import fitted
@@ -48,8 +49,9 @@ def base_and_lid(room, shell, split, high, p, result, build=enclosure.build):
     made, low = fitted(lambda heights: build(room, with_lid(shell, *heights)), (split, high), grow)
     least = enclosure.height(made.shell)
     if 0 < p.height_total < least - 0.005:
-        result.warnings.append(f"The case height cannot be {p.height_total:g} mm; {least:.1f} mm is the least with these parameters.")
+        result.warnings.append(f"The case height cannot be {p.height_total:g} mm; {least:.1f} mm is the least for what is inside and the closure.")
     if p.split and low and not shell.full_height and made.shell.split_height > p.split + 1e-6:
+        result.warnings[:] = [text for text in result.warnings if not text.startswith("Split height cannot be")]  # with a lower limit
         result.warnings.append(f"Split height cannot be {p.split:g} mm; {made.shell.split_height:.2f} mm is the least for {low.reason}.")
     return adopt(made, result)
 
@@ -199,10 +201,8 @@ def length_notes(p, fixings):
     for f in fixings:
         longer = [v for v in LENGTHS if v > f.longest]
         if f.odd and longer:
-            yield (
-                f"There are no common screws of {f.shortest:.1f} to {f.longest:.1f} mm; with "
-                f"{round_up(raised + longer[0] - f.longest):.1f} mm from board to {to}, {longer[0]} mm ones would do."
-            )
+            other = f"with {round_up(raised + longer[0] - f.longest):.1f} mm from board to {to}, {longer[0]} mm ones would do."
+            yield Note(SCREWS, f"There are no common screws of {f.shortest:.1f} to {f.longest:.1f} mm; {other}")
             break
 
 

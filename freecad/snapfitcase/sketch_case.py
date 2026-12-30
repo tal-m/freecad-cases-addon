@@ -23,7 +23,7 @@ from .geometry.outline import Outline
 from .geometry.shell import INSIDE, OUTSIDE
 from .geometry.solids import V, CaseError
 from .parameters import (
-    DISTANCE, FASTENERS, HIDDEN, INSERT, INSERTS, NUT_CLEARANCE, NUTS, PINS, PRINTING, READ_ONLY, USUAL_INSERT, WALLS, Parameter,
+    DISTANCE, DRAW, FASTENERS, HIDDEN, INSERT, INSERTS, NUT_CLEARANCE, NUTS, PINS, PRINTING, READ_ONLY, USUAL_INSERT, WALLS, Parameter,
 )
 
 GROUP = "Sketches"
@@ -54,7 +54,7 @@ LAYOUT = [
     Parameter(
         "StandsOn", "Layout", STANDS, "Stands on",
         "Which way up a stacked case is used. On its lid the batteries are at the bottom, and latches turn on the base, so that "
-        "they are opened from below as well. It is printed the same way",
+        "they are opened from below as well. Draw latches always have their lever on the base, unless they are turned over. It is printed the same way",
     ),
     Parameter(
         "BatterySide", "Layout", [ANY, "Right", "Left", "Back", "Front"], "Batteries at the",
@@ -143,7 +143,7 @@ class SketchCase(CellCase, ShellCase):
     SIZE = CellCase.SIZE + ", without what stands out for the closure"
     PARTS = (*CellCase.PARTS, "Tray", "BatteryLid")
     LIDS = ("Lid", "BatteryLid")
-    MORE_SHAPES = ("Contents", "Spacers")
+    MORE_SHAPES = ("Contents", "Spacers", "LatchPrint")
     PARAMETERS = [
         *LAYOUT,
         *BOARD,
@@ -171,7 +171,9 @@ class SketchCase(CellCase, ShellCase):
             "InsideHeight", "Case", 30.0, "Inside height",
             "Free height in a case without a board: from the bottom to the lid, or to the tray with the batteries",
         ),
-        Parameter("SplitHeight", "Case", 0.0, "Split height (0 = automatic)", "Height of the base's rim above the inside of the bottom; 0 to choose one"),
+        Parameter("SplitHeight", "Case", 0.0, "Split height (0 = automatic)",
+                  "Height of the base's rim above the inside of the bottom. "
+                  "In a stacked case it can be as low as the board, and hooks on the base then hold the tray"),
         *WALLS,
         *CLOSING,
         *PRINTING,
@@ -227,10 +229,8 @@ class SketchCase(CellCase, ShellCase):
     def hinged(self, obj, lid="Lid"):
         return obj.BatteryLidType in HINGED if lid == "BatteryLid" else super().hinged(obj)
 
-    def clip_carrier(self, obj):
-        if obj.Closure == LATCHES and obj.Layout == STACKED and obj.StandsOn == ON_LID:
-            return "Base"
-        return super().clip_carrier(obj)
+    def on_its_lid(self, obj):
+        return obj.Layout == STACKED and obj.StandsOn == ON_LID
 
     def screwed(self, obj):
         return super().screwed(obj) or obj.Layout == TWO_LIDS and obj.BatteryLidType in SCREWED
@@ -270,7 +270,7 @@ class SketchCase(CellCase, ShellCase):
             "SplitHeight": lid["SplitHeight"] and not lying,
             "BoardFixedTo": alone and board,
             **dict.fromkeys(("Batteries", "Contacts"), not alone),
-            "StandsOn": stacked and obj.Closure == LATCHES,
+            "StandsOn": stacked and obj.Closure == LATCHES and obj.LatchStyle != DRAW,
             **dict.fromkeys(("BatterySide", "BatteriesRun"), obj.Layout in (ONE_LID, TWO_LIDS)),
             "BatteryLidType": two_lids,
             HINGE: any_hinge,  # for the hinge style
@@ -443,6 +443,7 @@ def _assembled(case, name):
         faces.add(case, bodies[part], face)
     assembly.draw(case, "Spacers", "Spacers", "Spacers")
     assembly.draw(case, "Contents", "Contents", "Board, screws and batteries (not to print)")
+    assembly.draw(case, "LatchPrint", "LatchPrint", "Draw latch (to print)", shown=False)
     return case
 
 

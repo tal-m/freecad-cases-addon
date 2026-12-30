@@ -14,6 +14,7 @@ import Part
 
 os.environ["HELPERS"] = "1"
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from draw import draw_latch_works
 from test_geometry import BASE, OUTLINES, common, enclosed, holding, moved, overhang, pinned, poly
 
 from freecad.snapfitcase.geometry import enclosure
@@ -41,6 +42,7 @@ SHAPES = {
     "tee": lambda: poly((0, 0), (80, 0), (80, 25), (55, 25), (55, 60), (25, 60), (25, 25), (0, 25)),
 }
 N06 = dict(nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=2.4)
+DRAW = dict(hooks=True, draw_latch=True, latch_on_base=True, teardrop=True, screw_diameter=2, screw_length=12, split_height=20, total_height=36)
 VARIANTS = {
     "in_snap": dict(hooks=True, inside_snap=True),
     "in_snap_slots": dict(hooks=True, inside_snap=True, slots_inside=True, gasket=0),
@@ -111,6 +113,11 @@ VARIANTS = {
     "drawer_side1": dict(cover=True, drawer=True, exit_side=1, gasket=0),
     "drawer_n06": dict(cover=True, drawer=True, gasket=0, **N06),
     "none": dict(lidless=True, gasket=0),
+    "draw": dict(**DRAW),
+    "draw_over": {**DRAW, "latch_on_base": False, "total_height": 46},
+    "draw_slots_n06": {**DRAW, **N06, "slots": True, "gasket": 0, "lip": 1.2, "side": 2, "clearance": 0.15},
+    "draw_flush": dict(**DRAW, slots_inside=True, flush_back=True, gasket=0),
+    "draw_pins": dict(**DRAW, pins=True, gasket=0, hinge_side=1),
 }
 
 
@@ -165,6 +172,11 @@ def hinged(r, p, wire, expect):
         expect(max(common(r.base, by(r.lid, m, turn(a))) for a in (0.2, 0.5, 1, 2, 4)) > 0.05, "snap does not hold")
         for d in (-1.0, 1.0):
             expect(common(r.base, moved(r.lid, out * d)) > 0.3, f"lid shifts {d:+.0f} mm off its hinge")
+        if p.outside_snap and p.slots:  # above the snaps, stops hold it
+            above = r.base.common(Part.makeBox(999, 999, 99, V(-500, -500, p.parting + 0.1)))
+            expect(common(above, moved(r.lid, out * -0.5)) > 0.3, "nothing keeps the lid from sliding forward")
+    if p.draw_latch:
+        draw_latch_works(r, p, expect)
     if p.hinge_screws:
         expect(len(r.tabs) == 2 and all(t.placement.Base.dot(out) < front + 30 for t in r.tabs), "screws are not opposite the hinge")
         screw_way(r, p, expect)
@@ -312,11 +324,10 @@ def check(name, wire, variant):
     for n, (s, up) in parts.items():
         expect(s.isValid() and len(s.Solids) == 1 and s.isClosed(), f"{n} is not a valid solid")
         roofs = sum(f.Area for f in s.Faces if f.Surface.TypeId == "Part::GeomPlane" and f.normalAt(0, 0).dot(up) < -0.5 and f.Area < 25)
-        most = roofs if p.pins or p.nuts or p.socket_head or p.open_slots and n == "base" or p.hooks and not p.snaps and p.slots_inside and n else 0
+        most = roofs if p.pins or p.nuts or p.socket_head or p.draw_latch or p.open_slots and n == "base" or p.hooks and not p.snaps and p.slots_inside and n else 0
         o = overhang(s, up)
         expect(o - most < 0.05, f"{n} overhang {o - most:.2f} mm2")
-        stops = 35 if n == "lid" and p.outside_snap and p.slots and not p.lip else 0.01  # two small ribs
-        expect(common(inner, s) < stops, f"{n} intrudes {common(inner, s):.3f}")
+        expect(common(inner, s) < 0.01, f"{n} intrudes {common(inner, s):.3f}")
     if not p.lidless:
         expect(common(r.base, r.lid) < 0.02, f"base and lid collide {common(r.base, r.lid):.3f}")
     if p.gasket > 0:

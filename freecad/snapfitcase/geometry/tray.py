@@ -25,7 +25,7 @@ def build(p, sizes, lay, screws, result):
     cells = replace(p.cells, bottom=bottom)
     put = lambda shape: turned(shape, result.turn)
 
-    whole = tray_plate.limits(p, result)
+    whole = tray_plate.limits(p, sizes, result)
     notches, fingers = _fingers(p, sizes, result)
     notches += [post.column(under - 1, under + 99, p.shell.clearance) for post in result.posts if post.intrudes]
     plate = without(tray_plate.build(p, sizes, lay, screws, result, whole, under, under + floor), notches)
@@ -40,7 +40,7 @@ def build(p, sizes, lay, screws, result):
     if cells.tabs_below:
         cuts += [put(cut) for contact, y in lay.terminals() for cut in tab_hole(cells, lay, contact, y)]
     if lay.channels:
-        cuts.append(put(_wire_hole(p, lay, bottom, screws, result)))
+        cuts.append(put(_wire_hole(p, sizes, lay, bottom, screws, result)))
     solid = put(_box(cells, lay)).fuse([plate, *fingers, *bosses]).cut(cuts)
     return finished(solid, "tray")
 
@@ -54,7 +54,7 @@ def _box(cells, lay):
 
 
 def _fingers(p, sizes, result):
-    """(notches in the plate, the spring fingers that stand in them)"""
+    """(notches in the plate, the spring fingers that stand in them, or none if there are hooks on the base)"""
     c, floor, low, tooth = p.shell.clearance, p.floor, result.levels.tray, result.levels.tooth
     face = c + sizes.inset
     back = face + sizes.thick
@@ -70,6 +70,10 @@ def _fingers(p, sizes, result):
         notch = [(far, low - 1), (face, low - 1), (face, low + floor + 1), (far, low + floor + 1)]
         notches.append(wall.prism(notch, start - 0.4, end + 0.4))
         fingers.append(wall.prism(finger, start, end))
+    for spot in result.ribs if sizes.hooked else ():
+        wall, half, edge = spot.wall, spot.width / 2 + 0.1 + c, sizes.edge + c
+        notch = [(-1 - wall.sag, low - 1), (edge, low - 1), (edge, low + floor + 9), (-1 - wall.sag, low + floor + 9)]
+        notches.append(wall.prism(notch, spot.middle - half, spot.middle + half))
     return notches, fingers
 
 
@@ -85,7 +89,7 @@ def _seat(screw, floor, under, top, inside):
     return boss, [cylinder(x, y, under - 0.5, seat + 0.5, screw.bore), pocket, cylinder(x, y, rim, top, screw.pocket + 0.2)]
 
 
-def _wire_hole(p, lay, bottom, screws, result):
+def _wire_hole(p, sizes, lay, bottom, screws, result):
     """In the floor of the trench, for both wires to the board, where no spacer, rib or screw is below it."""
     x, half = lay.out * (lay.back + lay.backing + lay.duct / 2), lay.duct + 0.2
     walls = [(spot.wall, spot) for spot in result.ribs]
@@ -94,7 +98,7 @@ def _wire_hole(p, lay, bottom, screws, result):
         at = result.turn.multVec(V(x, y))
         clear = all(math.hypot(s.hole.x - at.x, s.hole.y - at.y) > max(s.outer, s.room) + half + 0.3 for s in screws)
         spots = [(abs(wall.spot(at)[0] - rib.middle) - rib.width / 2, wall.spot(at)[1]) for wall, rib in walls]
-        return clear and all(along > half or off > RIB + half for along, off in spots)
+        return clear and all(along > half or off > max(RIB, sizes.rib) + half for along, off in spots)
 
     steps = [sign * k / 4 for k in range(int(4 * (lay.half - half)) + 1) for sign in (1, -1)]
     free = [y for y in steps if is_free(y)]

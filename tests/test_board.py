@@ -14,6 +14,7 @@ os.environ["HELPERS"] = os.environ["BATTERY_HELPERS"] = "1"
 
 import FreeCAD as App
 import Part
+from draw import draw_latch_works
 from test_battery import params
 from test_geometry import common, holding, moved, overhang
 
@@ -59,6 +60,7 @@ ELL = polygon([(0, 0), (100, 0), (100, 45), (45, 45), (45, 90), (0, 90)], [(4, 4
 SLIM = polygon([(0, 0), (90, 0), (90, 25), (25, 25), (25, 70), (0, 70)], [(4, 4), (86, 4), (4, 66), (86, 21), (21, 66)])
 SKEW = polygon([(0, 0), (90, 0), (110, 60), (20, 60)], [(8, 5), (84, 5), (102, 55), (26, 55)])
 LEAST = dict(least_tray=True)
+DRAW = dict(draw_latch=True, latch_on_base=True, **HOOKS)
 
 
 def drawn(board, holes=(), outline=None):
@@ -138,7 +140,22 @@ VARIANTS = {
     "wanted_height": (board(60, 40, 3), "AA", 2, {}, dict(height_total=80)),
     "wanted_size": (board(60, 40, 3), "AA", 2, {}, dict(length_total=90, width_total=70)),
     "fixed": (board(100, 80, 4), "AA", 2, {}, dict(rotation=90, x=15.0, y=0.0)),
-    "deep": (board(70, 50, 3.5), "AA", 2, HOOKS, dict(above=30.0, below=20.0, split=30.0)),
+    # Split below the tray, which hooks on the base then hold
+    "low": (board(70, 50, 3.5), "AA", 2, {}, dict(split=10.0)),
+    "low_least": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6), dict(split=1.0)),
+    "low_hooks": (board(70, 50, 3.5), "AA", 2, HOOKS, dict(split=14.0)),
+    "low_slots": (board(70, 50, 3.5), "AA", 2, dict(slots_inside=True, **INSIDE), dict(split=14.0)),
+    "low_side": (board(70, 50, 3.5), "AA", 2, dict(pins=True, hinge_side=1, **SPRING), dict(split=14.0)),
+    "low_n06": (board(80, 60, 4), "AA", 2, dict(slots=True, **N06, **HOOKS), dict(split=14.0)),
+    "low_deep": (board(70, 50, 3.5), "AA", 2, HOOKS, dict(above=30.0, below=20.0, split=30.0)),
+    "low_screws": (board(70, 50, 3.5), "AA", 2, {}, dict(holder=2.0, split=10.0)),
+    "low_posts": (board(70, 50, 3.5), "AA", 2, HOOKS, dict(route=bo.POSTS, split=12.0)),
+    "low_round": (round_board(45), "AA", 2, {}, dict(split=10.0)),
+    "low_ell": (ELL, "AA", 2, {}, dict(split=10.0, **LEAST)),
+    # Draw latches
+    "draw": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, **DRAW), {}),
+    "draw_over": (board(70, 50, 3.5), "AA", 2, {**DRAW, "latch_on_base": False}, {}),
+    "draw_low": (board(80, 60, 4), "AA", 2, dict(slots=True, lip=1.2, **N06, **DRAW), dict(split=20.0)),
     # Other ways to screw it together
     "posts": (board(70, 50, 3.5), "AA", 2, {}, dict(route=bo.POSTS)),
     "posts_nuts": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, **HOOKS), dict(route=bo.POSTS, nuts=True)),
@@ -321,18 +338,19 @@ def check(name, spec):
         for b, q in (("base", r.base), ("lid", r.lid), *unit[i + 1 :]):
             v = common(s, q)
             expect(v < 0.02, f"{a} and {b} overlap by {v:.2f}")
+    hooked = p.in_one and not p.holder and not r.fingers  # by the ribs
     # Pressed down it rests on the ribs, pulled up the fingers hold it, and it cannot shift.
     if p.in_one:
         expect(len(r.ribs) == 4 and common(moved(r.tray, UP * -0.05), r.base) > 0.3 * len(r.ribs), "ribs do not carry the tray")
-        expect(len(r.holders) == 2 if p.holder else len(r.fingers) >= 2, "nothing holds the tray")
+        expect(len(r.holders) == 2 if p.holder else hooked or len(r.fingers) >= 2, "nothing holds the tray")
     else:
         expect(not r.ribs and not r.fingers, "ribs or fingers that are not needed")
         rest = common(moved(r.contents.Solids[0], UP * -0.05), r.base)
         expect(rest > 0.05 * len(r.fixings) * 3, f"posts do not carry the board {rest:.2f}")
-    expect(common(moved(r.tray, UP * (e + 0.15)), r.base) >= 0.05 * len(r.fingers), "fingers do not hold the tray")
+    expect(common(moved(r.tray, UP * (e + 0.15)), r.base) >= 0.05 * len(r.ribs if hooked else r.fingers), "nothing holds the tray down")
     for d in (V(1, 0, 0), V(0, 1, 0)):
         for sign in (-1, 1):
-            if p.in_one or not p.least_tray:  # else only the screws hold it
+            if hooked or not (name.startswith("low") or p.least_tray and not p.in_one):  # else only the screws hold it
                 expect(common(moved(r.tray, d * sign * (c + 0.1)), r.base) > (0.5 if not r.shape else 0.1), "tray is loose")
     # Lifted out, only the teeth of the fingers touch, no deeper than they bend.
     height = r.shell.total_height + 5
@@ -340,7 +358,7 @@ def check(name, spec):
     for d in [0.7, 1.5, 3, 6] + [height * k / 8 for k in range(2, 9)]:
         hit = moved(r.tray, UP * d).common(r.base)
         for q in hit.Solids:
-            seen = [q.transformed(App.Rotation(s.wall.out, V(1, 0, 0)).toMatrix(), True) if r.shape else q for s in r.fingers or [None]]
+            seen = [q.transformed(App.Rotation(s.wall.out, V(1, 0, 0)).toMatrix(), True) if r.shape else q for s in r.fingers or (r.ribs if hooked else [None])]
             deep = min(min(s.BoundBox.XLength, s.BoundBox.YLength) for s in seen)
             expect(q.Volume < 0.01 or deep < e + 0.02, f"tray jams {deep:.2f} mm deep when lifted {d:.1f}")
         for n, s in unit[1:] if p.route != bo.THROUGH else unit[1:2]:  # there, the screws go out below
@@ -394,7 +412,7 @@ def check(name, spec):
         for n, s in unit:
             expect(common(q, s) < 0.02, f"lid hits {n} when opened by {step}: {common(q, s):.2f}")
     if p.shell.hooks and not (p.shell.spring or p.shell.inside_snap or p.shell.inside_spring or p.shell.outside_snap):
-        latch_works(r, p, expect)
+        draw_latch_works(r, r.shell, expect) if p.shell.draw_latch else latch_works(r, p, expect)
     if p.shell.outside_snap:
         out = r.hooks[0].placement.Rotation.multVec(V(0, -1, 0))
         for d in (-1.0, 1.0):
@@ -457,8 +475,11 @@ def check(name, spec):
         expect(abs(r.size[0] - 100) < 1e-4 and abs(r.size[1] - 80) < 1e-4, "not the wanted size")
     if name == "in_snap_wanted":
         expect(abs(r.size[0] - 90) < 1e-6 and abs(r.size[1] - 100) < 1e-6, "not the wanted size")
-    if name == "deep":
-        expect(any("Split height" in w for w in r.warnings), "should note the split height")
+    if name.startswith("low"):
+        expect(hooked or p.holder or not p.in_one, "should have hooks")
+        limited = name == "low_least"
+        expect(limited or abs(r.shell.split_height - p.split) < 1e-6, f"split at {r.shell.split_height}")
+        expect(any("reaches up to the board" in w for w in r.warnings) == limited, "should say why the split height is limited")
     print(f"{'FAIL' if bad else 'ok  '} {name} {' x '.join(f'{v:.1f}' for v in r.size)} rot={r.rotation} raised={r.raised} {took:.1f}+{time.time() - t0 - took:.1f}s {'; '.join(bad)} {r.hardware} {r.warnings or ''}")
     return not bad
 

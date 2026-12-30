@@ -114,7 +114,7 @@ class _Search:
         if not self.p.in_one:
             return [], []
         ribs = self._ribs(place)
-        return ribs, self._fingers(place, ribs)
+        return ribs, [] if self.sizes.hooked else self._fingers(place, ribs)
 
     def _walls(self, width):
         """A short Wall for a window of this width around every so many points of the outline."""
@@ -150,7 +150,10 @@ class _Search:
     def _ribs(self, place):
         """Four that are far from each other, clear of the spacers, with the batteries between them."""
         for width in (8.0, 6.0, 4.0, 3.0):
-            walls = [w for w in self._walls(width) if self._clear(w, self.sizes.rib + 0.3, 0.5, lambda f: f.outer, self.fixings)]
+            radius = lambda f: max(f.outer, f.boss) if self.sizes.hooked else f.outer
+            walls = [w for w in self._walls(width) if self._clear(w, self.sizes.rib + 0.3, 0.5, radius, self.fixings)]
+            if self.sizes.hooked:
+                walls = [w for w in walls if self._beside(w, place, self.sizes.zone)]
             walls = [w for w in walls if self._beside_board(w, self.sizes.rib + self.sizes.clear)]
             if len(walls) < 4:
                 continue

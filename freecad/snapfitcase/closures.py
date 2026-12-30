@@ -9,7 +9,8 @@ from .geometry import enclosure
 from .geometry.screws import counted, usual_insert
 from .geometry.shell import OUTSIDE, PLACES, Params
 from .parameters import (
-    FASTENERS, FLAT, GRIP, HOOKS, INSERT, LATCH_STYLE, LIP_PARAMETERS, NUTS, PINS, READ_ONLY, SCREW_DIAMETER, SCREW_HEAD, SCREW_LENGTH, SLOTS,
+    DRAW, FASTENERS, FLAT, FLIP_LATCHES, GRIP, HOOKS, INSERT, LATCH_STYLE, LIP_PARAMETERS, NUTS, PINS, READ_ONLY,
+    SCREW_DIAMETER, SCREW_HEAD, SCREW_LENGTH, SLOTS,
     SLOTTED, SNAP_ENGAGEMENT, SOCKET, TABS, USUAL_INSERT, Parameter,
 )
 
@@ -72,9 +73,10 @@ CLOSING = [
     ),
     *(p.but(group=HINGE) for p in SLOTTED),
     LATCH_STYLE.but(group=HINGE),
+    FLIP_LATCHES.but(group=HINGE),
     SCREW_DIAMETER.but(
         group=HINGE, label="Latch and hinge screw diameter",
-        tip=SCREW_DIAMETER.tip + " Each latch takes two screws and nuts, and each hinge on screws one",
+        tip=SCREW_DIAMETER.tip + " Each latch takes two screws and nuts, a draw latch only one, as does each hinge on screws",
     ),
     Parameter("ScrewLength", HINGE, 12.0, "Latch and hinge screw length", "Screw length without the head. It sets the width of the latches and hinges"),
     Parameter(
@@ -141,6 +143,7 @@ def shell(obj, **more):
         curved_tabs=obj.HingeStyle == SLOTS_INSIDE and obj.CurvedTabs,
         open_slots=obj.HingeStyle == SLOTS_INSIDE and obj.OpenSlots,
         flat_latch=obj.LatchStyle == FLAT,
+        draw_latch=obj.LatchStyle == DRAW,
         screw_place=obj.LidScrewPlaces if obj.Closure in PLACED else OUTSIDE,
         lid_screw_length=obj.LidScrewLength.Value,
         **lid_screws(obj),
@@ -170,6 +173,17 @@ class ShellCase(Case):
 
     def clip_name(self, obj):
         return {CLIPS: "Clip", LATCHES: "Latch"}.get(obj.Closure)
+
+    def on_its_lid(self, obj):
+        """Whether the case is used the other way up than it is described."""
+        return False
+
+    def clip_carrier(self, obj):
+        if obj.Closure != LATCHES:
+            return "Base"
+        # The usual latch turns on the lid and is pulled at its lower end; the lever of a draw latch is on the base.
+        turned_over = obj.FlipLatches != (self.on_its_lid(obj) and obj.LatchStyle != DRAW)
+        return "Base" if (obj.LatchStyle == DRAW) != turned_over else "Lid"
 
     def hinged(self, obj, lid="Lid"):
         return obj.Closure in HINGED
@@ -210,7 +224,7 @@ class ShellCase(Case):
             "SnapEngagement": closure not in (*SCREWED, OPEN),
             HINGE: hinged,
             **dict.fromkeys(("FlushBack", "CurvedTabs", "OpenSlots"), obj.HingeStyle == SLOTS_INSIDE),
-            "LatchStyle": latch,
+            **dict.fromkeys(("LatchStyle", "FlipLatches"), latch),
             **dict.fromkeys(PIVOT_PARAMETERS, pivots),
             "NutClearance": pivots or self.screwed(obj) and nuts,
             LID_SCREWS: self.screwed(obj),
@@ -230,7 +244,10 @@ class ShellCase(Case):
         kind = FASTENED_BY.get(obj.Closure)
         if not kind or not obj.TabCount:
             return ""
-        return f"{obj.TabCount} {kind}es. " if kind.endswith("ch") and obj.TabCount != 1 else f"{counted(obj.TabCount, kind)}. "
+        text = f"{obj.TabCount} {kind}es. " if kind.endswith("ch") and obj.TabCount != 1 else f"{counted(obj.TabCount, kind)}. "
+        if obj.Closure == LATCHES and obj.LatchStyle == DRAW:
+            text += 'Print the hidden "Draw latch (to print)", whose ring is turned back, instead of "Latch". '
+        return text
 
 
 def unsuitable(outline, p, closure):

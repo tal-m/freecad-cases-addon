@@ -84,7 +84,7 @@ def put(obj, name, value):
 # --------------------------------------------------------------------------
 
 HOOKS, SLOTS, PINS = "Hooks", "Slots", "Screws"
-FLAT, PULL_LIP = LATCH_STYLES = ["Flat", "Pull lip"]
+FLAT, PULL_LIP, DRAW = LATCH_STYLES = ["Flat", "Pull lip", "Draw latch"]
 
 SHARP = "Sharp"
 EDGES = [SHARP, FILLET, CHAMFER]
@@ -152,7 +152,14 @@ SNAP_ENGAGEMENT = Parameter(
 SCREW_DIAMETER = Parameter("ScrewDiameter", "Closure", 2.0, "Screw diameter", "Nominal screw diameter, e.g. 2 for M2 or 3 for M3.")
 LATCH_STYLE = Parameter(
     "LatchStyle", "Closure", LATCH_STYLES, "Latch style",
-    "Flat: level with its mounts, opened with a finger behind its end. Pull lip: a lip that sticks out",
+    "Flat: level with its mounts, opened with a finger behind its end. Pull lip: a lip that sticks out. "
+    "Draw latch: a lever pulls a ring into a pocket on the lid, which presses a gasket harder and stays shut until the lever is lifted. "
+    "It takes one screw, and about 30 mm of the wall. Lever and ring are printed in one piece",
+)
+FLIP_LATCHES = Parameter(
+    "FlipLatches", "Closure", False, "Turn latches over",
+    "Latches are opened at their lower end; turned over, at their upper end. A draw latch then has its lever on the lid, "
+    "which must be about 20 mm high for that",
 )
 # For hinge slots inside a wall
 SLOTTED = [

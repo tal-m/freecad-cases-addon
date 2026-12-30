@@ -272,7 +272,8 @@ class _OneLid(_Beside):
         self._set_room(result)
         split = p.split or max(top, p.below + p.thickness)
         if split < top - 1e-6:
-            result.warnings.append(f"Split height cannot be {split:g} mm; {round_up(top):.2f} mm is the least with these parameters.")
+            why = "because the walls around the batteries are part of the base"
+            result.warnings.append(f"Split height cannot be {split:g} mm; {round_up(top):.2f} mm is the least, {why}.")
             split = top
         needs = [base_and_lid(self.hollow, self.shell, split, max(lay.ceiling, p.under), p, result)]
         result.warnings += self.warnings

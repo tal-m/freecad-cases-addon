@@ -6,6 +6,7 @@ from .snaps import CANTILEVER, groove_depth, length_for, note_bending, ridge_and
 from .solids import block, need_split, shifted, wall_prism, x_prism
 
 STOP = 3.0  # width of the stops beside a tab
+STOP_HIGH = 2.5  # how far those outside go up
 BESIDE = 4.6  # room beside a tab for the stops
 LIP = 2.5  # how far the lip of an inside snap stands out
 
@@ -51,6 +52,31 @@ def _stops(rim, x, half, axis, forward):
     return [x_prism(profile, start, start + STOP) for start in (x - half - 1 - STOP, x + half + 1)]
 
 
+def stopped_outside(p):
+    """Whether snaps outside need stops in front of the lid, because its tongues could slide out of their slots."""
+    return p.outside_snap and p.slots
+
+
+def _places(rim):
+    """(width, middles) of the tabs along the front wall"""
+    p = rim.p
+    beside = BESIDE if pocket_depth(p) > 0 or stopped_outside(p) else 0.0
+    return spread(p, rim.front[0] + 0.5, rim.front[1] - 0.5, beside)
+
+
+def outer_stops(rim):
+    """On the base, beside the tabs: they go up in front of the lid's wall and keep it from being pulled forward."""
+    p, motion, surface = rim.p, rim.result.lid_motion.Base, rim.shell.y0 - rim.p.side
+    c, high = p.clearance, min(STOP_HIGH, p.roof - p.parting)
+    out = c + high * hinges.stop_lean(high, motion.z - p.parting, motion.y - surface)
+    front, low = out + 3 * p.nozzle, -p.gasket - 1.0
+    profile = [(-0.4, -p.gasket), (c, -p.gasket), (c, 0), (out, high), (front, high), (front, low), (-0.4, low - front - 0.4)]
+    width, xs = _places(rim)
+    return [
+        shifted(wall_prism(profile, start, start + STOP), x, surface, p.parting) for x in xs for start in (-width / 2 - 1 - STOP, width / 2 + 1)
+    ]
+
+
 def _pocket(rim, x, half, low):
     """Room for a tab and its stops, behind the front wall."""
     front = rim.shell.y0
@@ -64,7 +90,7 @@ def tabs(rim, axis):
     n, c, e = p.nozzle, p.clearance, p.engagement
     inside, pocketed = p.inside_snap, pocket_depth(p) > 0
     skirt, tail = 3 * n, tail_beyond(p)
-    width, xs = spread(p, rim.front[0] + 0.5, rim.front[1] - 0.5, BESIDE if pocketed else 0.0)
+    width, xs = _places(rim)
     _note(rim, xs, "snaps")
     half = width / 2
     room = parting - (e + c) - tail - (0.5 if inside else 2.0 + p.bed)
@@ -140,7 +166,7 @@ def catches(rim, axis):
     ]
     push = [(inner, pad), (p.side, pad), (p.side, top), (inner, top)]
     teeth, socket = tooth(outer - 0.3, catch, edge), tooth(-0.2, depth, edge - c)
-    width, xs = spread(p, rim.front[0] + 0.5, rim.front[1] - 0.5, BESIDE)
+    width, xs = _places(rim)
     _note(rim, xs, "spring catches")
     half, play = width / 2, 0.4
     base, lid, adds = [], [], []

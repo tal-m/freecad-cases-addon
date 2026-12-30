@@ -8,7 +8,7 @@ import FreeCAD as App
 import Part
 
 from . import assembly, joints, naming, parameters, source
-from .case import Proxy, in_words
+from .case import Proxy, in_words, keep_notes
 from .geometry import cutouts
 from .geometry.cutouts import BEVELLED, CIRCLES, GRILL, HOLD, LOOPS, PATTERNS, POSTS, RELIEF, SKIN, STYLES, WAYS, WINDOW
 from .geometry.solids import UP, CaseError, need, placeholder
@@ -123,9 +123,8 @@ class Openings(Proxy):
         bracket = result.bracket or placeholder()
         bracket.ElementMap = naming.alone(bracket)
         obj.BracketShape = bracket
-        obj.Hardware, obj.Notes = result.hardware, " ".join(result.warnings)
-        for text in result.warnings:
-            App.Console.PrintWarning(f"{obj.Label}: {text}\n")
+        obj.Hardware = result.hardware
+        keep_notes(obj, result.warnings)
 
     # For the panel
 
@@ -150,8 +149,7 @@ class Openings(Proxy):
         return {}
 
     def summary(self, obj):
-        needs = f"Needs {obj.Hardware}. " if obj.Hardware else ""
-        return needs + obj.Notes
+        return f"Needs {obj.Hardware}." if obj.Hardware else ""
 
 
 class BracketFeature(Proxy):

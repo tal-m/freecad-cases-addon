@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 """Panels to edit the parameters of a case or of openings."""
 
+import html
+
 import FreeCAD as App
 import FreeCADGui as Gui
 from PySide import QtCore, QtWidgets
@@ -88,6 +90,15 @@ class Section(QtWidgets.QWidget):
     def unfold(self, on):
         self.body.setVisible(on)
         self.button.setArrowType(QtCore.Qt.DownArrow if on else QtCore.Qt.RightArrow)
+
+
+WARNING, ERROR = "#b8730a", "#d03030"  # to be read on a light and on a dark background
+
+
+def _paragraph(title, colour, text):
+    """In rich text, with a coloured title if there is one."""
+    start = f'<b style="color: {colour}">{title}:</b> ' if title else ""
+    return f'<p style="margin-top: 0; margin-bottom: 6px">{start}{html.escape(text, quote=False)}</p>'
 
 
 class CasePanel:
@@ -277,10 +288,14 @@ class CasePanel:
         self.report()
 
     def report(self):
-        valid = self.case.isValid()
-        text = self.summary() if valid else f"<b>Cannot build:</b> {self.case.getStatusString()}"
-        self.message.setText(text)
-        self.message.setVisible(bool(text))
+        """What is wrong or worth knowing, each in a paragraph of its own."""
+        if self.case.isValid():
+            parts = [("", "", self.summary()), *(("Warning", WARNING, note) for note in self.case.Notes.splitlines())]
+        else:
+            parts = [("Error, so this cannot be built", ERROR, self.case.getStatusString())]
+        lines = [_paragraph(*part) for part in parts if part[-1]]
+        self.message.setText("".join(lines))
+        self.message.setVisible(bool(lines))
         self.show_actual()
 
     def summary(self):

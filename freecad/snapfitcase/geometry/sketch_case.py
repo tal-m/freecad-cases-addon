@@ -22,10 +22,11 @@ from . import battery_case, battery_inside, board_beside, board_faces, board_sha
 from .battery_layout import Layout
 from .board_parts import base_and_lid, beneath_note, contents, edge_notes, hardware, length_notes, post, post_holes
 from .boards import ALONE, LYING, STACKED, THROUGH, TWO_LIDS, UNIT, BoardResult, Fixing
+from .notes import RAISED, TILT, Note
 from .outline import Outline, Rect, rect_around
 from .screws import BEYOND, LENGTHS, SHELF, counted
 from .snaps import tooth
-from .solids import UP, V, CaseError, cylinder, finished, fused, need, need_not_negative, need_positive, on_slope, placeholder, round_up, without
+from .solids import FAR, UP, V, CaseError, cylinder, finished, fused, need, need_not_negative, need_positive, on_slope, placeholder, round_up, turned, without
 
 
 @dataclass
@@ -83,7 +84,7 @@ def _check(drawing, p, result):
     need_positive(Board_thickness=p.thickness, Board_to_bottom=p.below, Board_to_tray=p.above)
     need(drawing.holes, "The board sketch needs a circle for each mounting hole.")
     if len(drawing.holes) < 3:
-        result.warnings.append(f"The board has only {counted(len(drawing.holes), 'mounting hole')}, so it may tilt.")
+        result.warnings.append(Note(TILT, f"The board has only {counted(len(drawing.holes), 'mounting hole')}, so it may tilt."))
     if drawing.outline:
         board = Outline(drawing.board).face
         need(board.cut(Outline(drawing.outline).face).Area < 1e-3 * board.Area, "The board must be inside the outline.")
@@ -124,9 +125,10 @@ def _stacked(drawing, p, result):
     result.tray = tray.build(p, sizes, lay, screws, result)
     result.contacts = battery_inside.needed(p.cells, lay)
     _advise(p, drawing.board, place, result)
-
     result.spacers = Part.makeCompound([_spacer(p, f) for f in fixings])
     result.contents = contents(p, drawing.board, battery_inside.contents(p.cells, lay), screws, result)
+    if sizes.free and shell.hooks:
+        _note_opening(result)
     result.hardware = hardware(screws, for_lid)
     return p
 
@@ -176,22 +178,19 @@ def _note_position(p, place, result):
 
 def _heights(p, sizes, lay, result):
     """(split height, room under the lid) at least; the Levels go into the result."""
-    shell, c, e = p.shell, p.shell.clearance, p.shell.engagement
-    under, plate = p.under, p.under + p.floor
-    floor = plate + result.raised
+    shell = p.shell
+    floor = p.under + p.floor + result.raised
     walls = floor + lay.walls
-    tooth_at = plate + sizes.height
-    ridge = tooth_at + 0.3 + e + 0.1
-    result.levels = Levels(under, floor, walls, tooth_at, ridge)
+    result.levels = Levels(p.under, floor, walls, sizes.tooth, sizes.ridge)
 
-    least = ridge + c + e + 0.2 if result.fingers else plate + 0.2
-    split = max(least, floor + lay.axis)
+    split = max(sizes.usual, floor + lay.axis)
     if shell.hooks and (shell.slots or shell.slots_inside):
         split = max(split, walls + 0.2)  # as it opens, the lid's back tips inward
     if p.split and not shell.full_height:
-        if p.split < least - 1e-6:
-            result.warnings.append(f"Split height cannot be {p.split:g} mm; {round_up(least):.2f} mm is the least with these parameters.")
-        split = max(least, p.split)
+        if p.split < sizes.least - 1e-6:
+            why = ", so that the base reaches up to the board" if p.below else ""
+            result.warnings.append(f"Split height cannot be {p.split:g} mm; {round_up(sizes.least):.2f} mm is the least{why}.")
+        split = sizes.split
     return split, max(floor + lay.ceiling, walls + 0.2)
 
 
@@ -203,10 +202,16 @@ def _heights(p, sizes, lay, result):
 def _in_base(p, sizes, result):
     """(ribs, ridges and posts to add to the base, holes to cut into them)"""
     room, lev, adds, cuts = result.room, result.levels, [], []
+    rim = result.shell.split_height if sizes.free else FAR
+    off = p.shell.clearance + 0.1  # from the lid's wall, for what goes up beside it
     for spot in result.ribs:
         half = spot.width / 2 + 0.1
         root = spot.wall.root
-        profile = [(root, -0.2), (sizes.rib, -0.2), (sizes.rib, lev.tray), (root, lev.tray)]
+        if sizes.hooked:
+            adds += [spot.wall.prism(q, spot.middle - half, spot.middle + half) for q in _hooked_rib(p, sizes, root)]
+            continue
+        profile = [(root, -0.2), (sizes.rib, -0.2), (sizes.rib, lev.tray)]
+        profile += [(off, lev.tray), (off, rim), (root, rim)] if rim < lev.tray else [(root, lev.tray)]
         adds.append(spot.wall.prism(profile, spot.middle - half, spot.middle + half))
     for spot in result.fingers:
         half = spot.width / 2 - 0.3
@@ -221,10 +226,34 @@ def _in_base(p, sizes, result):
         front, x, y = h.off + h.half, h.hole.x, h.hole.y
         wall, ends = h.spot.wall, (h.spot.middle - h.half, h.spot.middle + h.half)
         column = wall.prism([(wall.root, root), (front, root), (front, lev.tray), (wall.root, lev.tray)], *ends)
-        adds.append(column.common(wall.prism(on_slope(wall.root, front, lev.tray - h.insert_length - BEYOND - SHELF, lev.tray), *ends)))
+        solid = column.common(wall.prism(on_slope(wall.root, front, lev.tray - h.insert_length - BEYOND - SHELF, lev.tray), *ends))
+        if rim < lev.tray:  # it cannot hang on the lid, so it stands on the bottom
+            solid = column.cut(wall.prism([(wall.root - 1, rim), (off, rim), (off, lev.tray + 1), (wall.root - 1, lev.tray + 1)], *ends))
+        adds.append(solid)
         cuts.append(cylinder(x, y, lev.tray - h.insert_length - BEYOND, lev.tray + 1, h.insert_hole / 2))
         cuts.append(cylinder(x, y, lev.tray - h.deep, lev.tray + 1, h.bore))
     return adds, cuts
+
+
+def _hooked_rib(p, sizes, root):
+    """Profiles of a rib that the tray's edge stands on, and that is a spring with a hook over that edge."""
+    c, e, tray, edge, front = p.shell.clearance, p.shell.engagement, p.under, sizes.edge, sizes.rib
+    top = sizes.hook + c + e
+    spring = [
+        (root, -0.2), (edge, -0.2), (edge, sizes.hook - c - e), (edge + c + e, sizes.hook), (edge, top), (sizes.behind, top),
+        (sizes.behind, sizes.root), (root, sizes.root),
+    ]
+    return [spring, on_slope(edge - 0.3, front, tray - 0.6, tray)]
+
+
+def _note_opening(result):
+    """Whether the hinged lid touches what is inside as it opens."""
+    motion, inside = result.lid_motion, Part.makeCompound([result.tray, result.spacers, result.contents])
+    for angle in (3, 8, 15, 25, 40, 60):
+        lid = turned(result.lid, motion * App.Placement(V(), App.Rotation(UP, angle)) * motion.inverse())
+        if lid.common(inside).Volume > 0.05:
+            result.warnings.append("The lid touches what is inside as it opens; a higher split, a larger case or another hinge side helps.")
+            return
 
 
 # --------------------------------------------------------------------------
@@ -264,7 +293,7 @@ def _raised_note(p, place, raised):
         if shorter:
             above = shorter[-1] - f.least - p.thickness
             text += f" Its screw ends {over:.1f} mm above it; with {above:.1f} mm from board to tray, {shorter[-1]} mm screws would do."
-    return text
+    return Note(RAISED, text)
 
 
 def _tab_note(p, result):

@@ -490,13 +490,16 @@ def defaults():
         f("NozzleDiameter").setProperty("value", App.Units.Quantity("0.6 mm"))
         f("ScrewDiameter").setProperty("value", App.Units.Quantity("3 mm"))
         f("LatchStyle").setCurrentText("Pull lip")
+        dialog.findChild(QtWidgets.QCheckBox, "WarnParallel").setChecked(False)
 
     in_dialog(fill)
     stored = sorted(key for _kind, key, _value in group.GetContents() or ())
     expect(stored == ["LatchStyle", "NozzleDiameter", "ScrewDiameter"], f"only what was changed is stored: {stored}")
     case = sketch_case.create_for_batteries(App.newDocument("GuiDefaults"))
     expect(abs(case.NozzleDiameter.Value - 0.6) < 1e-9 and case.LatchStyle == "Pull lip", "a new case takes them")
+    expect(preferences.is_silent("Parallel") and not preferences.is_silent("Tilt"), "one kind of warning is turned off")
     in_dialog(lambda dialog: dialog.findChild(QtWidgets.QPushButton, "BuiltInDefaults").click())
+    expect(not preferences.is_silent("Parallel"), "and on again")
     expect(not group.GetContents(), "and the button brings the built-in ones back")
 
 

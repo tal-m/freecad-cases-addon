@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 import Part
 
+from .notes import PARALLEL, STIFF, Note
 from .outline import Rect
 from .snaps import MAX_STRAIN, percent, strain
 from .solids import V, need, need_not_negative, need_positive, round_up, shifted, solid_on
@@ -65,7 +66,7 @@ class Layout:
             if short > 1e-6:
                 warnings.append(f"The contact tabs barely reach through the floor; they should be {round_up(short):.1f} mm longer.")
         if p.parallel and p.count > 1:
-            warnings.append("Batteries in parallel must be the same type and equally charged, or one can overheat the other.")
+            warnings.append(Note(PARALLEL, "Batteries in parallel must be the same type and equally charged, or one can overheat the other."))
 
     def _across(self, p):
         """The bays of the batteries."""
@@ -244,10 +245,8 @@ class Grip:
         thick = self.thick if p.count == 1 or self.double else max(self.thick, p.pitch - 2 * self.start)
         result.bend, result.strain = self.bite, strain(thick, self.bite, self.length)
         if result.strain > MAX_STRAIN:
-            result.warnings.append(
-                f"The curved walls bend {self.bite:.2f} mm and may crack with frequent use {percent(result.strain)}. "
-                "A lower snap engagement helps."
-            )
+            text = f"The curved walls bend {self.bite:.2f} mm and may crack with frequent use {percent(result.strain)}. A lower snap engagement helps."
+            result.warnings.append(Note(STIFF, text))
 
     def walls(self, lay, low):
         half = lay.rail - self.slit
