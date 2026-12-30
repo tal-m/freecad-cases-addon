@@ -90,7 +90,9 @@ def build(outline, p):
     to = _to_back(angle)
     hollow = outline.turned(to)
     main = hollow.stretched(front=rooms(p)[0])  # the raised wall behind the lid is added later
-    rim = Rim(replace(p, hinge_angle=90.0), hollow, main, *p.hollows(hollow, to), main.flat(back=False) or (main.bounds.x0, main.bounds.x1), result)
+    clear = None if p.clear_side is None else p.clear_side + 90 - angle
+    front = main.flat(back=False) or (main.bounds.x0, main.bounds.x1)
+    rim = Rim(replace(p, hinge_angle=90.0, clear_side=clear), hollow, main, *p.hollows(hollow, to), front, result)
     result.base, result.lid = _parts(rim, main.flat(back=True) or (main.bounds.x0, main.bounds.x1))
     if rim_snaps.stopped_outside(p):
         result.base = result.base.fuse(rim_snaps.outer_stops(rim))

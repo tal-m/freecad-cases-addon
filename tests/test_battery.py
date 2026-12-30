@@ -384,6 +384,7 @@ def check(name, wanted):
             expect(common(others, wall) < 0.01, "a wall is stuck to the rest")
 
     # Moving the lid
+    sag = max((t.sag for t in r.tabs), default=0.0)  # of the wall, where a tab reaches a round corner
     m = r.lid_motion
     if lidless:
         pass
@@ -400,7 +401,7 @@ def check(name, wanted):
                 expect(common(q, lid) < 0.01, f"cover hits tabs, batteries or wires at {d}")
             hit = r.base.common(lid) if d else None
             deep = max([min(q.BoundBox.XLength, q.BoundBox.YLength) for q in hit.Solids] or [0]) if d and hit.Volume > 1e-6 else 0
-            expect(deep < p.engagement + 0.02, f"cover jams {deep:.2f} at {d}")
+            expect(deep < p.engagement + sag + 0.02, f"cover jams {deep:.2f} at {d}")
         expect(holding(r.base, moved(r.lid, pull * -0.6)) > 0.1, "snap does not hold")
         expect(holding(r.base, moved(r.lid, pull * 0.2)) > 1, "cover has no stop")
         side = V(pull.y, pull.x, 0)
@@ -453,7 +454,7 @@ def check(name, wanted):
             hit = r.base.common(moved(r.lid, up * d))
             if shell.cover or shell.snaps:
                 deep = max([min(q.BoundBox.XLength, q.BoundBox.YLength) for q in hit.Solids] or [0])
-                expect(deep < p.engagement + 0.02, f"cover jams {deep:.2f} at {d}")
+                expect(deep < p.engagement + sag + 0.02, f"cover jams {deep:.2f} at {d}")
             else:
                 expect(hit.Volume < 0.001, f"lid does not lift off at {d}")
         if shell.cover or shell.snaps:

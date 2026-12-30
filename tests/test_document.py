@@ -296,7 +296,7 @@ def springs():
     expect(case.isValid() and "Split height" not in case.Notes, f"and the height it gives needs no note: {least}")
     # With any closure, a very low case becomes as high as it has to be
     case.InsideHeight, case.SplitHeight = 8, 5
-    low_enough = closures.SNAP, closures.INSIDE_SNAP, closures.OUTSIDE_SNAP, *closures.SLIDING, closures.COVER, closures.OPEN
+    low_enough = closures.SNAP, closures.SCREWS, closures.HINGE_SCREWS, closures.INSIDE_SNAP, closures.OUTSIDE_SNAP, *closures.SLIDING, closures.COVER, closures.OPEN
     for closure in (c for c in closures.CLOSURES if c != closures.CURVED):
         for style in ("Hooks", "Slots", "Screws") if closure in closures.HINGED else ("Hooks",):
             case.Closure, case.HingeStyle = closure, style

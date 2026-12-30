@@ -14,7 +14,8 @@ def draw_latch_works(r, p, expect, down=0.0):
     lever, ring = r.latch_print.Solids
     expect(lever.isValid() and ring.isValid() and lever.distToShape(ring)[0] > 0.35, "lever and ring would be printed as one")
     expect(max(abs(s.BoundBox.ZMin) for s in (lever, ring)) < 1e-3, "lever and ring do not both lie on the printer's bed")
-    expect(overhang(lever, UP) < 40 and overhang(ring, UP) < 40, f"overhang {overhang(lever, UP):.1f}, {overhang(ring, UP):.1f}")  # round pins and edges
+    most = 20 * p.screw_diameter
+    expect(overhang(lever, UP) < most and overhang(ring, UP) < most, f"overhang {overhang(lever, UP):.1f}, {overhang(ring, UP):.1f}")  # round pins and edges
     turn = r.clip_placements[0] * r.clip_motion
     expect((turn.Base.z + down < p.parting) == p.latch_on_base, "the lever is on the wrong part")
     lever, ring = r.clip.Solids

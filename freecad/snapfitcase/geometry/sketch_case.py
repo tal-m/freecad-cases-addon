@@ -216,7 +216,11 @@ def _in_base(p, sizes, result):
     for spot in result.fingers:
         half = spot.width / 2 - 0.3
         profile = tooth(spot.wall.root, p.shell.clearance + p.shell.engagement, lev.ridge)
-        adds.append(spot.wall.prism(profile, spot.middle - half, spot.middle + half))
+        ridge = spot.wall.prism(profile, spot.middle - half, spot.middle + half)
+        if spot.wall.sag:  # it goes further into a curved wall, and so also higher, but not into the lid
+            top = result.shell.split_height
+            ridge = ridge.common(spot.wall.prism([(-FAR, -1), (FAR, -1), (FAR, top), (-FAR, top)], spot.middle - half - 1, spot.middle + half + 1))
+        adds.append(ridge)
     root = p.shell.bed / 2  # inside the bottom, so that the posts merge with it
     for f in result.fixings:
         if f.post:

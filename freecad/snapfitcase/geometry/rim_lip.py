@@ -94,7 +94,8 @@ def _around(gaps, more):
     found = []
     for q in gaps:
         b = q.BoundBox
-        if min(b.XLength, b.YLength) < more:  # copies of it would not touch each other
+        whole = q.Volume > (1 - 1e-6) * b.XLength * b.YLength * b.ZLength
+        if whole or min(b.XLength, b.YLength) < more:  # a block, or so narrow that copies would not touch each other
             found.append(block(b.XMin - more, b.XMax + more, b.YMin - more, b.YMax + more, b.ZMin, b.ZMax))
         else:
             found += [shifted(q, x * more, y * more) for x, y in product((-1, 0, 1), repeat=2)]

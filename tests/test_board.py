@@ -294,7 +294,7 @@ def lid_screws_fit(r, p, expect):
     box = r.base.BoundBox
     lid = r.lid.BoundBox
     box.add(lid)
-    outside = box.XLength - r.outer.wide, box.YLength - r.outer.high
+    outside = box.XLength - max(r.outer.wide, r.size[0]), box.YLength - max(r.outer.high, r.size[1])  # the batteries' half may be wider
     if p.shell.screw_place == "Inside":
         expect(max(outside) < 1e-4, f"posts stand out: {outside}")
     return outside

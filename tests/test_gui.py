@@ -105,7 +105,7 @@ def run():
     expect(abs(field("SplitHeight").property("value").Value - 20) < 1e-6, "panel shows the formula's value")
     field("InsideHeight").setProperty("value", App.Units.Quantity("36 mm"))
     settle()
-    expect(abs(case.SplitHeight.Value - 18) < 1e-6 and len(case.ExpressionEngine) == 6, "formula survives other edits")
+    expect(abs(case.SplitHeight.Value - 18) < 1e-6 and len(case.ExpressionEngine) == 7, "formula survives other edits")
     expect(abs(field("SplitHeight").property("value").Value - 18) < 1e-6, "panel refreshes formula results")
     expect(doc.Gasket.ViewObject.Visibility and not doc.Clip.ViewObject.Visibility, "gasket shown, clip hidden")
     shot("panel", "viewIsometric")
