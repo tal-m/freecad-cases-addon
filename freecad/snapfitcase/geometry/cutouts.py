@@ -43,6 +43,7 @@ class Params:
     gap: float = 3.0
     bar: float = 0.0  # between the gaps, zero for the usual width
     slit: bool = False  # in a plug
+    play: float = 0.1  # around a plug, and in it around what goes through
     height: float = 0.0  # of the posts, zero for the least that holds the screws, together with the wall
     longest: float = 0.0  # that posts may be, the wall is thicker below higher ones; zero for no limit
     held: float = 3.0  # thickness of what the bracket holds down
@@ -222,7 +223,9 @@ class _Work:
         p = self.p
         need(self.upright, "A slot with a soft plug has to be in a side wall. In the bottom or top a slot prints well without one.")
         there, back = self.levelled, self.levelled.inverse()
-        made = plug.build(turned(self.body, back), turned(face, back), wall, p.nozzle, p.layer, p.clearance, p.slit)
+        need(p.play >= 0, "The clearance of a plug cannot be negative.")
+        slot = Part.Face(_grow(face, p.play))
+        made = plug.build(turned(self.body, back), turned(slot, back), wall, p.nozzle, p.layer, p.play, p.slit)
         self.adds.append(turned(made.holder, there))
         self.cuts += [turned(cut, there) for cut in made.cuts]
         self.gaps = [turned(made.notch, there)]

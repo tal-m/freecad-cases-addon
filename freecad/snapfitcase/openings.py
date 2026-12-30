@@ -44,6 +44,12 @@ PARAMETERS = [
         "What is left of the wall; 0 for two layers, or one line in a side wall",
     ),
     Parameter(
+        "PlugClearance", "Opening", 0.1, "Plug clearance",
+        "Gap on each side between the plug and the case, and between the plug and what goes through it, because soft filament prints a little "
+        "too wide. The flange has 0.1 mm more. Raise it if the plug does not go in, or the board not through it",
+        step=0.05,
+    ),
+    Parameter(
         "PlugSlit", "Opening", False, "Slit in the plug",
         "From the slot to the plug's edge at the rim, to put the plug around a board whose ends are too large to go through the slot",
     ),
@@ -114,7 +120,7 @@ class Openings(Proxy):
                 obj, style="Style", bevel="BevelWidth", pane="PaneThickness", ledge="PaneLedge",
                 skin="SkinThickness", height="PostHeight", longest="MaxPostLength", held="HeldThickness",
                 wire="WireDiameter", way="WireWay", circles="CirclesAre",
-                pattern="GrillPattern", gap="GrillGap", bar="GrillBar", slit="PlugSlit",
+                pattern="GrillPattern", gap="GrillGap", bar="GrillBar", slit="PlugSlit", play="PlugClearance",
                 screw="PostScrewDiameter",
                 insert_hole="PostInsertHole", insert_length="PostInsertLength",
             ),
@@ -143,7 +149,7 @@ class Openings(Proxy):
             **dict.fromkeys(("PaneThickness", "PaneLedge"), obj.Style == WINDOW),
             "SkinThickness": obj.Style == SKIN,
             **dict.fromkeys(("GrillPattern", "GrillGap", "GrillBar"), obj.Style == GRILL),
-            "PlugSlit": obj.Style == PLUG,
+            **dict.fromkeys(("PlugClearance", "PlugSlit"), obj.Style == PLUG),
             "HeldThickness": kind == HOLD,
             "WireDiameter": kind in (LOOPS, RELIEF),
             "WireWay": kind == LOOPS,

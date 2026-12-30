@@ -1458,7 +1458,7 @@ def plugged():
         if not plug:
             continue
         expect(not lines.Notes, f"{tag}: notes {lines.Notes}")
-        expect(len(plug.Shape.Solids) == 1 and len(part.Shape.Solids) == 1 and 0.1 < plug.Shape.common(part.Shape).Volume < 8, f"{tag}: squeezed {plug.Shape.common(part.Shape).Volume:.2f}")
+        expect(len(plug.Shape.Solids) == 1 and len(part.Shape.Solids) == 1 and plug.Shape.common(part.Shape).Volume < 1e-3, f"{tag}: overlap {plug.Shape.common(part.Shape).Volume:.2f}")
         hit = [(o, plug.Shape.common(doc.getObject(o).Shape).Volume) for o in (other.Name, *(["Gasket"] if gasket else []))]
         # The gasket is drawn before its sealing lip is bent
         expect(all(v < (12 if o == "Gasket" and side == "Lid" else 0.02) for o, v in hit), f"{tag}: free of the others {hit}")

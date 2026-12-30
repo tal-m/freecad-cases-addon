@@ -506,12 +506,14 @@ or a wall. With three or more posts, this includes the board or display on them,
 
 A sensor board that sticks out of the case needs a long slot, which would print with a long bridge. With this style the wall
 gets a notch instead, open at the rim where base and lid meet, and a **plug** to print in TPU fills it. The slot in the plug is
-the shape you draw, so draw the board's cross-section, one per sketch, on a side wall of the base or lid.
+the shape you draw plus a small clearance, so draw the board's cross-section, one per sketch, on a side wall of the base or lid.
 
 - The plug is level with the outside. A flange on its inside slides into a channel from the rim, and the closed case keeps it there,
   so it can be neither pulled out nor pushed in. Nothing sticks out.
 - The slot is in the base or in the lid, not in both, so the **gasket** stays one ring, which lies on the plug or below it.
   A slot that is too close to the rim, or crosses it, is an error that says how far to move it; or change *Split height*.
+- *Plug clearance* is the gap around the plug and around the board in it, on each side: soft filament prints a little too wide.
+  Raise it if the plug does not go in, or the board not through it.
 - *Slit in the plug* opens it from the slot to the rim, to put it around a board whose ends are too large to go through.
 - Print the plug on its wide side. The case needs no supports.
 - It needs about 3 mm of room inside the wall, 6 mm below the slot (above, in the lid), and about 5 mm beside it. Keep it away from latches, snaps and

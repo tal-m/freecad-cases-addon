@@ -297,9 +297,9 @@ def plugs():
             box = Part.makeBox(L, W, H)
             expect(plug.cut(box).Volume < 1e-3 and abs(plug.BoundBox.ZMax - H) < 1e-3, f"{tag}: level with the outside and the rim")
             tight = case.common(plug).Volume
-            expect(0.1 < tight < 0.22 * wall * (H / 2 - y + 12), f"{tag}: it is only squeezed a little, {tight:.2f} mm3")
+            expect(tight < 1e-3, f"{tag}: it fits without force, {tight:.3f} mm3")
             up = lambda d, way=V(0, 0, 1): (lambda q: (q.translate(way * d), case.common(q).Volume)[1])(plug.copy())
-            expect(all(up(d) < 0.02 for d in (3, 6, 12)), f"{tag}: slides in from the rim {[round(up(d), 2) for d in (3, 6, 12)]}")
+            expect(all(up(d) < 0.001 for d in (0.1, 0.5, 3, 6, 12)), f"{tag}: slides in from the rim {[round(up(d), 2) for d in (3, 6, 12)]}")
             expect(up(1, outward) > 10 and up(1, outward * -1) > 10, f"{tag}: cannot be pushed in or pulled out {up(1, outward):.0f}, {up(1, outward * -1):.0f}")
             board = Part.Face(shape).extrude(V(0, 0, 100))
             board.translate(V(0, 0, -50))
