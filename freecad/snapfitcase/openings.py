@@ -44,9 +44,10 @@ PARAMETERS = [
         "What is left of the wall; 0 for two layers, or one line in a side wall",
     ),
     Parameter(
-        "PlugClearance", "Opening", 0.1, "Plug clearance",
+        "PlugClearance", "Opening", 0.15, "Plug clearance",
         "Gap on each side between the plug and the case, and between the plug and what goes through it, because soft filament prints a little "
-        "too wide. The flange has 0.1 mm more. Raise it if the plug does not go in, or the board not through it",
+        "too wide. The flange has 0.1 mm more. Raise it if the plug does not go in, or the board not through it. "
+        "It changes only the plug, so the case need not be printed again",
         step=0.05,
     ),
     Parameter(

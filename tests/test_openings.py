@@ -307,6 +307,9 @@ def plugs():
             expect(plug.common(board).Volume < 1e-3, f"{tag}: the board fits through")
 
     body, at = tub(2.4, 1.6), frame("Front")
+    one, two = (op.build(body, placed([rect(20, 1.6, 0, 14)], at), at, V(0, 0, 1), op.Params(style=op.PLUG, play=q)) for q in (0.1, 0.3))
+    same = one.shape.cut(two.shape).Volume + two.shape.cut(one.shape).Volume
+    expect(same < 1e-6 and two.bracket.Volume < one.bracket.Volume - 5, f"more clearance changes only the plug {same:.4f}")
     make = lambda wires, where=at, b=body, **k: op.build(b, placed(wires, where), where, V(0, 0, 1), op.Params(style=op.PLUG, **k))
     for text, args, k in (
         ("too close to the rim", ([rect(20, 1.6, 0, 19)],), {}),

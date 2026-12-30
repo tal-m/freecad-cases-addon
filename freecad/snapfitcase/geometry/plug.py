@@ -18,6 +18,7 @@ from .solids import V, block, finished, need, round_up, shifted, solid_on, x_pri
 
 FLANGE = 2.0  # how far it reaches beyond the notch
 FLANGE_PLAY = 0.1  # more clearance for the flange than for the middle: its first layer spreads on the bed
+CHANNEL = 0.2  # how much wider the channel is than the flange, on each side without other clearance, and how much deeper
 BEVEL = 0.4  # of the edges on the bed, for the same reason
 TAPER = math.tan(math.radians(3))  # of the notch's sides, so that it is easy to put in and centred at the end
 SLIT = 0.2
@@ -34,21 +35,23 @@ class Plugged:
     notch: Part.Face  # as far as the rim, on the outside
 
 
-def build(body, slot, wall, nozzle, layer, play, slit=False):
-    """body: with the wall, which is this thick; slot: a Face at Z = 0; play: between the plug and the notch, on each side; slit: from the slot to the rim, to put the plug around something"""
+def build(body, slot, way, wall, nozzle, layer, play, slit=False):
+    """body: with the wall, which is this thick; slot: a Face at Z = 0; way: the same with clearance, to cut from the plug;
+    play: how much smaller the plug is than its place, on each side.  The case does not depend on it, so that only the plug has to be
+    printed again after a change; slit: from the slot to the rim, to put the plug around something"""
     box = slot.BoundBox
-    around = max(2.0, 3 * nozzle)  # of the plug beside and below the slot
+    around = max(2.0, 3 * nozzle) + 0.1  # of the plug beside and below the slot
     over = max(1.2, 2 * nozzle)  # and above it
     thick = math.ceil(1.5 / layer - 1e-6) * layer  # of the flange
     rail = max(1.2, 2 * nozzle)
     rim = _rim(body, box, around, wall)
-    short = box.YMax + over - rim
+    short = box.YMax + play + over - rim
     more = round_up(max(short, 0), 10)
     need(short < 1e-6, f"The slot is too close to the rim for its plug, or crosses it. Move it {more:.1f} mm away, or change the split height.")
 
     low, middle, half = box.YMin - around, (box.XMin + box.XMax) / 2, box.XLength / 2 + around
     wide = half + (rim - low) * TAPER  # half the notch, at the rim
-    outline = lambda more: _outline(middle, half + more, wide + more, low, rim, 1.5 * around)
+    outline = lambda more: _outline(middle, half + more, wide + more, low, rim, 1.5 * around - 0.15)
     pillar = lambda more, z0, z1: shifted(outline(more), 0, 0, z0).extrude(V(0, 0, z1 - z0))
     above = lambda z0, z1: block(middle - wide, middle + wide, rim - EPS, rim + 5, z0, z1)
 
@@ -57,21 +60,22 @@ def build(body, slot, wall, nozzle, layer, play, slit=False):
     high = lip.BoundBox.YMax if lip.Volume > EPS else rim
     raised = high > rim + 0.1
     reach, bottom = wide + FLANGE, low - FLANGE
-    flange = block(middle - reach, middle + reach, bottom, high, wall, wall + thick)
+    side, back = reach + CHANNEL, wall + thick
+    room = back + CHANNEL
+    half_flange = side - play - FLANGE_PLAY
+    flange = block(middle - half_flange, middle + half_flange, bottom, high, wall, back)
 
-    beside, back = play + FLANGE_PLAY, wall + thick
-    room = back + beside  # as deep as the channel is
-    pocket = block(middle - reach - beside, middle + reach + beside, bottom, rim + 5, wall, room)
+    pocket = block(middle - side, middle + side, bottom, rim + 5, wall, room)
     _need_room(body, pocket, box)
-    out, edge = room + rail, reach + beside + rail
+    out, edge = room + rail, side + rail
     ledge, root = bottom - rail, max(0.1, wall - 0.2)
     holder = x_prism([(ledge - (out - root), root), (ledge, out), (rim, out), (rim, root)], middle - edge, middle + edge)
     groove = holder.common(block(middle - edge, middle + edge, ledge, rim, 0, wall)).cut(body)  # in the wall, for a lip on the other part
     lead_in = x_prism([(rim - LEAD_IN, room - EPS), (rim + 1, room - EPS), (rim + 1, room + LEAD_IN + 1), (rim, room + LEAD_IN)],
-                      middle - reach - beside, middle + reach + beside)
+                      middle - side, middle + side)
     cuts = [pocket, lead_in, pillar(0, -EPS, out + EPS), above(-EPS, wall)]
     if groove.Volume > EPS:
-        holder = holder.cut([groove, shifted(groove, 0, 0, beside)])
+        holder = holder.cut([groove, shifted(groove, 0, 0, CHANNEL)])
 
     neck = body.common(pillar(-play, 0, wall)).cut(block(middle - wide, middle + wide, low - 1, low + play, -1, wall))  # it stands on the flange
     recess = pillar(0, EPS, wall).common(block(middle - wide, middle + wide, low, rim, wall / 2, wall)).cut(body)
@@ -81,11 +85,11 @@ def build(body, slot, wall, nozzle, layer, play, slit=False):
         slope = [(at.YMin, wall), (at.YMin, depth), (rim, depth - (rim - at.YMin)), (rim + 1, depth - (rim - at.YMin)), (rim + 1, wall)]
         neck = neck.cut(x_prism(slope, middle - wide - 1, middle + wide + 1))
     plug = flange.fuse([neck, lip] if raised else [neck])
-    plug = finished(plug.cut(shifted(slot, 0, 0, -1).extrude(V(0, 0, back + 2))), "plug")
+    plug = finished(plug.cut(shifted(way, 0, 0, -1).extrude(V(0, 0, back + 2))), "plug")
     plug = plug.makeChamfer(BEVEL, [e for e in plug.Edges if e.BoundBox.ZMin > back - EPS])
     if slit:
         need(box.XLength > 4, "The slot is too short for a slit.")
-        plug = finished(plug.cut(_slit(box, high, around, back)), "plug")
+        plug = finished(plug.cut(_slit(way.BoundBox, high, around, back)), "plug")
     return Plugged(holder, cuts, plug, flange, outline(0))
 
 
@@ -119,7 +123,7 @@ def _outline(middle, low_half, high_half, low, high, radius):
     points = [V(middle - high_half, high), V(middle - low_half, low), V(middle + low_half, low), V(middle + high_half, high)]
     solid = solid_on(Part.makePolygon(points + points[:1]), V(0, 0, 1))
     corners = [e for e in solid.Edges if e.BoundBox.ZLength > 0.5 and e.BoundBox.YMax < low + EPS]
-    solid = solid.makeFillet(min(radius, 0.8 * (high - low)), corners)
+    solid = solid.makeFillet(min(radius, 0.8 * (high - low), 0.95 * low_half), corners)
     return min(solid.Faces, key=lambda f: f.CenterOfMass.z)
 
 
