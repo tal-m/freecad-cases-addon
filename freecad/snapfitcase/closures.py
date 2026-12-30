@@ -8,6 +8,7 @@ from .case import Case
 from .geometry import enclosure
 from .geometry.screws import counted, usual_insert
 from .geometry.shell import OUTSIDE, PLACES, Params
+from .geometry.solids import UP
 from .parameters import (
     DRAW, FASTENERS, FLAT, FLIP_LATCHES, GRIP, HOOKS, INSERT, LATCH_STYLE, LIP_PARAMETERS, NUTS, PINS, READ_ONLY,
     SCREW_DIAMETER, SCREW_HEAD, SCREW_LENGTH, SLOTS,
@@ -199,6 +200,14 @@ class ShellCase(Case):
     def sealable(self, obj):
         return obj.Closure not in LIDLESS and not self.sideways(obj)
 
+    def bed_side(self, obj, part):
+        if part == "Lid" and obj.Closure == COVER and obj.BareSide == SIDE:  # stands on its closed end, which leads when it is pulled off
+            return obj.LidMotion.Rotation.multVec(UP)
+        return super().bed_side(obj, part)
+
+    def printed_instead(self, obj, part):
+        return obj.LatchPrintShape if part == "Clip" and obj.LatchPrintShape.Solids else None
+
     def uses(self, obj, part):
         if part == "Lid":
             return obj.Closure not in LIDLESS
@@ -246,7 +255,7 @@ class ShellCase(Case):
             return ""
         text = f"{obj.TabCount} {kind}es. " if kind.endswith("ch") and obj.TabCount != 1 else f"{counted(obj.TabCount, kind)}. "
         if obj.Closure == LATCHES and obj.LatchStyle == DRAW:
-            text += 'Print the hidden "Draw latch (to print)", whose ring is turned back, instead of "Latch". '
+            text += 'Print the hidden "Draw latch (to print)", whose ring is turned back, instead of "Latch", as Export for printing does. '
         return text
 
 

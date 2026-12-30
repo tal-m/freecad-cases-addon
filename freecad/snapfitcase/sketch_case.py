@@ -144,6 +144,7 @@ class SketchCase(CellCase, ShellCase):
     PARTS = (*CellCase.PARTS, "Tray", "BatteryLid")
     LIDS = ("Lid", "BatteryLid")
     MORE_SHAPES = ("Contents", "Spacers", "LatchPrint")
+    LOOSE = {"Spacers": "Spacer"}
     PARAMETERS = [
         *LAYOUT,
         *BOARD,

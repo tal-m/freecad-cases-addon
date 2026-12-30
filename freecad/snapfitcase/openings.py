@@ -101,6 +101,7 @@ class Openings(Proxy):
         add("App::PropertyLink", "Sketch", "Opening", "Closed shapes on an outside face")
         parameters.add(obj, PARAMETERS)
         add("Part::PropertyPartShape", "BracketShape", "Internal", "", HIDDEN)
+        add("App::PropertyVector", "BracketBed", "Internal", "Direction of the side that it is printed on", HIDDEN)
         add("App::PropertyString", "Hardware", "Result", "What to buy or cut to size", READ_ONLY)
         add("App::PropertyString", "Notes", "Result", "Warnings from the last recompute", READ_ONLY)
         obj.Case, obj.Side, obj.Sketch = case, side, sketch
@@ -128,7 +129,7 @@ class Openings(Proxy):
         obj.Shape = result.shape
         bracket = result.bracket or placeholder()
         bracket.ElementMap = naming.alone(bracket)
-        obj.BracketShape = bracket
+        obj.BracketShape, obj.BracketBed = bracket, result.bed
         obj.Hardware = result.hardware
         keep_notes(obj, result.warnings)
 
@@ -191,11 +192,16 @@ class BracketFeature(Proxy):
                 body.ViewObject.Visibility = obj.InUse
 
 
+def loose_parts(doc):
+    """The BracketFeatures."""
+    return [o for o in doc.Objects if isinstance(getattr(o, "Proxy", None), BracketFeature)]
+
+
 def arrange_brackets(doc):
     """Bodies for the brackets that have none yet, and none for openings that are gone; whether anything changed.
 
     A recompute cannot do this, see joints.arrange()."""
-    features = [o for o in doc.Objects if isinstance(getattr(o, "Proxy", None), BracketFeature)]
+    features = loose_parts(doc)
     gone = [o for o in features if o.Openings is None]
     for feature in gone:
         body = feature.getParentGeoFeatureGroup()

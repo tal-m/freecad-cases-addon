@@ -1,10 +1,14 @@
 # SPDX-License-Identifier: MIT
 """The buttons."""
 
+import os
+
 import FreeCAD as App
 import FreeCADGui as Gui
+from PySide import QtWidgets
 
-from . import openings, panels, presets, rain_cover, sketch_case
+from . import openings, panels, presets, printing, rain_cover, sketch_case
+from .geometry.solids import CaseError
 from .views import icon
 
 
@@ -120,10 +124,45 @@ class CreateRainCover(_Create):
         return rain_cover.create(doc, rain_cover.whole(picked[0].Object), None if alone else rain_cover.picked_line(picked[::-1]))
 
 
+class ExportForPrinting:
+    TIP = (
+        "Save the parts of the selected case, or of all, as 3MF files to print: each lying on its right side, as an object of its own. "
+        "Soft parts, such as a gasket, go into a second file"
+    )
+
+    def GetResources(self):
+        return {"Pixmap": icon("ExportPrint"), "MenuText": "Export for printing...", "ToolTip": self.TIP}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and not Gui.Control.activeDialog() and bool(printing.printables(App.ActiveDocument))
+
+    def Activated(self):
+        doc, window = App.ActiveDocument, Gui.getMainWindow()
+        cases = printing.printables(doc, [q.Object for q in Gui.Selection.getSelectionEx()])
+        folder = os.path.dirname(doc.FileName) or os.path.expanduser("~")
+        path, _kind = QtWidgets.QFileDialog.getSaveFileName(window, "Export for printing", os.path.join(folder, doc.Label + ".3mf"), "3MF files (*.3mf)")
+        if not path:
+            return
+        if not os.path.exists(path):  # otherwise the dialog has asked
+            path = path if path.lower().endswith(".3mf") else path + ".3mf"
+            there = [os.path.basename(name) for name in (path, printing.soft_path(path)) if os.path.exists(name)]
+            ask = QtWidgets.QMessageBox.question
+            if there and ask(window, "Export for printing", f"Replace {' and '.join(there)}?") != QtWidgets.QMessageBox.Yes:
+                return
+        try:
+            files, notes = printing.export(cases, path)
+        except (CaseError, OSError) as exc:
+            QtWidgets.QMessageBox.warning(window, "Export for printing", str(exc))
+            return
+        lines = [f"{name}\n" + "\n".join(f"  {q.count} x {q.name}" for q in some) for name, some in files.items()]
+        QtWidgets.QMessageBox.information(window, "Export for printing", "\n\n".join(["Saved:", *lines, *notes]))
+
+
 COMMANDS = {
     "SketchCase_Create": CreateCase,
     "BatteryCase_Create": CreateBatteryCase,
     "RainCover_Create": CreateRainCover,
     "CaseOpenings_Create": CreateOpenings,
     "CasePreset_Create": CreatePreset,
+    "CasePrint_Export": ExportForPrinting,
 }

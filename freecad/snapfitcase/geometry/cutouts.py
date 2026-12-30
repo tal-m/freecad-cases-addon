@@ -76,6 +76,7 @@ class Result:
     spots: list = field(default_factory=list)  # (index of a wire, placement, low corner, high corner) of what it became, small ones first
     top: float = None  # height of the posts in those frames
     bracket: Part.Shape = None  # a part to screw on, or a plug, where it goes
+    bed: V = field(default_factory=lambda: V(0, 0, -1))  # the direction of the side that it is printed on
 
 
 def is_circle(wire):
@@ -227,6 +228,7 @@ class _Work:
         self.gaps = [turned(made.notch, there)]
         self.free.append(("The plug", turned(made.flange, there)))
         self.result.bracket = turned(made.plug, self.inward * there)
+        self.result.bed = self.inward.Rotation.multVec(UP)
 
     def pocket(self, face, start, end, wider=0.0):
         """From this deep in the wall to its inside, with a slope if its upper edge needs one, and
@@ -414,8 +416,9 @@ class _Work:
 
     # What holds loose parts, wires and cables
 
-    def loose(self, name, shape, f, length):
-        """A part of its own that is held by two screws."""
+    def loose(self, name, shape, f, length, flat):
+        """A part of its own that is held by two screws.  flat: direction of its flat side, in the wall's frame"""
+        self.result.bed = self.inward.Rotation.multVec(flat)
         placement, still = self.inward * shape.Placement, shape.copy()
         still.Placement = App.Placement()
         self.result.bracket = turned(still, placement)
@@ -432,7 +435,7 @@ class _Work:
         bar = holders.bracket(self.stand, (b - a).Length, p.stands, p.held, f, p.clearance)
         middle = (a + b) / 2
         bar.Placement = holders.standing(middle.x, middle.y, along)
-        self.loose("The bracket", bar, f, f.screw_through(self.bracket_thick, deep))
+        self.loose("The bracket", bar, f, f.screw_through(self.bracket_thick, deep), UP)
 
     @property
     def level(self):
@@ -479,7 +482,7 @@ class _Work:
         self.cuts.append(cylinder(at.x, at.y, -EPS, self.wall + EPS, max(circle.Radius, cable / 2 + p.clearance + 0.1)))
         self.free.append(("The cable", made.path))
         self.margins[at.x, at.y] = made.size + 1
-        self.loose("The clamp", made.clamp, f, made.screw)
+        self.loose("The clamp", made.clamp, f, made.screw, frame.Rotation.multVec(V(0, 1, 0)))
 
     def slope_below(self, centre, radius, low, top):
         """Carries a post on a side wall, at 45 degrees."""

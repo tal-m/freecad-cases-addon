@@ -4,13 +4,14 @@
 import faulthandler
 import math
 import os
+import tempfile
 import time
 import traceback
 
 import FreeCAD as App
 import FreeCADGui as Gui
 import Part
-from PySide import QtCore, QtWidgets
+from PySide import QtCore, QtGui, QtWidgets
 
 OUT = os.environ.get("SHOTS", "/tmp")
 log = open(os.path.join(OUT, "gui.log"), "w")
@@ -751,12 +752,56 @@ def rain_covers():
     expect(not doc.findObjects("App::Part"), "Cancel")
 
 
+def export():
+    """The dialog, and what it writes"""
+    from freecad.snapfitcase import joints, sketch_case, views
+
+    folder = tempfile.mkdtemp()
+    Gui.activateWorkbench("CaseWorkbench")
+    doc = App.newDocument("Export")
+    active = lambda: Gui.Command.get("CasePrint_Export").isActive()
+    expect(not active(), "nothing to export yet")
+    case = sketch_case.create_for_batteries(doc)
+    joints.update(doc)
+    wait(300)
+    expect(active(), "something to export")
+    asked, told = [], []
+    files, box = QtWidgets.QFileDialog, QtWidgets.QMessageBox
+    kept = files.getSaveFileName, box.information, box.question, box.warning
+    answer = [os.path.join(folder, "box"), box.No]
+    files.getSaveFileName = staticmethod(lambda _window, _title, start, _kinds: (asked.append(start), (answer[0], ""))[1])
+    box.information = staticmethod(lambda _window, _title, text: told.append(text))
+    box.warning = staticmethod(lambda _window, _title, text: told.append("no: " + text))
+    box.question = staticmethod(lambda _window, _title, text: (told.append(text), answer[1])[1])
+    run_it = lambda: Gui.runCommand("CasePrint_Export")
+    try:
+        run_it()
+        path = os.path.join(folder, "box.3mf")
+        expect(asked[-1].endswith("Export.3mf") and os.path.getsize(path) > 1000 and "1 x Base" in told[-1] and "1 x Lid" in told[-1], f"saved: {told[-1:]}")
+        stamp = os.path.getmtime(path)
+        run_it()
+        expect("Replace box.3mf?" == told[-1] and os.path.getmtime(path) == stamp, "asks before it replaces a file that the dialog did not ask about")
+        answer[1] = box.Yes
+        run_it()
+        expect("1 x Base" in told[-1] and os.path.getmtime(path) > stamp, "and replaces it")
+        case.SideWallThickness = 0.01
+        doc.recompute()
+        run_it()
+        expect(told[-1].startswith("no: ") and "error" in told[-1], told[-1])
+        count, answer[0] = len(told), ""
+        run_it()
+        expect(len(told) == count, "Cancel")
+    finally:
+        files.getSaveFileName, box.information, box.question, box.warning = kept
+    QtGui.QIcon(views.icon("ExportPrint")).pixmap(128, 128).save(os.path.join(os.environ["SHOTS"], "icon.png"))
+
+
 def main():
     faulthandler.dump_traceback_later(150, file=log)
     for title in ("Contacts", "Printing"):  # which are folded away at first
         App.ParamGet("User parameter:BaseApp/Preferences/Mod/SnapFitCase/FoldedSections").SetBool(title, False)
     try:
-        {"batteries": battery_cases, "closures": battery_closures, "outline": outline_closures, "sketches": sketches, "boards": board_cases, "openings": cut_open, "defaults": defaults, "presets": ready_made, "covers": rain_covers}.get(os.environ.get("PART"), run)()
+        {"batteries": battery_cases, "closures": battery_closures, "outline": outline_closures, "sketches": sketches, "boards": board_cases, "openings": cut_open, "defaults": defaults, "presets": ready_made, "covers": rain_covers, "export": export}.get(os.environ.get("PART"), run)()
     except Exception:
         say("FAIL crashed\n" + traceback.format_exc())
     faulthandler.cancel_dump_traceback_later()

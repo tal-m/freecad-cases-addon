@@ -11,6 +11,7 @@ import re
 import FreeCAD as App
 
 from . import parameters, preferences
+from .geometry.solids import DOWN, UP
 from .parameters import HIDDEN, READ_ONLY
 
 
@@ -31,15 +32,38 @@ class Proxy:
         return ()
 
 
-class Case(Proxy):
+class Printable(Proxy):
+    """What has parts to print, see printing.py."""
+
+    PARTS = ()  # each has a Body, and a property with its shape
+    LIDS = ()  # the parts among them that open by themselves
+    LOOSE = {}  # {further shape to print, that has no Body: name for each of its solids}
+
+    def uses(self, obj, part):
+        """Whether a part is needed."""
+        return True
+
+    def bed_side(self, obj, part):
+        """The direction, in the part's own frame, of the side that is on the printer's bed."""
+        return UP if part in self.LIDS else DOWN
+
+    def printed_instead(self, obj, part):
+        """The shape to print in place of a part that is drawn in another state, or None."""
+        return None
+
+    def printing_notes(self, obj):
+        return []
+
+
+class Case(Printable):
     """The base class of the case objects."""
 
     TITLE = ""
     PARAMETERS = []
     START = {}  # values other than the defaults for a new one
     FORMULAS = {}  # for a new one: change or clear them like any other
-    PARTS = ("Base", "Lid", "Gasket", "Clip")  # each has a Body, and a property with its shape
-    LIDS = ("Lid",)  # the parts among them that open by themselves
+    PARTS = ("Base", "Lid", "Gasket", "Clip")
+    LIDS = ("Lid",)
     MORE_SHAPES = ()  # shown in the assembly, but no Bodies
 
     ACTUAL = {}  # {parameter for a size: property with what it became}
@@ -108,7 +132,6 @@ class Case(Proxy):
         return False
 
     def uses(self, obj, part):
-        """Whether a part is needed."""
         if part == "Clip":
             return self.clip_name(obj) is not None
         return part != "Gasket" or obj.GasketThickness.Value > 0

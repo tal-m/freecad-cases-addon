@@ -7,7 +7,7 @@ import FreeCAD as App
 import Part
 
 V = App.Vector
-UP = V(0, 0, 1)
+UP, DOWN = V(0, 0, 1), V(0, 0, -1)
 FAR = 500  # beyond everything
 
 

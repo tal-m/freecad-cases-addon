@@ -42,7 +42,8 @@ def build(body, slot, wall, nozzle, layer, clearance, slit=False):
     rail = max(1.2, 2 * nozzle)
     rim = _rim(body, box, around, wall)
     short = box.YMax + over - rim
-    need(short < 1e-6, f"The slot is too close to the rim for its plug, or crosses it. Move it {round_up(max(short, 0), 10):.1f} mm away, or change the split height.")
+    more = round_up(max(short, 0), 10)
+    need(short < 1e-6, f"The slot is too close to the rim for its plug, or crosses it. Move it {more:.1f} mm away, or change the split height.")
 
     low, middle, half = box.YMin - around, (box.XMin + box.XMax) / 2, box.XLength / 2 + around
     wide = half + (rim - low) * TAPER  # half the notch, at the rim

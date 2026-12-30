@@ -11,6 +11,7 @@ The **Case Workbench** has five buttons:
 - **Rain cover** makes a cover that slides over any part or assembly. See [Rain covers](#rain-covers).
 - **Openings** cuts holes and windows in any of these, and adds mounting posts, hold-down brackets, wire loops and strain relief for cables. See [Openings](#openings).
 - **Component from library** makes such openings for a connector, light, button, knob or display from a list, which you can add your own to. See [Component library](#component-library).
+- **Export for printing...** saves all parts as 3MF files, each on its right side. See [Print](#print).
 
 Everything updates when a sketch or a parameter changes, and nothing needs supports. Your own defaults, such as
 the nozzle diameter or the size of screws, go into [the preferences](#your-own-defaults).
@@ -613,6 +614,14 @@ Scripts that create or change a case should call `freecad.snapfitcase.case.updat
 `doc.recompute()`, so that clips and latches are added as needed.
 
 ## Print
+
+**Export for printing...** saves the parts of the selected case (or cover), or of all in the document if none is selected, as a 3MF file:
+
+- Every part lies on its right side, side by side with the others. Use your slicer's *Arrange* if they do not fit on your bed.
+- Every part is an object of its own. What is printed in one piece, such as a draw latch with its ring, is one object.
+- There are as many clips, latches and spacers as the case needs. Brackets, clamps and plugs of its openings are included, and so are your own
+  changes to the bodies. The board, batteries, screws, and parts that the case does not use, are not.
+- Soft parts, the gasket and plugs, go into a second file, whose name ends in *TPU*, because they need another filament.
 
 No supports are needed: overhangs are at most 45 degrees, apart from the short roofs of
 the latch nut pockets, short bridges over the screw holes if *Teardrop holes* is off, and the

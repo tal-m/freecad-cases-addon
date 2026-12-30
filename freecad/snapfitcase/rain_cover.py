@@ -6,7 +6,7 @@ import Part
 
 from . import assembly, naming, parameters, source
 from .assembly import Drawn, PartFeature
-from .case import Proxy, keep_notes, size_text
+from .case import Printable, keep_notes, size_text
 from .geometry import rain_cover
 from .geometry.rain_cover import COVERAGES, FITS, FRICTION, FROM_BOTTOM, FROM_TOP, PERCENT, SNAP
 from .geometry.screws import counted
@@ -26,10 +26,11 @@ HAT_SIZES = [
 ]
 
 
-class RainCover(Proxy):
+class RainCover(Printable):
     TITLE = "Rain cover"
     REVERSED = COVER, "Slide on from the other side"
-    PARTS = ("Cover",)
+    PARTS = LIDS = ("Cover",)
+    LOOSE = {"Cut": "Part with slots"}
     PARAMETERS = [
         Parameter("Coverage", COVER, COVERAGES, "Coverage", "How far down the cover reaches, along the direction it is slid on"),
         Parameter("CoveragePercent", COVER, 100, "Covered (%)", "Share of the height that is under the cover", least=1, most=100),
@@ -114,8 +115,8 @@ class RainCover(Proxy):
         obj.Snaps, obj.TabStrainPercent = len(result.snaps), round(100 * result.strain, 2)
         keep_notes(obj, result.warnings)
 
-    def uses(self, obj, part):
-        return True
+    def printing_notes(self, obj):
+        return ["The parts with slots for the snaps are exported as they stand; turn them in the slicer if needed."] if obj.CutShape.Solids else []
 
     # For the panel
 
