@@ -5,7 +5,7 @@ import math
 
 import Part
 
-from .screws import corner_radius, counted, nut_size
+from .screws import corner_radius, counted, nut_size, socket_head
 from .solids import V, need, round_up, wall_prism
 
 
@@ -55,6 +55,26 @@ class Pivot:
         angles = [first + i * math.pi / 3 for i in range(6)]
         pocket = [(out + self.nut_corner * math.cos(a), level + self.nut_corner * math.sin(a)) for a in angles]
         return [hole, wall_prism(pocket, half - self.nut_depth, half + 1)]
+
+
+class EvenPivot(Pivot):
+    """One with equal ears: the screw's head is sunk into one of them, and its end is level with the other, over the nut."""
+
+    def __init__(self, p, end, most=math.inf):
+        """end: thickness of the plastic between the head or nut and what turns; most: half of what is between the ears"""
+        super().__init__(p)
+        head, high = socket_head(p.screw_diameter)
+        self.head, self.head_depth = head / 2 + 0.25, high + 0.1  # radius and depth of its hole
+        self.half = (p.screw_length + high) / 2
+        self.inner = min(most, self.half - max(self.head_depth, self.nut_depth) - end)  # where the ears start
+        self.start, self.width = p.clearance - self.inner, 2 * (self.inner - p.clearance)
+
+    @property
+    def ears(self):
+        return (-self.half, -self.inner), (self.inner, self.half)
+
+    def cuts(self, level):
+        return [*super().cuts(level), self.bore(self.head, -self.half - 1, self.head_depth - self.half, level)]
 
 
 def check(p, pivot, result, what):

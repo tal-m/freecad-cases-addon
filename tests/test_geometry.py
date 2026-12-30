@@ -423,7 +423,7 @@ def faults(p, name, wire):
         latched, hinged = len(r.tabs) * (p.hooks and not p.spring), len(r.hooks) * p.pins
         if latched + hinged and n in ("base", "lid"):
             spans = bridges(s, u, s.BoundBox.ZMin if u.z > 0 else s.BoundBox.ZMax)
-            expect(len(spans) == (0 if p.teardrop else 3 * latched + (3 if n == "base" else 1) * hinged), f"{n} has {len(spans)} bridges")
+            expect(len(spans) == (0 if p.teardrop else 4 * latched + (3 if n == "base" else 1) * hinged), f"{n} has {len(spans)} bridges")
             o -= sum(spans)
             if p.teardrop:  # the two upper sides of each nut pocket slope 30 degrees
                 roofs = [
@@ -514,9 +514,18 @@ def faults(p, name, wire):
                 (z.out + size * math.cos(first + i * math.pi / 3), low + size * math.sin(first + i * math.pi / 3))
                 for i in range(6)
             ]
-            nut = placed(wall_prism(ring, p.screw_length / 2 - depth, p.screw_length / 2), t, 0)
+            nut = placed(wall_prism(ring, z.half - depth, z.half), t, 0)
             v = common(r.base, nut)
             expect((v < 0.001) == fits, f"nut with {extra:+} mm: overlap {v:.4f}")
+        # The head goes in all the way, and the latch is in the middle between equal ears.
+        head, high = screws.socket_head(p.screw_diameter)
+        rod = lambda radius, a, b: placed(Part.makeCylinder(radius, b - a, V(a, -z.out, low), V(1, 0, 0)), t, 0)
+        screw = rod(head / 2, -z.half - 5, high - z.half).fuse(rod(p.screw_diameter / 2, high - z.half, high + p.screw_length - z.half))
+        expect(common(r.base, screw) < 1e-3 and abs(high + p.screw_length - 2 * z.half) < 0.01, f"the screw is in the way by {common(r.base, screw):.3f}")
+        expect(common(r.base, rod(head / 2, -z.half, high + 0.2 - z.half)) > 0.1, "the head has nothing to rest on")
+        (a, b), (c, d) = z.ears
+        x = [q.x for q in (v.Point for v in local.Vertexes)]
+        expect(abs(a + d) + abs(b + c) + abs(min(x) + max(x)) < 1e-6 and max(x) < c - 0.5 * p.clearance, f"latch from {min(x):.2f} to {max(x):.2f} between ears at {b:.2f} and {c:.2f}")
         jam = "" if p.slots or p.pins else swings(r, p)
         expect(not jam, jam)
     elif p.screws:

@@ -17,18 +17,18 @@ from .snaps import MAX_STRAIN, TARGET_STRAIN, percent
 from .solids import V, finished, need_split, need_total, placed, turned, upside_down, wall_prism
 
 
-class Sizes(pivots.Pivot):
+class Sizes(pivots.EvenPivot):
     """Distances outward from the wall, and heights from the screws."""
 
     def __init__(self, p):
-        super().__init__(p)
+        super().__init__(p, 3 * p.nozzle)
         n, c, d = p.nozzle, p.clearance, p.screw_diameter
         self.engagement = p.engagement
         self.spring = max(d, 4 * n)  # thickness of the C-shaped spring
         gap = 0.5 if p.flat_latch else 1.8
         self.offset = d / 2 + c + gap + self.spring / 2  # of the spring from the line of pull
-        self.inner = self.out + self.offset - self.spring / 2  # the spring's sides
-        self.outer = self.inner + self.spring
+        self.rear = self.out + self.offset - self.spring / 2  # the spring's sides
+        self.outer = self.rear + self.spring
         self.front = self.out + self.ear  # of the ears
         if p.flat_latch:
             self.front = max(self.front, self.outer)
@@ -86,9 +86,9 @@ def build(outline, p, result, blanks, side, hinge):
     pivots.check(p, z, result, "latches")
     level = p.parting - p.latch_drop
     rise, tail = _rise_and_tail(p, z, level, result)
-    length = p.screw_length
+    length = 2 * z.half
     # Free space on the head's side to push the screw in.
-    free = -1.5 * length - 4, length / 2 + 2, z.outer + z.spring / 2 + 5
+    free = -z.half - p.screw_length - 4, z.half + 2, z.outer + z.spring / 2 + 5
     latches = side.opposite(p, result, length, z.width, free, "latches", "shorter screws")
     result.tabs = latches
 
@@ -115,11 +115,8 @@ def build(outline, p, result, blanks, side, hinge):
     x0 = parts.x0
     to_print = App.Placement(V(x0, 0, 0), App.Rotation(V(1, 1, 1), 120))
     result.clip = turned(parts.latch(tail), to_print.inverse())
-    # Upside down on the base; its width is not in the middle between the ears, which flipped mounts have mirrored.
-    stand = App.Rotation(V(0, 1, 0), 180 if p.latch_on_base else 0)
-    aside = 2 * x0 + z.width
-    shift = lambda t: aside * (p.latch_on_base - t.flip)
-    result.clip_placements = [t.placement * App.Placement(V(shift(t), 0, level), stand) * to_print for t in latches]
+    stand = App.Rotation(V(0, 1, 0), 180 if p.latch_on_base else 0)  # upside down on the base
+    result.clip_placements = [t.placement * App.Placement(V(0, 0, level), stand) * to_print for t in latches]
     pivot = App.Placement(V(0, 0, level), stand) * App.Placement(V(0, -z.out, rise), App.Rotation(V(0, 1, 0), -90))
     result.clip_motion = result.clip_placements[0].inverse() * latches[0].placement * pivot
     # Those of the hinge are the same size
@@ -194,7 +191,7 @@ class _Parts:
     def latch(self, tail):
         """It hangs from the lid's screw and its jaw closes under the base's screw."""
         z, rise, out, eye = self.z, self.rise, self.z.out, self.z.eye
-        inner, outer = z.inner, z.outer
+        inner, outer = z.rear, z.outer
         x0, x1 = self.x0, self.x0 + z.width
         seat = -rise - z.radius + z.preload
         floor = seat - z.jaw
@@ -217,8 +214,8 @@ class _Parts:
         detent = z.engagement - z.preload
         fillet = 0.6 if self.p.flat_latch else 1.0
         return [
-            (z.inner + 0.1, seat + fillet),
-            (z.inner - fillet, seat),
+            (z.rear + 0.1, seat + fillet),
+            (z.rear - fillet, seat),
             (out, seat),
             (out - crest, seat + detent),
             (out - tip, seat + detent - 0.7 * (tip - crest)),
@@ -228,7 +225,7 @@ class _Parts:
 
     def _tail(self, seat, floor, tail):
         """What a flat latch is pulled by, from behind."""
-        inner, outer = self.z.inner, self.z.outer
+        inner, outer = self.z.rear, self.z.outer
         end = floor - tail
         taper = min(1.2, 0.4 * tail)
         return [

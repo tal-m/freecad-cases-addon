@@ -21,7 +21,7 @@ import Part
 from . import pivots
 from .hinges import stop_lean
 from .rounding import about, same, section, seen, shaving, softened
-from .screws import nut_size, socket_head
+from .screws import nut_size
 from .shell import join
 from .solids import V, block, finished, fused, need, need_split, need_total, placed, polygon, round_up, shifted, turned, upside_down, wall_prism, without
 
@@ -45,23 +45,18 @@ LONG, SHORT = 13.9, 11.0  # of the lever, from its screw to its end: as wanted, 
 SHOWN, SOFT, TOUCH = 1.0, 0.6, 0.5  # radii of edges
 
 
-class Sizes(pivots.Pivot):
+class Sizes(pivots.EvenPivot):
     def __init__(self, p):
-        super().__init__(p)
+        super().__init__(p, max(1.8, 3 * p.nozzle), most=3.0)
         n, c, d = p.nozzle, p.clearance, p.screw_diameter
         flats, _nut = nut_size(d)
-        head, high = socket_head(d)
         around = max(1.2, 2 * n)  # least plastic around the screw
         self.play = c
         self.gasket = p.gasket
         self.on_base = p.latch_on_base
         # Along the wall
-        self.head, self.head_depth = head / 2 + 0.25, high + 0.1
-        self.half = (p.screw_length + high) / 2  # the head is sunk in as well
-        self.inner = min(3.0, self.half - max(self.head_depth, self.nut_depth) - max(1.8, 3 * n))  # where the ears start
         least = 2.0
         need(self.inner >= least - 1e-6, f"The screws must be at least {round_up(p.screw_length + 2 * (least - self.inner), 1):.0f} mm long for draw latches.")
-        self.start, self.width = c - self.inner, 2 * (self.inner - c)  # of the lever between them
         self.hook = self.inner - 0.3
         self.plate = self.half + 2.15  # half the lever's width
         self.leg = self.plate + GAP, self.plate + GAP + LEG
@@ -145,7 +140,7 @@ def build(outline, p, result, blanks, side, hinge):
 
     way = (lambda q: q) if z.on_base else upside_down
     everywhere = lambda shapes: [placed(way(q), t, level) for t in latches for q in shapes]
-    holds, holds_cuts = everywhere(parts.lever_ears()), everywhere(z.cuts(z.axis) + [z.bore(z.head, -z.half - 1, z.head_depth - z.half, z.axis)])
+    holds, holds_cuts = everywhere(parts.lever_ears()), everywhere(z.cuts(z.axis))
     catches = everywhere([parts.pocket()])
     base, lid = (holds, catches) if z.on_base else (catches, holds)
     if parts.curved:  # room for the lid's wall, and how that swings out

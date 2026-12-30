@@ -186,9 +186,9 @@ The back of the lid tilts in under ledges on the base; the front is held by latc
 comes off completely when opened, unless the hinge is one on screws.
 
 Each latch needs **two screws and two nuts**: the latch turns on the one in the lid and clicks
-under the one in the base. The *Hardware* property lists what to buy. Plain nuts sit flush in
-their pockets when the screw length is as entered. Tighten the screws only until snug; the latch
-must turn freely. A drop of thread locker keeps the nuts in place.
+under the one in the base. The *Hardware* property lists what to buy. The heads of socket head screws
+are sunk into one ear, and the screws end flush over the nuts in the other, when their length is as entered.
+Tighten the screws only until snug; the latch must turn freely. A drop of thread locker keeps the nuts in place.
 
 ### Draw latches
 
@@ -710,9 +710,10 @@ own size: the radius, or the width and height of the chamfer. For the upright ed
     freecadcmd tests/test_combined.py    # WHAT=empty,tray CLOSURES=snaps,slide to limit
     freecadcmd tests/test_beside.py      # VARIANTS=one,two to limit
     freecadcmd tests/test_edges.py       # PART=outlines,cells,boards,limits,posts, ONLY=rect/snap or SHARE=0/4 to limit
-    freecadcmd tests/test_openings.py    # PART=walls,grills,posts,lowest,behind,holders,limits to limit
+    freecadcmd tests/test_openings.py    # PART=walls,grills,posts,lowest,behind,holders,plugs,limits to limit
+    freecadcmd tests/test_printing.py    # PART=closures,styles,boards,loose,covers,files, FIRST=0 EVERY=3 to limit
     freecadcmd tests/test_rain_cover.py  # ENTITIES=box,sphere to limit
-    freecad tests/test_gui.py            # drives the real panel, then exits; PART=outline, sketches, batteries, closures, boards, openings, presets, covers or defaults
+    freecad tests/test_gui.py            # drives the real panel, then exits; PART=outline, sketches, batteries, closures, boards, openings, presets, covers, export or defaults
     freecad tests/test_drag.py           # drags parts; WHICH=snap, clips, latch, spring, slide, hinge, slots, pins, beside or below
 
 ## AI disclosure
