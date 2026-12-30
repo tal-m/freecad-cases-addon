@@ -514,6 +514,8 @@ the shape you draw plus a small clearance, so draw the board's cross-section, on
   A slot that is too close to the rim, or crosses it, is an error that says how far to move it; or change *Split height*.
 - *Plug clearance* is the gap around the plug and around the board in it, on each side: soft filament prints a little too wide.
   Raise it if the plug does not go in, or the board not through it. It changes only the plug, so there is no need to print the case again.
+- In a slot that is at least four times as long as it is thick, as for a board, the long sides are only 0.05 mm away from the board, and a
+  thin ridge along each of them presses on it, to keep water out. Draw the real thickness.
 - *Slit in the plug* opens it from the slot to the rim, to put it around a board whose ends are too large to go through.
 - Print the plug on its wide side. The case needs no supports.
 - It needs about 3 mm of room inside the wall, 6 mm below the slot (above, in the lid), and about 5 mm beside it. Keep it away from latches, snaps and

@@ -304,7 +304,13 @@ def plugs():
             board = Part.Face(shape).extrude(V(0, 0, 100))
             board.translate(V(0, 0, -50))
             board.Placement = at.multiply(board.Placement)
-            expect(plug.common(board).Volume < 1e-3, f"{tag}: the board fits through")
+            pressed, size = plug.common(board), sorted((shape.BoundBox.XLength, shape.BoundBox.YLength))
+            if size[1] < 4 * size[0]:
+                expect(pressed.Volume < 1e-3, f"{tag}: the board fits through")
+            else:
+                deep = min(0.15, 0.1 * size[0])
+                want = 2 * size[1] * deep * (layer + deep)
+                expect(len(pressed.Solids) >= 2 and 0.9 * want < pressed.Volume < 1.01 * want, f"{tag}: only two ridges press on the board, {pressed.Volume:.2f} of {want:.2f} mm3")
 
     body, at = tub(2.4, 1.6), frame("Front")
     one, two = (op.build(body, placed([rect(20, 1.6, 0, 14)], at), at, V(0, 0, 1), op.Params(style=op.PLUG, play=q)) for q in (0.1, 0.3))

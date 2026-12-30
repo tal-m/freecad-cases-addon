@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 import Part
 
-from .solids import V, block, finished, need, round_up, shifted, solid_on, x_prism, z_prism
+from .solids import V, block, finished, need, round_up, shifted, solid_on, x_prism, y_prism, z_prism
 
 FLANGE = 2.0  # how far it reaches beyond the notch
 FLANGE_PLAY = 0.1  # more clearance for the flange than for the middle: its first layer spreads on the bed
@@ -22,6 +22,9 @@ CHANNEL = 0.2  # how much wider the channel is than the flange, on each side wit
 BEVEL = 0.4  # of the edges on the bed, for the same reason
 TAPER = math.tan(math.radians(3))  # of the notch's sides, so that it is easy to put in and centred at the end
 SLIT = 0.2
+LONG = 4  # a slot that is this many times as long as it is thick is for a board, and seals along its long sides
+SNUG = 0.05  # most clearance there
+BITE = 0.15  # how far a ridge on each of them presses into the board, if that were hard
 LEAD_IN = 0.5  # of the channel
 EPS = 0.01
 
@@ -85,12 +88,34 @@ def build(body, slot, way, wall, nozzle, layer, play, slit=False):
         slope = [(at.YMin, wall), (at.YMin, depth), (rim, depth - (rim - at.YMin)), (rim + 1, depth - (rim - at.YMin)), (rim + 1, wall)]
         neck = neck.cut(x_prism(slope, middle - wide - 1, middle + wide + 1))
     plug = flange.fuse([neck, lip] if raised else [neck])
-    plug = finished(plug.cut(shifted(way, 0, 0, -1).extrude(V(0, 0, back + 2))), "plug")
+    plug = finished(plug.cut(_passage(box, way, back, layer)), "plug")
     plug = plug.makeChamfer(BEVEL, [e for e in plug.Edges if e.BoundBox.ZMin > back - EPS])
     if slit:
         need(box.XLength > 4, "The slot is too short for a slit.")
         plug = finished(plug.cut(_slit(way.BoundBox, high, around, back)), "plug")
     return Plugged(holder, cuts, plug, flange, outline(0))
+
+
+def _passage(slot, way, back, layer):
+    """What to cut from the plug for the board: `way`, but for a long slot closer to its long sides, and with a ridge along each."""
+    passage = shifted(way, 0, 0, -1).extrude(V(0, 0, back + 2))
+    level = slot.XLength > slot.YLength
+    if max(slot.XLength, slot.YLength) < LONG * min(slot.XLength, slot.YLength):
+        return passage
+    box = way.BoundBox
+    if level:
+        low, high, most, start, end, along = slot.YMin, slot.YMax, box.YMax, box.XMin - 1, box.XMax + 1, x_prism
+    else:
+        low, high, most, start, end, along = slot.XMin, slot.XMax, box.XMax, box.YMin - 1, box.YMax + 1, y_prism
+    gap, bite = min(SNUG, most - high), min(BITE, 0.1 * (high - low))
+    tip = back - round(back / 2 / layer) * layer  # one whole layer, about halfway through
+    ridges = []
+    for face, inward in ((low - gap, 1), (high + gap, -1)):
+        beyond, top, out = face - inward * 5, face + inward * (gap + bite), gap + bite
+        # The walls that are closer, and the ridge on them with slopes of 45 degrees
+        ridge = [(face, tip - out), (top, tip), (top, tip + layer), (face, tip + layer + out)]
+        ridges.append(along([(beyond, -2), (face, -2), *ridge, (face, back + 2), (beyond, back + 2)], start, end))
+    return passage.cut(ridges)
 
 
 def _slit(box, high, around, back):
