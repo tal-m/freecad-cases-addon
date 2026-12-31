@@ -278,7 +278,7 @@ def check(name, wanted):
     # Batteries lift straight out, and are kept apart.
     rows = []
     for i, y in enumerate(lay.ys):
-        plus, minus = lay.ends(i, p.cells)
+        plus, minus = lay.ends(i)
         toward = V(math.copysign(1, plus), 0, 0)
         cell = Part.makeCylinder(p.diameter / 2, p.length - p.nub, V(minus, y, lay.axis), toward).fuse(
             Part.makeCylinder(0.19 * p.diameter, p.length, V(minus, y, lay.axis), toward)

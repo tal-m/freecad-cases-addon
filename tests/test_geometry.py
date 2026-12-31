@@ -13,7 +13,7 @@ from freecad.snapfitcase.geometry.basics import screws
 from freecad.snapfitcase.geometry.basics.outline import Outline
 from freecad.snapfitcase.geometry.basics.screws import nut_size, socket_head
 from freecad.snapfitcase.geometry.basics.solids import placed, wall_prism
-from freecad.snapfitcase.geometry.closures import enclosure, latches, pivots
+from freecad.snapfitcase.geometry.closures import enclosure, hinges, latches, pivots
 from freecad.snapfitcase.geometry.closures.shell import Params, fitted
 
 V = App.Vector
@@ -192,6 +192,7 @@ def pinned(r, p, expect):
     z, screws, (head, high) = pivots.Pivot(p), [], socket_head(p.screw_diameter)
     level = r.lid_motion.Base.z
     expect(level + z.ear <= p.roof + 1e-6, "ears are higher than the lid")
+    expect(abs(hinges.axis_beyond(p)[1] + p.parting - level) < 1e-6, "axis_beyond() has another height for the hinge")
     for t in r.hooks:
         way = -1 if t.flip else 1
         bar = lambda radius, a, b: placed(Part.makeCylinder(radius, b - a, V(way * a, -z.out, 0), V(way, 0, 0)), t, level)

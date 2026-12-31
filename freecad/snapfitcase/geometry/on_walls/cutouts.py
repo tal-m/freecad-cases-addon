@@ -175,7 +175,7 @@ class Cutter:
         p, result = self.p, self.result
         opening = {OPEN: self.open, BEVELLED: self.bevelled, SKIN: self.skin, WINDOW: self.window, GRILL: self.grill, PLUG: self.plug}[p.style]
         if p.style == PLUG:
-            need(p.circles not in (HOLD, RELIEF), "A plug cannot share its sketch with a bracket or a strain relief. Use a separate sketch for each.")
+            need(p.circles not in (HOLD, RELIEF, ANTENNA), "A plug cannot share its sketch with a bracket, a strain relief or an antenna jig. Use a separate sketch for each.")
             need(len(self.faces) == 1, "A soft plug needs exactly one slot in the sketch. Use a separate sketch for each.")
         behind = self.thicken() if self.holes and p.posts else []
         for i, face in enumerate(self.faces):
@@ -455,9 +455,9 @@ class Cutter:
         a, b = (circle.Center for circle in self.holes)
         (f, deep), _other = [self.post(circle.Center, 2 * circle.Radius) for circle in self.holes]
         along, p = b - a, self.p
+        need(along.Length > 1e-3, "The two circles are at the same place.")
         if self.upright and abs(along.normalize().dot(self.rising)) > 0.5:
             self.warn("The slope below the upper post takes some of the room between the posts. Put the circles side by side to avoid that.")
-        need((b - a).Length > 1e-3, "The two circles are at the same place.")
         bar = holders.bracket(self.stand, (b - a).Length, p.stands, p.held, f, p.clearance)
         middle = (a + b) / 2
         bar.Placement = holders.standing(middle.x, middle.y, along)

@@ -66,7 +66,7 @@ def _tell_covers(doc):
 
 
 def _cover_around(axis, covers):
-    """(share, distance) of the walls of rain covers around the axis of a coil, see coils.Cover."""
+    """(share, distance) of the walls of rain covers around the axis of a coil, see antenna_tuning.Cover."""
     start, end = axis
     turn = App.Rotation(UP, end - start)
     share, distances, lines = 0.0, [], [(height, 22.5 * i) for height in (0.1, 0.5, 0.9) for i in range(16)]

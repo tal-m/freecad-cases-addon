@@ -465,7 +465,6 @@ All shapes in one sketch get the same style; use another sketch for another styl
 | Window | A ledge inside to glue a clear pane on; the panel shows the pane's size. In a thin wall it gets a frame |
 | Thin skin | Closed outside, with only two layers left (one line in a side wall), for a light to shine through |
 | Grill | Many small holes, for ventilation or a sensor that needs outside air: *Hexagons*, a *Grid* or *Bars*. *Gap size* and *Bar width* are adjustable |
-
 | Slot with a soft plug | For a board or flat cable that goes through a side wall, see [below](#slots-with-a-soft-plug) |
 
 A grill stays inside the shape you draw. Bars in a side wall stand upright, and those longer than 25 mm are tied together
@@ -691,7 +690,7 @@ Double-click *Snap-fit case* or *Battery case* (the assembly) in the tree, then 
 Joints do not know about collisions, so FreeCAD lets you open the lid with the clips or latches
 still closed. Changing the case closes it again.
 
-Scripts that create or change a case should call `freecad.snapfitcase.case.update(doc)` instead of
+Scripts that create or change a case should call `freecad.snapfitcase.arrange.update(doc)` instead of
 `doc.recompute()`, so that clips and latches are added as needed.
 
 ## Print
@@ -770,15 +769,22 @@ own size: the radius, or the width and height of the chamfer. For the upright ed
 
 ## Code
 
-- `freecad/snapfitcase/geometry/`: numbers and outlines in, solids out, without documents. Its `__init__.py` lists the modules.
-- `sketch_case.py`, `battery_case.py`, `rain_cover.py`, `openings.py`, `presets.py`, `component_holder.py`: the document objects. `library.py` reads and writes the component library. What they share is in
-  `parameters.py`, `case.py`, `closures.py`, `faces.py` (planes to sketch on), `assembly.py` (bodies), `joints.py` (moving parts), `wall_features.py` (openings and holders), `source.py` (reading sketches) and `naming.py` (stable
+[docs/SPEC.md](docs/SPEC.md) is the specification: requirements, the rules that all shapes follow, and how the code is divided.
+In `freecad/snapfitcase/`:
+
+- `geometry/`: numbers and outlines in, solids out, without documents. Its `__init__.py` lists the modules, in the groups `basics`, `closures`, `contents`, `on_walls` and `cover`.
+- The document objects: `sketch_case.py`, `rain_cover.py`, `openings.py` and `component_holder.py`; `presets.py` makes openings from the component library, which `library.py` reads and writes.
+- What they share: `case.py` (their base classes), `parameters.py`, `closures.py` and `battery_cells.py` (parameters for these), `source.py` (reading sketches), `wall_features.py` (openings
+  and holders), `assembly.py` (bodies), `joints.py` (moving parts), `faces.py` (planes to sketch on), `arrange.py` (what follows after a recompute), `naming.py` and `names.py` (stable
   names for faces and edges).
-- `commands.py`, `panels.py`, `views.py`: the buttons, the panels and the tree.
-- `preferences.py`, `preference_page.py`: the user's own defaults, and the page to set them.
+- `picking.py` and `supports.py`: what was selected, and where on a wall something goes. `printing.py`: the export.
+- `commands.py`, `panels.py`, `views.py`: the buttons, the panels and the tree. `preferences.py`, `preference_page.py`: the user's own defaults, and the page to set them.
 
 ## Tests
 
+They end with *ALL OK*, or the number of failures and an exit code. What they share is in `tests/helpers.py`.
+
+    python3 tests/test_layers.py         # which modules use which; without FreeCAD
     freecadcmd tests/test_geometry.py    # CASES=rect,ell VARIANTS=snap,clips to limit
     freecadcmd tests/test_closures.py    # CASES=rect,ell VARIANTS=slide,drawer to limit
     freecadcmd tests/test_document.py    # PART=basics to limit
@@ -788,7 +794,7 @@ own size: the radius, or the width and height of the chamfer. For the upright ed
     freecadcmd tests/test_beside.py      # VARIANTS=one,two to limit
     freecadcmd tests/test_edges.py       # PART=outlines,cells,boards,limits,posts, ONLY=rect/snap or SHARE=0/4 to limit
     freecadcmd tests/test_openings.py    # PART=walls,grills,posts,lowest,behind,holders,antennas,snapped,plugs,flat_plugs,limits to limit
-    freecadcmd tests/test_component.py   # WALLS=Bottom,Front THINGS=screen,gas SPECIAL=0 or only to limit
+    freecadcmd tests/test_component.py   # WALLS=Bottom,Front THINGS=screen,gas PART=walls or special to limit
     freecadcmd tests/test_printing.py    # PART=closures,styles,boards,loose,covers,files, FIRST=0 EVERY=3 to limit
     freecadcmd tests/test_rain_cover.py  # ENTITIES=box,sphere to limit
     freecad tests/test_gui.py            # drives the real panel, then exits; PART=outline, sketches, batteries, closures, boards, openings, presets, holders, covers, export or defaults

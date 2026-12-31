@@ -90,7 +90,7 @@ def walls():
                         tag = f"{thing} on {name} {wall}, {held.lower()}"
                         thin = thing in ("gas", "light") and held != co.BRACKET
                         stiff = thing == "screen" and printer and held != co.BRACKET  # its snaps are too short with a wide nozzle
-                        r = make(name, thing, body, held=held, gap=4.0 if thin else 0.0, count=1 if held == co.BRACKET else 0, **printer)
+                        r = make(name, thing, body, held=held, gap=4.0 if thin else 0.0, **printer)
                         check(tag, r, name, floor, stiff)
                         expect(not stiff or ["A gap to the wall of 1.1 mm" in q for q in r.warnings] == [True], f"{tag}: says what would help")
                     except CaseError as exc:
@@ -173,6 +173,8 @@ def special():
     gap = float(r.warnings[0].split("gap to the wall of ")[1].split()[0])
     r = make("Bottom", (plate(20, 20, 0, 1.6), 1.6), body, gap=gap)
     expect(not r.warnings, f"with that gap of {gap} it is good: {r.how} {r.warnings}")
+    r = make("Bottom", (plate(66, 40, 0, 6), 6.0), body, held=co.BRACKET)
+    expect(r.bracket and not r.warnings, f"one bracket is enough for a long component: {r.how} {r.warnings}")
     refused("There is no room on this wall", "Left", "wide", body)
     refused("not flat", "Bottom", (cylinder(0, 0, 0, 9, 6), 9.0), body, curved=True)
 

@@ -62,7 +62,7 @@ class RainCover(Printable):
         Parameter("RainHat", HAT, False, "Add a hat", "Round disks on top, like the roofs of a pagoda, that lead water away from the walls"),
         *HAT_SIZES,
         Parameter("RainLip", LIP, False, "Add a lip", "The lower edge curves outwards, so that water drips off away from the entity"),
-        Parameter("LipWidth", LIP, 4.0, "Lip width", "How far the lip sticks out", step=0.5),
+        Parameter("LipWidth", LIP, 4.0, "Lip width", "How far the lip sticks out", step=0.5, setting="RainLipWidth"),
         Parameter(
             "SnapHoods", LIP, True, "Cover the gaps beside the snaps",
             "A small roof with its own lip over each snap, so that no rain gets in through the gaps beside it",

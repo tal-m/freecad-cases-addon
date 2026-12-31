@@ -70,9 +70,18 @@ class Anchor:
         return all(a - NEAR <= x <= b + NEAR for a, x, b in zip(self.low, q, self.high))
 
 
+def _steady(value, digits=2):
+    """Rounded, in a way that tiny errors do not change: sizes such as 28.625 are not halfway between two results."""
+    return round(value + 0.137 * 10**-digits, digits)
+
+
+def _spot(point):
+    return tuple(_steady(v) for v in point)
+
+
 def _order(faces):
-    """By position, in a way that rounding errors cannot change."""
-    return sorted(faces, key=lambda f: (round(f.at.x, 2), round(f.at.y, 2), round(f.at.z, 2), round(f.area, 2)))
+    """By position."""
+    return sorted(faces, key=lambda f: (_spot(f.at), _steady(f.area)))
 
 
 def largest_first(faces):
@@ -93,7 +102,7 @@ def _planes(faces):
                 break
         else:
             groups.append([f])
-    return sorted(groups, key=lambda g: (-round(sum(f.area for f in g), 1), round(g[0].offset, 2)))
+    return sorted(groups, key=lambda g: (-_steady(sum(f.area for f in g), 1), _steady(g[0].offset)))
 
 
 def at(level):
@@ -170,9 +179,8 @@ class Names:
             groups = defaultdict(list)
             for i, q in enumerate(parts, 1):
                 at = q.Point if kind == "Vertex" else q.CenterOfMass
-                spot = round(at.x, 2), round(at.y, 2), round(at.z, 2)
-                groups["__".join([letter] + sorted(touching[kind][q.hashCode()]))].append((spot, i))
+                groups["__".join([letter] + sorted(touching[kind][q.hashCode()]))].append((_spot(at), i))
             for name, found in groups.items():
-                for k, (_spot, i) in enumerate(sorted(found)):
+                for k, (_at, i) in enumerate(sorted(found)):
                     put(name if k == 0 else f"{name}__{k + 1}", f"{kind}{i}")
         return result

@@ -240,11 +240,16 @@ def axis_depth(p):
 # --------------------------------------------------------------------------
 
 
+def _screw_height(p, z):
+    """Of a hinge's screw: below the edge of a thin lid, so that nothing is above the lid."""
+    return min(p.parting, p.roof - z.ear)
+
+
 def _pin(p, result, hinges):
     """A Hinge of screws, in ears on the base with a knuckle on the lid between them."""
     z = pivots.Pivot(p)
     pivots.check(p, z, result, "hinges")
-    axis = min(p.parting, p.roof - z.ear)  # below a thin lid's edge, so that nothing is above the lid
+    axis = _screw_height(p, z)
     edge = p.parting - axis
     missing = z.ear + 0.2 - (axis - p.bed)
     need_split(missing, p.split_height, "a hinge with these screws")
@@ -427,7 +432,8 @@ def axis_beyond(p, rim=0.0):
     if p.slots_inside:
         return Tongue(p).axis(rim)
     if p.pins:
-        return p.side + pivots.Pivot(p).out, 0.0
+        z = pivots.Pivot(p)
+        return p.side + z.out, _screw_height(p, z) - p.parting
     if p.slots:
         return Tongue(p).axis(p.side + p.clearance)
     return p.side + 5 * p.nozzle, -axis_depth(p)

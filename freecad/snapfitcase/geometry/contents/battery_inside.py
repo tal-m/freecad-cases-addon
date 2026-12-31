@@ -156,7 +156,7 @@ def wire_exit(p, wall, z, thick, side):
 def needed(p, lay):
     """The contacts to buy."""
     if p.parallel:
-        return f"{p.count} spring and {p.count} dimple contacts"
+        return f"{p.count} spring and {counted(p.count, 'dimple contact')}"
     doubles = sum(len(plate.cells) == 2 for plate in lay.plates)
     return "1 spring and 1 dimple contact" + (f", {counted(doubles, 'double contact')}" if doubles else "")
 

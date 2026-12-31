@@ -33,8 +33,11 @@ class ViewProviderCase:
     def doubleClicked(self, vobj):
         return self.edit(vobj)
 
+    def edit_text(self, vobj):
+        return self.EDIT
+
     def setupContextMenu(self, vobj, menu):
-        menu.addAction(self.EDIT).triggered.connect(lambda: self.edit(vobj))
+        menu.addAction(self.edit_text(vobj)).triggered.connect(lambda: self.edit(vobj))
 
     def dumps(self):
         return None
@@ -84,6 +87,9 @@ class ViewProviderHolder(ViewProviderCase):
 class ViewProviderLoose(ViewProviderOpenings):
     def claimChildren(self):
         return []
+
+    def edit_text(self, vobj):
+        return vobj.Object.Source.ViewObject.Proxy.EDIT
 
     def edit(self, vobj):
         return panels.edit(vobj.Object.Source)

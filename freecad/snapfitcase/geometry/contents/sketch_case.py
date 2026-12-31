@@ -167,10 +167,10 @@ def _in_shape(drawing, p, sizes, lay, result):
         found = _around_openings(
             lambda p: tray_shape.choose(p, sizes, lay, fixings, hollow, drawing.middle, result.warnings, drawing.board if given else None), p, result
         )
-    except CaseError:
+    except CaseError as exc:
         if given:
             raise
-        result.warnings.append("The batteries do not fit inside the board's shape, so the case is a rectangle around both.")
+        result.warnings.append(f"{exc} So the case does not follow the board's shape, but is a rectangle around both.")
         return None
     result.shape = hollow
     return found

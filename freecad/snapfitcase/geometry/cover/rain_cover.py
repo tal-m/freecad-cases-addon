@@ -508,8 +508,8 @@ def _with_snaps(cover, hull, result, p):
     wanted = length_for(p.side, p.engagement)
     gap = p.engagement + 0.5  # between a tab and the hood over it
     thick = 2 * p.nozzle
-    root = 0.2 + thick * math.sqrt(2)  # of a hood, above the slits
-    room = min(hull.shoulder(s.angle) - s.z for s in result.snaps) - (root if p.hoods else 1)
+    hood_root = 0.2 + thick * math.sqrt(2)  # its height above the slits
+    room = min(hull.shoulder(s.angle) - s.z for s in result.snaps) - (hood_root if p.hoods else 1)
     need(room >= 3, "The cover is too low for snaps.")
     length = min(wanted, room)
     slits, teeth = [], []
@@ -535,7 +535,7 @@ def _with_snaps(cover, hull, result, p):
         polyhedron(hull.grown(p.clearance), result.edge - 1, roof + 1),
         block(box.XMin - 9, box.XMax + 9, box.YMin - 9, box.YMax + 9, roof, roof + 9),
     ]
-    return cover.fuse([_hood(s, s.z + length, p.clearance + p.side, gap, thick, root).cut(beyond) for s in result.snaps])
+    return cover.fuse([_hood(s, s.z + length, p.clearance + p.side, gap, thick, hood_root).cut(beyond) for s in result.snaps])
 
 
 def _hood(snap, top, face, gap, thick, root):

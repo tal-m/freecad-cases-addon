@@ -291,7 +291,7 @@ def antennas():
                         flat.Placement = at.inverse()
                         box = flat.BoundBox
                         expect(flat.isValid() and abs(box.ZMin) < 1e-6 and abs(box.ZMax - 4 * step) < 1e-6 and r.seal.common(r.shape).Volume < 1e-3, "a seal on the wall")
-                    d = antenna_jig.screw_distance(c, op.holders.fastener(2.0, inserts, 0, 0, p.nozzle))
+                    d = antenna_jig.screw_distance(c, screws.fastener(2.0, inserts, 0, 0, p.nozzle))
                     for x in (-d, d):
                         spot = V(x, 0, 0)
                         spot = App.Rotation(up, turn).multVec(spot)
@@ -550,6 +550,8 @@ def limits():
         r = make([ring(2, 37)], frame("Bottom"), circles=kind)
         expect(any("runs into a wall" in w for w in r.warnings), f"{kind} at a wall: {r.warnings}")
     refused("exactly two circles", [ring(1.6)], circles=op.HOLD)
+    refused("at the same place", [ring(1.6), ring(1.6)], circles=op.HOLD)
+    refused("cannot share its sketch", [rect(20, 2), ring(2, 25)], style=op.PLUG, circles=op.ANTENNA)
     refused("too close together", [ring(1.6, -3), ring(1.6, 3)], circles=op.HOLD)
     refused("exactly one circle", [ring(1.6, -3), ring(1.6, 3)], circles=op.RELIEF)
     # Posts and frames near the floor and corner stay inside the case

@@ -277,13 +277,13 @@ class CasePanel:
 
     def show_choices(self, widget, name):
         """Some depend on another choice."""
-        choices = self.case.getEnumerationsOfProperty(name)
+        choices, now = self.case.getEnumerationsOfProperty(name), getattr(self.case, name)
+        widget.blockSignals(True)
         if choices != [widget.itemText(i) for i in range(widget.count())]:
-            widget.blockSignals(True)
             widget.clear()
             widget.addItems(choices)
-            widget.setCurrentText(getattr(self.case, name))
-            widget.blockSignals(False)
+        widget.setCurrentText(now)
+        widget.blockSignals(False)
 
     def recompute(self):
         arrange.update(self.doc)
@@ -386,11 +386,8 @@ class OpeningsPanel(CasePanel):
             return
         old = self.sketch.Preset
         presets.apply(self.case, name)
-        if without_number(self.case.Label) == old:  # not renamed by the user
+        if without_number(self.case.Label) == without_number(old):  # not renamed by the user
             self.case.Label = name
-        for key, widget in self.inputs.items():
-            if isinstance(widget, QtWidgets.QComboBox):
-                set_silently(widget, "currentText", getattr(self.case, key))
         self.show_changes()
         self.enable()
         self.timer.start()

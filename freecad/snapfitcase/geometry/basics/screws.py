@@ -108,7 +108,7 @@ class Fastener:
     def screw_through(self, thick, deep):
         """Length of the longest common screw through a loose part into a hole."""
         fitting = [length for length in LENGTHS if thick + self.grip <= length <= thick + deep + 1e-6]
-        need(fitting, f"There is no common M{self.d:g} screw for this bracket; make the posts higher.")
+        need(fitting, f"There is no common M{self.d:g} screw that goes through {thick:.1f} mm and {self.grip:.1f} to {deep:.1f} mm into its hole. Try another diameter or higher posts.")
         return fitting[-1]
 
 

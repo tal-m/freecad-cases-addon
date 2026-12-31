@@ -69,7 +69,7 @@ def _tab_length(p, skirt, depth, tail):
 
 
 def _note_strain(p, result, skirt, length):
-    result.strain = strain(skirt, p.engagement, length)
+    result.bend, result.strain = p.engagement, strain(skirt, p.engagement, length)
     if result.strain > 1.25 * TARGET_STRAIN:
         text = f"The tabs are only {length:.1f} mm long and {risk(result.strain) or 'are stiffer than ideal'} {percent(result.strain)}. "
         result.warnings.append(Note(STIFF, text + "Raise the split height or reduce the snap engagement."))

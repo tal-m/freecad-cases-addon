@@ -301,7 +301,7 @@ class Holder:
         return self.stands_free(foot, arm.solid if strict else arm.solid.common(foot), strict)
 
     def targets(self, side):
-        count = self.p.count or (2 if side.span > LONG else 1)
+        count = 1 if self.p.held == BRACKET else self.p.count or (2 if side.span > LONG else 1)
         return [side.middle + self.p.shift + side.span * ((i + 0.5) / count - 0.5) for i in range(count)]
 
     def pairs(self, axis, make):
@@ -309,24 +309,23 @@ class Holder:
 
         make(side, t, strict): something that fits, or None.  Those across from each other are at the same place if possible."""
         one, two = self.sides[axis, -1], self.sides[axis, 1]
-        found = []
-        for target in self.targets(one):
-            width = self.width(one)
-            places = {side: {round(t, 3): (stepped, away) for stepped, away, t in self.around(side, target, width)} for side in (one, two)}
-            both = sorted((max(a[0], b[0]), a[1], t) for t, a in places[one].items() for b in [places[two].get(t)] if b)
-            pair = None
-            for strict in (True, False):
-                smooth = [t for stepped, _away, t in both if not stepped]
-                pair = self.first(smooth, lambda t: self.together(make, one, two, t, strict))
-                if not pair:  # not at the same place, then
-                    single = [self.first([t for _key, t in sorted((q, t) for t, q in places[side].items())], lambda t, side=side: make(side, t, strict)) for side in (one, two)]
-                    pair = tuple(single) if all(single) else None
-                if pair:
-                    break
-            if not pair:
-                return None
-            found.append(pair)
-        return found
+        found = [self.pair(one, two, target, make) for target in self.targets(one)]
+        return found if all(found) else None
+
+    def pair(self, one, two, target, make):
+        """What make() gives for two sides near a target, or None."""
+        width = self.width(one)
+        places = {side: {round(t, 3): (stepped, away) for stepped, away, t in self.around(side, target, width)} for side in (one, two)}
+        both = sorted((max(a[0], b[0]), a[1], t) for t, a in places[one].items() for b in [places[two].get(t)] if b)
+        smooth = [t for stepped, _away, t in both if not stepped]
+        for strict in (True, False):
+            across = self.first(smooth, lambda t: self.together(make, one, two, t, strict))
+            if across:
+                return across
+            apart = [self.first(sorted(places[side], key=lambda t: (places[side][t], t)), lambda t: make(side, t, strict)) for side in (one, two)]
+            if all(apart):
+                return tuple(apart)
+        return None
 
     @staticmethod
     def first(places, make):
@@ -427,7 +426,6 @@ class Holder:
 
         axis, pairs = self.best(make)
         need(pairs, NO_ROOM.format("posts"))
-        need(len(pairs) == 1, "One bracket is enough. Set the number of snaps on each side to 1.")
         a, b = (post.centre for post in pairs[0])
         distance, held = (b - a).Length, max(post.held for post in pairs[0])
         length = max(held, shortest)
