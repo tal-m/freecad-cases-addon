@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Panels to edit the parameters of a case or of openings."""
+"""Panels to edit the parameters of a case and of what is on its walls."""
 
 import html
 
@@ -7,7 +7,7 @@ import FreeCAD as App
 import FreeCADGui as Gui
 from PySide import QtCore, QtWidgets
 
-from . import joints, library, presets, rain_cover
+from . import component_holder, joints, library, presets, rain_cover
 from .geometry.solids import CaseError
 from .openings import Openings
 from .parameters import ANGLE, DISTANCE, NUMBER, has_formula, number
@@ -443,11 +443,35 @@ class CoverPanel(CasePanel):
         self.timer.start()
 
 
-PANELS = {Openings: OpeningsPanel, RainCover: CoverPanel}
+class HolderPanel(CasePanel):
+    """The same for a component holder, whose component can be picked in the 3D view."""
+
+    def __init__(self, obj):
+        super().__init__(obj)
+        self.faces, row = self.picker(
+            "Component", "The component, and which of its faces is on the wall",
+            ("UseComponent", "Use selected", "Select the flat face that goes on the wall, then any that must stay free, such as for a plug, and click here", self.use),
+        )
+        self.group(component_holder.PLACE).insertRow(0, "Component", row)
+        self.show_component()
+
+    def use(self):
+        picked = Gui.Selection.getSelectionEx()
+        if len(picked) == 1 and component_holder.suitable(picked[0].Object, picked[0].SubElementNames, self.case.Case):
+            self.set("Faces", (picked[0].Object, list(picked[0].SubElementNames)))
+            self.show_component()
+        else:
+            self.faces.setText("Select a flat face of a component first")
+
+    def show_component(self):
+        self.faces.setText(self.case.Whole.Label if self.case.Whole else "None")
+
+
+PANELS = {Openings: OpeningsPanel, RainCover: CoverPanel, component_holder.ComponentHolder: HolderPanel}
 
 
 def show(obj):
-    """Open the panel for a case, openings or cover, in the document's current transaction."""
+    """Open the panel for a case, cover or feature on a wall, in the document's current transaction."""
     panel = next((panel for kind, panel in PANELS.items() if isinstance(obj.Proxy, kind)), CasePanel)
     Gui.Control.showDialog(panel(obj))
 

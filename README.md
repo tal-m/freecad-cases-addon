@@ -2,7 +2,7 @@
 
 A FreeCAD addon for making 3d-printable snap-fit enclosures
 
-The **Case Workbench** has five buttons:
+The **Case Workbench** has these buttons:
 
 - **Case from sketch** makes a case around an outline, around a circuit board, or both, with or without batteries.
   See [Case from a sketch](#case-from-a-sketch).
@@ -11,6 +11,7 @@ The **Case Workbench** has five buttons:
 - **Rain cover** makes a cover that slides over any part or assembly. See [Rain covers](#rain-covers).
 - **Openings** cuts holes and windows in any of these, and adds mounting posts, hold-down brackets, wire loops, strain relief for cables and jigs for coil antennas. See [Openings](#openings).
 - **Component from library** makes such openings for a connector, light, button, knob or display from a list, which you can add your own to. See [Component library](#component-library).
+- **Component holder** makes snaps or a bracket on the inside of a wall for a component of any shape that is in your document. See [Component holders](#component-holders).
 - **Export for printing...** saves all parts as 3MF files, each on its right side. See [Print](#print).
 
 Everything updates when a sketch or a parameter changes, and nothing needs supports. Your own defaults, such as
@@ -615,6 +616,35 @@ Similar-looking parts differ, above all displays from other makers, so measure y
 plug* components when the wall is so thick, or the socket so far inside, that the plug itself has to go into the wall.
 The posts are for self-tapping screws, as there is rarely room for inserts beside a display.
 
+## Component holders
+
+![A small display and a sensor in snaps, on the bottom and on a side wall](docs/component-holder.png)
+
+For a screen, a sensor or anything else that you have as a solid in the document, for example from a STEP file, the add-on designs what holds it:
+
+1. Select the flat face of the component that goes on the wall. Then, with Ctrl, select a wall of the Base or Lid, inside or outside, or one of its planes.
+2. Click **Component holder**.
+
+The case shows a copy of the component in its place; your original stays as it is. The copy starts at the place on the wall that is nearest to the
+original, and at least 5 mm from the edges. Up stays up, and a component that is a little askew is put straight. *Move sideways*, *Move up* and *Turn* change that. All of it follows when the component or the case changes.
+
+| Held by | Result |
+|---|---|
+| Snaps | Arms on two opposite sides reach over the component's back edge, up to 0.6 mm. They have slopes on both sides, so you can also take it out again. If the component is too thin for two, one becomes a fixed hook |
+| A hook and a snap | Put the component under the hook first, then press the other side in |
+| Screwed bracket | A bar across the back, on two posts with heat-set inserts or self-tapping screws. For heavy parts, and for those with round backs or very thin ones |
+
+- **Around it** are stops, so that it cannot slide. Snaps and stops go where the component's side is even, not in front of a connector that sticks out.
+  To keep other places free, for a plug that goes in from the side, for example, select those faces of the component as well, after the first one.
+- **Thin components**: an arm must be about 5 to 8 mm long to bend enough, depending on the nozzle, and it is only as long as the component is thick. If that is too little, a note tells
+  which *Gap to the wall* would do. With a gap the component rests on small feet below its edges, which also makes room for solder joints.
+- **Opening**: whatever is in front of the selected face, such as the cap of a gas sensor on its board, gets a hole through the wall. For a display, choose *Window at the selected face*.
+  For a grill, a glued pane or another shape, use [Openings](#openings) with a sketch.
+- On a side wall the snaps are always left and right, with a slope below them, and everything prints without supports.
+- An imported model with several bodies is taken as a whole if they are in one group; switch *With all of its group* off for the selected body alone.
+- Notes tell if the component runs into something, if there is too little room behind it to put it in, or if a stop does not fit.
+- The bracket is a body of its own. The copy of the component is not exported for printing.
+
 ## Rain covers
 
 ![A cover that follows its entity; one with a hat, lip and snaps](docs/rain-cover.png)
@@ -670,7 +700,7 @@ Scripts that create or change a case should call `freecad.snapfitcase.case.updat
 
 - Every part lies on its right side, side by side with the others. Use your slicer's *Arrange* if they do not fit on your bed.
 - Every part is an object of its own. What is printed in one piece, such as a draw latch with its ring, is one object.
-- There are as many clips, latches and spacers as the case needs. Brackets, clamps, plugs and antenna jigs of its openings are included, and so are your own
+- There are as many clips, latches and spacers as the case needs. Brackets, clamps, plugs and antenna jigs on its walls are included, and so are your own
   changes to the bodies. The board, batteries, screws, and parts that the case does not use, are not.
 - Soft parts, the gasket, seals and plugs, go into a second file, which is asked for after the first, because they need another filament.
 
@@ -741,8 +771,8 @@ own size: the radius, or the width and height of the chamfer. For the upright ed
 ## Code
 
 - `freecad/snapfitcase/geometry/`: numbers and outlines in, solids out, without documents. Its `__init__.py` lists the modules.
-- `sketch_case.py`, `battery_case.py`, `rain_cover.py`, `openings.py`, `presets.py`: the document objects. `library.py` reads and writes the component library. What they share is in
-  `parameters.py`, `case.py`, `closures.py`, `faces.py` (planes to sketch on), `assembly.py` (bodies), `joints.py` (moving parts), `source.py` (reading sketches) and `naming.py` (stable
+- `sketch_case.py`, `battery_case.py`, `rain_cover.py`, `openings.py`, `presets.py`, `component_holder.py`: the document objects. `library.py` reads and writes the component library. What they share is in
+  `parameters.py`, `case.py`, `closures.py`, `faces.py` (planes to sketch on), `assembly.py` (bodies), `joints.py` (moving parts), `wall_features.py` (openings and holders), `source.py` (reading sketches) and `naming.py` (stable
   names for faces and edges).
 - `commands.py`, `panels.py`, `views.py`: the buttons, the panels and the tree.
 - `preferences.py`, `preference_page.py`: the user's own defaults, and the page to set them.
@@ -758,9 +788,10 @@ own size: the radius, or the width and height of the chamfer. For the upright ed
     freecadcmd tests/test_beside.py      # VARIANTS=one,two to limit
     freecadcmd tests/test_edges.py       # PART=outlines,cells,boards,limits,posts, ONLY=rect/snap or SHARE=0/4 to limit
     freecadcmd tests/test_openings.py    # PART=walls,grills,posts,lowest,behind,holders,antennas,snapped,plugs,flat_plugs,limits to limit
+    freecadcmd tests/test_component.py   # WALLS=Bottom,Front THINGS=screen,gas SPECIAL=0 or only to limit
     freecadcmd tests/test_printing.py    # PART=closures,styles,boards,loose,covers,files, FIRST=0 EVERY=3 to limit
     freecadcmd tests/test_rain_cover.py  # ENTITIES=box,sphere to limit
-    freecad tests/test_gui.py            # drives the real panel, then exits; PART=outline, sketches, batteries, closures, boards, openings, presets, covers, export or defaults
+    freecad tests/test_gui.py            # drives the real panel, then exits; PART=outline, sketches, batteries, closures, boards, openings, presets, holders, covers, export or defaults
     freecad tests/test_drag.py           # drags parts; WHICH=snap, clips, latch, spring, slide, hinge, slots, pins, beside or below
 
 ## AI disclosure

@@ -13,6 +13,7 @@ import Part
 
 from . import library, openings
 from .geometry.solids import UP, CaseError
+from .wall_features import shell_of
 
 ROTATIONS = ["0", "90", "180", "270"]
 
@@ -63,10 +64,10 @@ def support(obj, sub=""):
 
     obj: a plane or outline sketch of a case, or a Base or Lid with the name of a flat face."""
     body = obj if obj.TypeId == "PartDesign::Body" else obj.getParentGeoFeatureGroup()
-    if openings.shell_of(body) is None:
+    if shell_of(body) is None:
         return None
-    planes = _planes(body)
-    for plane, outline in planes:
+    known = planes(body)
+    for plane, outline in known:
         if obj in (plane, outline):
             return _on_plane(body, plane, outline)
     if obj is body:
@@ -78,14 +79,14 @@ def support(obj, sub=""):
     if face.Surface.TypeId != "Part::GeomPlane":
         return None
     normal = face.normalAt(0, 0)
-    for plane, outline in planes:  # better: its origin is where that of the case's sketch is
+    for plane, outline in known:  # better: its origin is where that of the case's sketch is
         to = plane.Placement
         if to.Rotation.multVec(UP).dot(normal) > 1 - 1e-6 and abs(normal.dot(face.CenterOfMass - to.Base)) < 1e-4:
             return _on_plane(body, plane, outline)
     return Support(body, (obj, sub), face.CenterOfMass)
 
 
-def _planes(body):
+def planes(body):
     """[(plane, outline sketch)] of a case from a sketch."""
     outlines = {o.CaseFace: o for o in body.Group if "CaseFace" in o.PropertiesList}
     bases = {face + "Plane": outline for face, outline in outlines.items()}

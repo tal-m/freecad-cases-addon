@@ -7,7 +7,7 @@ import FreeCAD as App
 import FreeCADGui as Gui
 from PySide import QtWidgets
 
-from . import openings, panels, presets, printing, rain_cover, sketch_case
+from . import component_holder, openings, panels, presets, printing, rain_cover, sketch_case
 from .geometry.solids import CaseError
 from .views import icon
 
@@ -108,6 +108,24 @@ class CreatePreset(_Create):
         return picked[0].Object, "".join(picked[0].SubElementNames)
 
 
+class CreateHolder(_Create):
+    ICON, MENU, WHAT = "Holder", "Component holder", "component holder"
+    TIP = (
+        "Hold a component on the inside of a wall with snaps or a bracket. Select the flat face of the component that goes on the wall, "
+        "and with Ctrl a wall of a case's Base or Lid. Further selected faces of the component stay free, such as for a plug"
+    )
+
+    def accepts(self, picked):
+        return component_holder.sort_out(self.pairs(picked)) is not None
+
+    def create(self, doc, picked):
+        return component_holder.create(self.pairs(picked))
+
+    @staticmethod
+    def pairs(picked):
+        return [(q.Object, list(q.SubElementNames)) for q in picked]
+
+
 class CreateRainCover(_Create):
     ICON, MENU, WHAT = "RainCover", "Rain cover", "rain cover"
     TIP = (
@@ -178,5 +196,6 @@ COMMANDS = {
     "RainCover_Create": CreateRainCover,
     "CaseOpenings_Create": CreateOpenings,
     "CasePreset_Create": CreatePreset,
+    "CaseHolder_Create": CreateHolder,
     "CasePrint_Export": ExportForPrinting,
 }

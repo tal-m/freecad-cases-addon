@@ -27,6 +27,8 @@ What is built from them:
 - rain_cover: a cover that slides over any shape, from hull (the shell around it)
 - cutouts: openings in the walls of any of these, and posts; from holders (brackets, loops for wires,
   strain relief), plug (a soft one in a notch, for long slots) and antenna (a rod outside to wind one on; antenna_snap: one that clicks in from inside; coils has the formulas)
+- component: snaps or a bracket on a wall for a component of any shape; from profile (what that looks like from its sides).
+  walls has what this and cutouts share: the wall itself, and posts and snaps with a slope below them
 
 Conventions: a case is printed and described floor down, with Z from the base to the lid, and all
 sizes are in mm.  Profiles along a wall are lists of (out, z): `out` is the distance outward from

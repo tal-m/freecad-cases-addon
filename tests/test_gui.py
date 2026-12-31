@@ -710,6 +710,78 @@ def ready_made():
     expect(len(doc.Objects) == before, f"undo removes both {len(doc.Objects)} {before}")
 
 
+def holders():
+    """Hold a component on a wall that is selected in the 3D view"""
+    from freecad.snapfitcase import sketch_case
+    from freecad.snapfitcase.geometry import boards
+
+    Gui.getMainWindow().resize(1300, 1150)
+    doc = App.newDocument("GuiHolder")
+    Gui.activateWorkbench("CaseWorkbench")
+    sk = doc.addObject("Sketcher::SketchObject", "Board")
+    p = [App.Vector(x, y) for x, y in ((0, 0), (90, 0), (90, 60), (0, 60))]
+    for i in range(4):
+        sk.addGeometry(Part.LineSegment(p[i], p[(i + 1) % 4]))
+    for x, y in ((3.5, 3.5), (86.5, 3.5), (86.5, 56.5), (3.5, 56.5)):
+        sk.addGeometry(Part.Circle(App.Vector(x, y), App.Vector(0, 0, 1), 1.6))
+    sensor = doc.addObject("Part::Box", "Sensor")
+    sensor.Length, sensor.Width, sensor.Height = 15, 25, 8
+    sensor.Placement.Base = App.Vector(30, -40, 0)
+    doc.recompute()
+    case = sketch_case.create(doc, sk)
+    case.Layout, case.BoardToBottom = boards.ALONE, 40
+    doc.recompute()
+    wait(600)
+    doc.UndoMode = 1
+    before = len(doc.Objects)
+    command = Gui.Command.get("CaseHolder_Create")
+    top = next(f"Face{i}" for i, f in enumerate(sensor.Shape.Faces, 1) if f.normalAt(0, 0).z > 0.9)
+    Gui.Selection.clearSelection()
+    Gui.Selection.addSelection(sensor, top)
+    expect(not command.isActive(), "a component alone is not enough")
+    inner = next(f"Face{i}" for i, f in enumerate(doc.Base.Shape.Faces, 1) if f.Surface.TypeId == "Part::GeomPlane" and f.normalAt(0, 0).y > 0.99 and f.CenterOfMass.y < 5 and f.Area > 200)
+    Gui.Selection.addSelection(doc.Base, inner)
+    expect(command.isActive(), "with a wall it is")
+    Gui.runCommand("CaseHolder_Create")
+    wait(500)
+    obj = doc.ComponentHolder
+    expect(bool(Gui.Control.activeDialog()) and obj.isValid() and field("Component").text() == "Sensor", f"command opens the panel {obj.getStatusString()} {obj.Notes}")
+    expect(field("SnapsPerSide").isVisible() and not field("HolderFastener").isVisible() and not field("WindowMargin").isVisible() and not field("WithGroup").isVisible(), "only fields in use are shown")
+    before_move = doc.ComponentCopy.Shape.BoundBox.XMin
+    field("MoveX").setProperty("value", App.Units.Quantity("-7 mm"))
+    field("GapToWall").setProperty("value", App.Units.Quantity("1.5 mm"))
+    field("WallOpening").setCurrentText("Window at the selected face")
+    settle()
+    expect(obj.isValid() and abs(doc.ComponentCopy.Shape.BoundBox.XMin - before_move + 7) < 1e-3 and field("WindowMargin").isVisible(), f"moved {obj.Notes}")
+    Gui.ActiveDocument.ActiveView.viewRear()
+    doc.Lid.Visibility = False
+    shot("holder", "viewIsometric")
+    field("HeldBy").setCurrentText("Screwed bracket")
+    settle()
+    wait(500)
+    expect(obj.isValid() and field("HolderFastener").isVisible() and hasattr(doc, "Bracket") and "2 screws M2" in obj.Hardware, f"a bracket {obj.Hardware}")
+    shot("holder_bracket")
+    Gui.Selection.clearSelection()
+    Gui.Selection.addSelection(doc.Base)
+    field("UseComponent").click()
+    expect("first" in field("Component").text() and obj.Whole == sensor, "not a part of the case")
+    side = next(f"Face{i}" for i, f in enumerate(sensor.Shape.Faces, 1) if f.normalAt(0, 0).x > 0.9)
+    Gui.Selection.clearSelection()
+    Gui.Selection.addSelection(sensor, side)
+    field("UseComponent").click()
+    settle()
+    expect(obj.isValid() and obj.Faces[1] == [side] and abs(doc.ComponentCopy.Shape.BoundBox.YLength - 15) < 1e-3, f"on another face {obj.getStatusString()} {doc.ComponentCopy.Shape.BoundBox}")
+    button(QtWidgets.QDialogButtonBox.Ok)
+    wait(500)
+    expect(not Gui.Control.activeDialog() and sensor.Visibility, "Ok closes it, and the original stays")
+    panels_edit(doc.ComponentCopy)
+    expect(bool(Gui.Control.activeDialog()), "a double click on the copy opens it again")
+    button(QtWidgets.QDialogButtonBox.Cancel)
+    doc.undo()
+    wait(800)
+    expect(len(doc.Objects) == before and all(o.isValid() for o in doc.Objects), f"undo removes everything {len(doc.Objects)} {before}")
+
+
 def rain_covers():
     doc = App.newDocument("Covered")
     box = doc.addObject("Part::Box", "Box")
@@ -824,7 +896,7 @@ def main():
     for title in ("Contacts", "Printing"):  # which are folded away at first
         App.ParamGet("User parameter:BaseApp/Preferences/Mod/SnapFitCase/FoldedSections").SetBool(title, False)
     try:
-        {"batteries": battery_cases, "closures": battery_closures, "outline": outline_closures, "sketches": sketches, "boards": board_cases, "openings": cut_open, "defaults": defaults, "presets": ready_made, "covers": rain_covers, "export": export}.get(os.environ.get("PART"), run)()
+        {"batteries": battery_cases, "closures": battery_closures, "outline": outline_closures, "sketches": sketches, "boards": board_cases, "openings": cut_open, "defaults": defaults, "presets": ready_made, "covers": rain_covers, "holders": holders, "export": export}.get(os.environ.get("PART"), run)()
     except Exception:
         say("FAIL crashed\n" + traceback.format_exc())
     faulthandler.cancel_dump_traceback_later()

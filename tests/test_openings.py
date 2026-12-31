@@ -12,6 +12,7 @@ import Part
 from freecad.snapfitcase.geometry import antenna, coils
 from freecad.snapfitcase.geometry import cutouts as op
 from freecad.snapfitcase.geometry import screws
+from freecad.snapfitcase.geometry.solids import CaseError
 
 V = App.Vector
 failures = 0
@@ -342,7 +343,7 @@ def antennas():
         try:
             op.build(body, placed(wires, at), at, up, op.Params(circles=op.ANTENNA, coil=antenna.Coil(**coil)))
             expect(False, why)
-        except op.CaseError as exc:
+        except CaseError as exc:
             expect(why in str(exc), str(exc))
     r = op.build(body, placed([ring(3, 36)], at), at, up, op.Params(circles=op.ANTENNA))
     expect(any("flange is not all" in w for w in r.warnings), f"beyond the edge: {r.warnings}")
@@ -376,7 +377,7 @@ def antennas():
     try:
         coils.wind(coils.Antenna(frequency=2450), 25, 0.3)
         expect(False, "2.4 GHz")
-    except op.CaseError as exc:
+    except CaseError as exc:
         expect("turns" in str(exc), str(exc))
     a = coils.Antenna(frequency=169)
     expect(any("rough guess" in q for q in coils.doubts(a, coils.wind(a, 25, 0.3))), "outside what was simulated")
@@ -426,7 +427,7 @@ def snapped():
     try:
         op.build(body, placed([ring(3, 0, 14)], at), at, up, op.Params(circles=op.ANTENNA, coil=antenna.Coil(snaps=True)))
         expect(False, "beyond the edge")
-    except op.CaseError as exc:
+    except CaseError as exc:
         expect("do not fit" in str(exc), str(exc))
 
 
@@ -533,7 +534,7 @@ def plugs():
         try:
             make(*args, **k)
             expect(False, f"should refuse: {text}")
-        except op.CaseError as exc:
+        except CaseError as exc:
             expect(text in str(exc), f"refuses: {exc}")
 
 
@@ -565,7 +566,7 @@ def limits():
         try:
             make(*args, **k)
             expect(False, f"should refuse: {text}")
-        except op.CaseError as exc:
+        except CaseError as exc:
             expect(text in str(exc), f"refuses: {exc}")
 
     refused("inside one another", [rect(20, 10), ring(2)])
@@ -623,7 +624,9 @@ def limits():
             way.translate(V(0, 0, -lip - 0.001))
             way.Placement = frame(name).multiply(way.Placement)
             expect(r.shape.common(way).Volume < 1e-3 and len(r.shape.Solids) == 1 and any("weakened" in w for w in r.warnings) == close, f"pane past posts at {x}, {name} {r.warnings}")
-    refused("cuts a mounting post off", [rect(12, 8)] + [ring(1.6, a, b) for a in (-9, 9) for b in (-6, 6)], frame("Right"), style=op.WINDOW, circles=op.POSTS, insert_hole=3.7, insert_length=5)
+    for name in ("Bottom", "Right"):
+        r = make([rect(12, 8)] + [ring(1.6, a, b) for a in (-9, 9) for b in (-6, 6)], frame(name), style=op.WINDOW, circles=op.POSTS, insert_hole=3.7, insert_length=5)
+        expect(len(r.shape.Solids) == 1 and r.shape.isValid(), f"the pane's way does not cut off a post on {name}, even one with a large insert")
     # The same from a sketch on the inside of the wall
     inner = at.multiply(App.Placement(V(0, 0, -2), App.Rotation()))
     a, b = make([rect(8, 6)], style=op.BEVELLED), make([rect(8, 6)], inner, style=op.BEVELLED)

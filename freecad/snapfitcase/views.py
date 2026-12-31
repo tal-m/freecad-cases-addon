@@ -76,12 +76,17 @@ class ViewProviderOpenings(ViewProviderCase):
             self.sketch = obj.Sketch
 
 
-class ViewProviderBracket(ViewProviderOpenings):
+class ViewProviderHolder(ViewProviderCase):
+    ICON = "Holder"
+    EDIT = "Edit component holder"
+
+
+class ViewProviderLoose(ViewProviderOpenings):
     def claimChildren(self):
         return []
 
     def edit(self, vobj):
-        return panels.edit(vobj.Object.Openings)
+        return panels.edit(vobj.Object.Source)
 
 
 class Arranger:

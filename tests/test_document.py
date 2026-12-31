@@ -9,8 +9,8 @@ import traceback
 import FreeCAD as App
 import Part
 import Sketcher
-from freecad.snapfitcase import closures, faces, joints, library, openings, preferences, presets, rain_cover, sketch_case
-from freecad.snapfitcase.geometry import batteries, boards, cutouts
+from freecad.snapfitcase import closures, component_holder, faces, joints, library, openings, preferences, presets, printing, rain_cover, sketch_case, wall_features
+from freecad.snapfitcase.geometry import batteries, boards, component, cutouts
 from freecad.snapfitcase.geometry.shell import INSIDE, PLACES
 from freecad.snapfitcase.parameters import has_formula
 
@@ -1348,7 +1348,7 @@ def held_down():
     doc.SketchCase.BottomThickness = 2
     joints.update(doc)
     expect(all(o.isValid() for o in doc.Objects) and len(doc.Objects) == now, "after opening the file again")
-    gone = doc.Clamp.Tip.Openings
+    gone = doc.Clamp.Tip.Source
     doc.Base.removeObject(gone)  # as the tree does
     doc.removeObject(gone.Name)
     joints.update(doc)
@@ -1488,7 +1488,7 @@ def flat_plugged():
         joints.update(doc)
         bad = [(o.Name, o.getStatusString()) for o in doc.Objects if not o.isValid()]
         expect(not bad and not lines.Notes, f"plug in the {face}: {bad} {lines.Notes}")
-        plug = next(o.getParentGeoFeatureGroup() for o in openings.loose_parts(doc) if o.Openings == lines)
+        plug = next(o.getParentGeoFeatureGroup() for o in wall_features.loose_parts(doc) if o.Source == lines)
         hit = [n for n in ("Base", "Lid") if plug.Shape.common(doc.getObject(n).Shape).Volume > 1e-3]
         a, b = plug.Shape.BoundBox, body.Shape.BoundBox
         level = near(a.ZMin, b.ZMin, 1e-3) if face == "Bottom" else near(a.ZMax, b.ZMax, 1e-3)
@@ -1513,7 +1513,7 @@ def antenna_jig():
         joints.update(doc)
         bad = [(o.Name, o.getStatusString()) for o in doc.Objects if not o.isValid()]
         expect(not bad and not cut.Notes, f"{face}: {bad} {cut.Notes} {cut.Hardware}")
-        jig, seal = (next(o.getParentGeoFeatureGroup() for o in openings.loose_parts(doc) if o.Openings == cut and o.Part == part) for part in openings.LOOSE_PARTS)
+        jig, seal = (next(o.getParentGeoFeatureGroup() for o in wall_features.loose_parts(doc) if o.Source == cut and o.Part == part) for part in wall_features.LOOSE_PARTS)
         expect(jig.Label.startswith("Antenna jig") and seal.Label.startswith("Antenna seal"), f"{face}: {jig.Label}, {seal.Label}")
         hit = [n for n in ("Base", "Lid") for q in (jig, seal) if q.Shape.common(doc.getObject(n).Shape).Volume > 1e-3]
         a, b = jig.Shape.BoundBox, body.Shape.BoundBox
@@ -1613,7 +1613,7 @@ def crowded():
             expect(not bad, f"{here}: {bad}")
             if bad:
                 break
-            plug = next(o.getParentGeoFeatureGroup() for o in openings.loose_parts(doc) if o.Openings == lines)
+            plug = next(o.getParentGeoFeatureGroup() for o in wall_features.loose_parts(doc) if o.Source == lines)
             hit = [n for n in ("Tray", "Base", "Lid") if plug.Shape.common(doc.getObject(n).Shape).Volume > 0.02]
             expect(not hit and "runs into" not in lines.Notes and "behind" not in lines.Notes, f"{here}: free of the rest {hit} {lines.Notes}")
             expect("no other place" not in case.Notes and "not enough room" not in case.Notes, f"{here}: held elsewhere; {case.Notes}")
@@ -1849,9 +1849,118 @@ def edged():
     expect(board.isValid() and board.BaseShape.Volume < whole[0] - 30 and board.LidShape.Volume < whole[1] - 30, f"a board case {board.Notes}")
 
 
+def held_components():
+    """Components on the walls: snaps, bracket, following changes, and what may be selected"""
+    doc = App.newDocument("Holders")
+    sk = board_sketch(doc, 90, 60)
+    screen = doc.addObject("Part::Feature", "Screen")
+    screen.Shape = Part.makeBox(27, 27, 1.6).fuse(Part.makeBox(26, 19, 3.2, V(0.5, 4, 1.6)))
+    screen.Placement = App.Placement(V(30, 15, 60), App.Rotation())
+    sensor = doc.addObject("Part::Box", "Sensor")
+    sensor.Length, sensor.Width, sensor.Height = 15, 25, 8
+    sensor.Placement = App.Placement(V(20, -40, 10), App.Rotation())
+    doc.recompute()
+    case = sketch_case.create(doc, sk)
+    case.Layout = boards.ALONE
+    case.NozzleDiameter, case.LayerHeight, case.BoardToBottom, case.BoardToTray = 0.6, 0.3, 40, 25
+    joints.update(doc)
+    face = lambda obj, out: next(f"Face{i}" for i, f in enumerate(obj.Shape.Faces, 1) if f.Surface.TypeId == "Part::GeomPlane" and f.normalAt(0, 0).dot(out) > 0.999 and f.CenterOfMass.dot(out) > max(q.CenterOfMass.dot(out) for q in obj.Shape.Faces) - 1e-3)
+    good = lambda: [(o.Name, o.getStatusString()) for o in doc.Objects if not o.isValid()]
+
+    on_lid = component_holder.create([(screen, [face(screen, V(0, 0, 1))]), (doc.TopPlane, [""])])
+    on_lid.GapToWall, on_lid.WallOpening = 1, component.WINDOW
+    joints.update(doc)
+    copy = doc.ComponentCopy
+    expect(not good() and not on_lid.Notes and on_lid.Side == "Lid", f"a screen in the lid {good()} {on_lid.Notes} {on_lid.How}")
+    a, b = copy.Shape.BoundBox, doc.Lid.Shape.BoundBox
+    expect(near(b.ZMax - a.ZMax, case.TopThickness.Value + 1, 1e-3) and copy.Shape.common(doc.Lid.Shape).Volume < 1e-3, f"in its place {a}")
+    expect(near(a.XMin, 30, 1e-3) and near(a.YMin, 15, 1e-3), "above where it is in the document")
+    expect(len(set(on_lid.Shape.ElementMap.values())) >= len(on_lid.Shape.Faces) and copy in doc.CaseAssembly.Group, "with names for its faces")
+    screen.Placement.Base.x += 5
+    doc.recompute()
+    expect(near(copy.Shape.BoundBox.XMin, 35, 1e-3), "it follows the component")
+    sk.setDatum("Length", App.Units.Quantity("110 mm"))
+    joints.update(doc)
+    expect(not good() and not on_lid.Notes, f"and the case {good()} {on_lid.Notes}")
+
+    inner = face_at(doc.Base.Tip, V(0, 1, 0), lambda f: f.CenterOfMass.y < 5 and f.Area > 200)
+    on_wall = component_holder.create([(doc.Base, [inner]), (sensor, [face(sensor, V(0, 0, 1)), face(sensor, V(0, 1, 0))])])
+    expect(on_wall.Wall[0] == doc.FrontPlane, f"the inside of a wall counts as its plane {on_wall.Wall}")
+    joints.update(doc)
+    other = doc.ComponentCopy001.Shape
+    box = other.BoundBox
+    expect(not good() and near(box.YLength, 8, 1e-3) and near(box.ZLength, 25, 1e-3) and other.common(doc.Base.Shape).Volume < 1e-3, f"a sensor on the front {good()} {box} {on_wall.Notes}")
+    expect("upper side" in on_wall.Notes and "snaps" in on_wall.How, f"its plug is free: {on_wall.How} {on_wall.Notes}")
+    on_wall.Faces, on_wall.MoveY = (sensor, [face(sensor, V(0, 0, 1))]), -4
+    joints.update(doc)
+    expect(not good() and not on_wall.Notes and len(on_wall.Room) == 3, f"without that it has all stops {on_wall.Notes}")
+    second = component_holder.create([(sensor, [face(sensor, V(0, 0, 1))]), (doc.FrontPlane, [""])])
+    second.MoveY = -4
+    joints.update(doc)
+    expect("runs into the Sensor" in second.Notes, f"two at the same place: {second.Notes} {second.getStatusString()}")
+    second.MoveX = 40
+    joints.update(doc)
+    expect(second.isValid() and not second.Notes, f"side by side: {second.Notes} {second.getStatusString()}")
+    doc.Base.removeObject(second)  # as deleting it in the tree does
+    doc.removeObject(second.Name)
+    joints.update(doc)
+    on_wall.setExpression("MoveY", "-Sensor.Width / 10 - 4 mm")
+    was = doc.ComponentCopy001.Shape.BoundBox.ZMin
+    joints.update(doc)
+    expect(not good() and near(doc.ComponentCopy001.Shape.BoundBox.ZMin, was - 2.5, 1e-3), f"a formula moves it {good()}")
+
+    on_wall.HeldBy = component.BRACKET
+    joints.update(doc)
+    bar = next(o for o in wall_features.loose_parts(doc) if o.Source == on_wall)
+    body = bar.getParentGeoFeatureGroup()
+    clash = [n for n, q in (("base", doc.Base.Shape), ("sensor", doc.ComponentCopy001.Shape)) if body.Shape.common(q).Volume > (1e-3 if n == "base" else 60)]
+    expect(not good() and body.Label.startswith("Bracket") and "2 screws M2" in on_wall.Hardware and not clash, f"a bracket {body.Label}: {on_wall.Hardware} {clash}")
+    names = [q.name for q in printing.pieces(case)[0]]
+    expect(body.Label in names and not any("in the case" in n for n in names), f"to print: {names}")
+    on_wall.HeldBy = component.SNAPS
+    joints.update(doc)
+    expect(not bar.InUse and not good(), "not needed with snaps")
+
+    sort = component_holder.sort_out
+    side = [face(sensor, V(0, 0, 1))]
+    expect(sort([(sensor, side), (doc.TopPlane, [])]) and sort([(doc.TopPlane, []), (sensor, side)]), "in any order")
+    expect(not sort([(sensor, ["Edge1"]), (doc.TopPlane, [])]) and not sort([(sensor, side), (screen, side)]) and not sort([(sensor, side)]), "other things will not do")
+    expect(not sort([(doc.Base, side), (doc.TopPlane, [])]), "nor a part of a case")
+    group = doc.addObject("App::Part", "Module")
+    pins = doc.addObject("Part::Box", "Pins")
+    pins.Length, pins.Width, pins.Height = 10, 2.5, 6
+    pins.Placement = App.Placement(V(22, -38, 4), App.Rotation())
+    group.addObjects([sensor, pins])
+    doc.recompute()
+    on_wall.Faces = on_wall.Faces
+    joints.update(doc)
+    expect(on_wall.Whole == group and near(doc.ComponentCopy001.Shape.BoundBox.YLength, 14, 1e-3), f"with its group {on_wall.Whole.Name} {doc.ComponentCopy001.Shape.BoundBox}")
+    on_wall.WithGroup = False
+    joints.update(doc)
+    expect(on_wall.Whole == sensor and not good(), "or without it")
+
+    path = os.path.join(tempfile.mkdtemp(), "holders.FCStd")
+    whole = on_lid.Shape.Volume
+    doc.saveAs(path)
+    App.closeDocument(doc.Name)
+    doc = App.openDocument(path)
+    doc.Sensor.Width = 20
+    joints.update(doc)
+    expect(all(o.isValid() for o in doc.Objects) and near(doc.ComponentCopy001.Shape.BoundBox.ZLength, 20, 1e-3) and near(doc.ComponentHolder.Shape.Volume, whole, 1), "saved and opened again, it still works")
+    for name in ("ComponentHolder001", "ComponentHolder"):
+        doc.removeObject(name)
+    joints.update(doc)
+    left = [o.Name for o in doc.Objects if o.Name.startswith(("ComponentCopy", "Bracket", "Holder"))]
+    expect(not left and all(o.isValid() for o in doc.Objects), f"what belongs to them goes with them {left}")
+
+
+def face_at(obj, normal, wanted):
+    return next(f"Face{i}" for i, f in enumerate(obj.Shape.Faces, 1) if f.Surface.TypeId == "Part::GeomPlane" and f.normalAt(0, 0).dot(normal) > 0.999 and wanted(f))
+
+
 try:
-    for name in os.environ.get("PART", "basics,closures,latches,notes,springs,shared,names,battery_names,recovery,sources,batteries,battery_sketches,boards,fastened,inside,defaults,beside,alone,shaped,openings,openings_others,held,plugged,flat_plugged,antenna,crowded,presets,components,library,covers,edges").split(","):
-        {"basics": basics, "closures": clips_and_screws, "latches": latches, "notes": notes, "springs": springs, "shared": shared_closures, "names": names, "battery_names": battery_names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "battery_sketches": battery_sketches, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "alone": alone, "shaped": shaped, "openings": cut_open, "openings_others": cut_others, "held": held_down, "plugged": plugged, "flat_plugged": flat_plugged, "antenna": antenna_jig, "crowded": crowded, "presets": ready_made, "components": every_component, "library": own_components, "covers": rain_covers, "edges": edged}[name]()
+    for name in os.environ.get("PART", "basics,closures,latches,notes,springs,shared,names,battery_names,recovery,sources,batteries,battery_sketches,boards,fastened,inside,defaults,beside,alone,shaped,openings,openings_others,held,plugged,flat_plugged,antenna,holders,crowded,presets,components,library,covers,edges").split(","):
+        {"basics": basics, "closures": clips_and_screws, "latches": latches, "notes": notes, "springs": springs, "shared": shared_closures, "names": names, "battery_names": battery_names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "battery_sketches": battery_sketches, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "alone": alone, "shaped": shaped, "openings": cut_open, "openings_others": cut_others, "held": held_down, "plugged": plugged, "flat_plugged": flat_plugged, "antenna": antenna_jig, "holders": held_components, "crowded": crowded, "presets": ready_made, "components": every_component, "library": own_components, "covers": rain_covers, "edges": edged}[name]()
 except Exception:
     failures += 1
     traceback.print_exc()

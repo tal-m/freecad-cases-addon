@@ -10,19 +10,19 @@ import math
 from dataclasses import dataclass
 from functools import lru_cache
 
+import FreeCAD as App
 import Part
 
 from . import antenna
 from .snaps import MAX_STRAIN, length_for
-from .solids import FAR, V, block, cylinder, round_up, x_prism, y_prism, z_prism
+from .solids import V, block, cylinder, round_up, shifted, turned, y_prism, z_prism
+from .walls import GUSSET, snap_arm, tooth_end
 
 LEAST = 3.0  # thickness of the flange
 BITE = 0.6  # of the snaps
 WIDTH = 8.0  # of the snaps
 PLAY = 0.1  # of the flange between the wall and the snaps
 CORNER = 2.5  # cut off the flange
-ROOT = 0.2  # how far the snaps start inside the wall
-GUSSET = 1.0  # at the foot of a snap
 
 
 @dataclass(frozen=True)
@@ -96,7 +96,7 @@ class Snap:
         """(where the tooth of a snap begins, how far it stands out, where the snap ends)"""
         out = self.clearance + BITE
         start = self.bed - self._bevel - self.clearance + PLAY
-        return start, out, start + 2.5 * out + 0.4
+        return start, out, tooth_end(start, out)
 
     @property
     def _bevel(self):
@@ -130,19 +130,13 @@ class Snap:
 
     def snaps(self, up):
         """The two on the wall.  up: along Y, 1 or -1, in a side wall, where they have a slope below them; or 0"""
-        start, out, end = self.tooth
-        near, root = self.half + self.clearance, self.wall - min(ROOT, self.wall / 2)
-        far, tip = near + self.thick, start + out
-        profile = [
-            (near, root), (near, start), (near - out, tip), (near - out, tip + 0.4), (near, end),
-            (far, end), (far, self.wall + GUSSET), (far + GUSSET, self.wall), (far + GUSSET, root),
-        ]
-        reach = WIDTH / 2 + (end - root if up else 0)
-        found = [y_prism([(side * x, -depth) for x, depth in profile], -reach, reach) for side in (-1, 1)]
-        if up:
-            half = WIDTH / 2
-            sloped = [(up * half, -root), (up * half, -end), (-up * half, -end), (-up * reach, -root)]
-            found = [snap.common(x_prism(sloped, -FAR, FAR)) for snap in found]
+        start, out, _end = self.tooth
+        near = self.half + self.clearance
+        arm = shifted(snap_arm(self.wall, start, out, self.thick, WIDTH, bool(up)), near, 0)
+        found = []
+        for side, axis in ((1, V(1, 0, 0)), (-1, V(0, 1, 0))):  # turned over, one of them to the other side
+            snap = turned(arm, App.Placement(V(), App.Rotation(axis, 180)))
+            found.append(snap.mirror(V(), V(0, 1, 0)) if up == side else snap)
         return found
 
     def seal(self):

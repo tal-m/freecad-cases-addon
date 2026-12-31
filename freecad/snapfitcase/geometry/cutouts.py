@@ -14,7 +14,8 @@ import Part
 
 from . import antenna, antenna_snap, coils, holders, plug
 from .screws import counted, holds, smallest_holding
-from .solids import FAR, UP, V, CaseError, block, cylinder, lifted, need, prism, round_up, shifted, turned, without
+from .solids import FAR, UP, V, block, cylinder, lifted, need, prism, round_up, shifted, turned, without
+from .walls import EPS, find_wall, grown, outside, solid_between, standing_post, thinnest, touch
 
 OPEN, BEVELLED, WINDOW, SKIN, GRILL, PLUG = STYLES = ["Open", "Bevelled", "Window", "Thin skin", "Grill", "Slot with a soft plug"]
 HEXAGONS, GRID, BARS = PATTERNS = ["Hexagons", "Grid", "Bars"]
@@ -23,7 +24,6 @@ CUT, POSTS, HOLD, LOOPS, RELIEF, ANTENNA = CIRCLES = [
 ]
 SCREWED, SNAPPED = JIG_HOLDS = ["Screws from outside", "Snaps, put in from inside"]
 FOLLOW, ACROSS, UPWARD = WAYS = ["From circle to circle", "Sideways", "Up and down"]
-EPS = 0.01
 SHORTEST = 1.0  # posts, unless another height is set
 NEAR = 2.0  # how far behind and in front of an opening to look for obstacles
 STANDING = {CUT: "A window frame", POSTS: "A post or window frame", HOLD: "A post", LOOPS: "A loop", RELIEF: "The strain relief", ANTENNA: "What holds the antenna jig"}
@@ -115,7 +115,7 @@ class Cutter:
                 need(a.common(b).Area < 1e-4, "Shapes in the sketch overlap or are inside one another. Use a separate sketch for each.")
         spots = self.faces + [Part.Face(Part.Wire(circle.toShape())) for circle in self.holes]
         need(spots, "The sketch needs at least one closed shape.")
-        start, self.wall = _find_wall(self.local(shape), spots)
+        start, self.wall = find_wall(self.local(shape), spots)
         self.wires = local
         self.inward = self.inward * App.Placement(V(0, 0, start), App.Rotation())  # if it was on the inside of the wall
         self.body = self.local(shape)
@@ -123,8 +123,8 @@ class Cutter:
         self.others = [(name, self.local(other)) for name, other in others]
         self.rising = self.inward.Rotation.inverted().multVec(up)
         self.upright = abs(self.rising.z) < 0.5  # a side wall, where the upper edge of a pocket needs a slope
-        # The least that may be left of a wall, or in front of a pane
-        self.thinnest = max(2 * p.nozzle, 0.8) if self.upright else max(3 * p.layer, 0.6)
+        self.slope = self.rising if self.upright else None
+        self.thinnest = thinnest(self.upright, p.nozzle, p.layer)
         self.adds, self.cuts, self.panes, self.paths, self.screws, self.coils = [], [], [], [], [], []
         self.coil = None  # of an antenna
         self.free = []  # (what it is, solid) of what nothing else may be in the way of
@@ -196,7 +196,7 @@ class Cutter:
         need(shape.isValid() and shape.Solids, "These openings could not be cut. Move them away from edges a little.")
         if len(shape.Solids) > 1:
             pieces = sorted(shape.Solids, key=lambda solid: solid.Volume)[:-1]
-            loose = p.posts and result.added and any(_touch(piece, result.added) for piece in pieces)
+            loose = p.posts and result.added and any(touch(piece, result.added) for piece in pieces)
             need(not loose, "The way for the pane cuts a mounting post off. Use a smaller ledge or window, or higher posts.")
             self.warn("An opening cuts this part into several pieces.")
         result.shape = shape
@@ -205,7 +205,7 @@ class Cutter:
     # The styles
 
     def open(self, face, wall):
-        self.cuts.append(_solid(face, -EPS, wall + EPS))
+        self.cuts.append(solid_between(face, -EPS, wall + EPS))
 
     def bevelled(self, face, wall):
         p = self.p
@@ -214,7 +214,7 @@ class Cutter:
         bevel = min(p.bevel or self.beside_screws(face, most), most)
         if p.bevel > most + 1e-6:
             self.warn(f"The bevel is limited to {most:.2f} mm by the wall.")
-        self.cuts += [_solid(face, -EPS, bevel, bevel + EPS, 0), _solid(face, bevel - EPS, wall + EPS)]
+        self.cuts += [solid_between(face, -EPS, bevel, bevel + EPS, 0), solid_between(face, bevel - EPS, wall + EPS)]
 
     def skin(self, face, wall):
         p = self.p
@@ -232,7 +232,7 @@ class Cutter:
         box = face.BoundBox
         up = V(self.rising.x, self.rising.y) if self.upright else V(0, 1) if box.XLength >= box.YLength else V(1, 0)
         turn = App.Placement(V(), App.Rotation(V(0, 1), up))
-        self.cuts += [_solid(hole, -EPS, wall + EPS) for hole in _grill(face, turn, p.pattern, p.gap, bar)]
+        self.cuts += [solid_between(hole, -EPS, wall + EPS) for hole in _grill(face, turn, p.pattern, p.gap, bar)]
 
     def window(self, face, wall):
         p, lip = self.p, self.thinnest
@@ -241,15 +241,15 @@ class Cutter:
         if deep > wall + 0.01:  # a frame inside, on a slope of 45 degrees
             out = around + (p.pane if self.upright else 0.0) + max(1.2, 3 * p.nozzle)
             low = max(0.1, wall - 0.2)
-            self.adds.append(_solid(face, low, deep, out + deep - low, out))
+            self.adds.append(solid_between(face, low, deep, out + deep - low, out))
         else:
             deep = wall
         pocket = self.pocket(face, lip, deep + EPS, around)
-        self.cuts += [_solid(face, -EPS, deep + EPS), pocket]
+        self.cuts += [solid_between(face, -EPS, deep + EPS), pocket]
         if self.holes:  # the pane has to get past the posts
-            self.paths.append(_solid(face, deep, max(deep, self.thick + self.length) + 1, around, around))
+            self.paths.append(solid_between(face, deep, max(deep, self.thick + self.length) + 1, around, around))
             self.cuts.append(self.paths[-1])
-        pane = _solid(face, lip, lip + p.pane, p.ledge, p.ledge)
+        pane = solid_between(face, lip, lip + p.pane, p.ledge, p.ledge)
         if pane.common(pocket).Volume < pane.Volume - 0.01:
             self.warn("The pane does not fit so close to the edge of the case.")
         box = face.BoundBox
@@ -260,7 +260,7 @@ class Cutter:
         make, there = (plug.build, self.levelled) if self.upright else (plug.build_flat, App.Placement())
         back = there.inverse()
         need(p.play >= 0, "The clearance of a plug cannot be negative.")
-        slot, way = (turned(Part.Face(_grow(face, by)), back) for by in (0, p.play))
+        slot, way = (turned(Part.Face(grown(face, by)), back) for by in (0, p.play))
         made = make(turned(self.body, back), slot, way, wall, p.nozzle, p.layer, p.play, p.slit)
         self.adds.append(turned(made.holder, there))
         self.cuts += [turned(cut, there) for cut in made.cuts]
@@ -272,8 +272,8 @@ class Cutter:
     def pocket(self, face, start, end, wider=0.0):
         """From this deep in the wall to its inside, with a slope if its upper edge needs one, and
         kept from breaking through a wall beside it."""
-        tool = _solid(face, start, end, wider, wider + (end - start if self.upright else 0))
-        return tool.common(self.local(_outside(self.shape, self.up, 0.9 * start)))
+        tool = solid_between(face, start, end, wider, wider + (end - start if self.upright else 0))
+        return tool.common(self.local(outside(self.shape, self.up, 0.9 * start)))
 
     # Posts
 
@@ -423,12 +423,6 @@ class Cutter:
         most = self.thick + self.length - self.thinnest
         return most, min(most, f.deep)
 
-    def standing(self, centre, around, start, length):
-        """A post on a wall that is this thick, with a slope below it in a side wall, however short it is."""
-        low, top = max(0.1, start - 0.2), start + length
-        post = cylinder(centre.x, centre.y, low, top, around)
-        return post.fuse(self.slope_below(centre, around, low, top)) if self.upright else post
-
     def post(self, centre, diameter):
         """(its Fastener, depth of the hole)"""
         p, f = self.p, self.screw_for(diameter)
@@ -441,11 +435,11 @@ class Cutter:
         fits = self.body.common(foot).Volume > 0.98 * foot.Volume
         need(fits, "A mounting post does not fit on this wall. Move it away from the edge or the opening there.")
         if self.length > 0.01:
-            self.adds.append(self.standing(centre, self.ring(f), self.thick, self.length))
+            self.adds.append(standing_post(centre, self.ring(f), self.thick, self.length, self.slope))
         self.free.append((POST, cylinder(centre.x, centre.y, self.wall + 0.05, top, self.ring(f))))
         self.margins[centre.x, centre.y] = 4 + p.stands
         core = cylinder(centre.x, centre.y, low, top, self.core(f))
-        if any(_touch(core, path) for path in self.paths):
+        if any(touch(core, path) for path in self.paths):
             self.warn("A post is weakened to let the pane past it. A smaller ledge or window would help.")
         self.cuts.append(cylinder(centre.x, centre.y, top - deep, top + EPS, f.radius))
         if p.circles == POSTS:
@@ -567,7 +561,7 @@ class Cutter:
         """Outside: a rod to wind the antenna on."""
         coil, f, frame = self.antenna_parts()
         outside, seal = (self.snapped if coil.snaps else self.screwed)(coil, f, frame)
-        if any(_touch(other, outside) for _name, other in [("", self.body), *self.others]):
+        if any(touch(other, outside) for _name, other in [("", self.body), *self.others]):
             self.warn("The antenna jig runs into something. Move the circle.")
         if seal:
             self.result.seal = turned(seal, self.inward * frame)
@@ -592,7 +586,7 @@ class Cutter:
         solid.Placement = frame
         self.free.append(("The antenna jig's flange", turned(sizes.footprint(-sizes.tooth[2], -self.wall - 0.05), frame)))
         long = solid.BoundBox.ZLength
-        if _touch(self.body, turned(block(-sizes.half, sizes.half, -sizes.half, sizes.half, -self.wall - long, -sizes.bed), frame)):
+        if touch(self.body, turned(block(-sizes.half, sizes.half, -sizes.half, sizes.half, -self.wall - long, -sizes.bed), frame)):
             self.warn(f"The antenna jig goes in from inside, and needs {long:.0f} mm behind the wall for that. There is less, so screw it on from outside instead.")
         centre = self.holes[0].Center
         self.margins[centre.x, centre.y] = sizes.outer + (sizes.tooth[2] if up else 0) + 1
@@ -611,7 +605,7 @@ class Cutter:
         for x in (-distance, distance):
             at = frame.multVec(V(x, 0, 0))
             if more > 0.01:
-                self.adds.append(self.standing(at, f.around, self.wall, more))
+                self.adds.append(standing_post(at, f.around, self.wall, more, self.slope))
             self.cuts.append(cylinder(at.x, at.y, -EPS, f.deep, f.radius))
         at = frame.multVec(V(coil.radius, 0, 0))
         self.cuts.append(cylinder(at.x, at.y, -EPS, self.wall + max(more, 0) + 1, antenna.wire_hole(coil)))
@@ -624,44 +618,36 @@ class Cutter:
         self.margins[centre.x, centre.y] = distance + 2 * f.around + max(more, 0) + 1
         return solid, jig.seal and turned(jig.seal, lifted(4 * p.layer))
 
-    def slope_below(self, centre, radius, low, top):
-        """Carries a post on a side wall, at 45 degrees."""
-        down = V(-self.rising.x, -self.rising.y, 0).normalize()
-        side = UP.cross(down)
-        at = V(centre.x, centre.y, 0) - side * radius
-        points = [at + UP * low, at + UP * top, at + UP * top + down * radius, at + UP * low + down * (radius + top - low)]
-        return prism(points, side * (2 * radius))
-
     # Notes, and what is around
 
     def look_around(self):
         """At the wall itself, and other parts."""
         for face in self.faces:
-            slab = _solid(face, 0.3 * self.wall, 0.7 * self.wall)
+            slab = solid_between(face, 0.3 * self.wall, 0.7 * self.wall)
             if self.body.common(slab).Volume < 0.98 * slab.Volume:
                 self.warn("Part of an opening is not on a flat, closed wall, or overlaps another opening.")
                 break
         near = [("rest of this part", self.body)] + [(name, other) for name, other in self.others if not name.startswith("board")]
         for where, a, b in (("right behind", self.wall + 0.05, self.wall + NEAR), ("in front of", -NEAR, -0.05)):
-            slabs = [_solid(face, a, b) for face in self.gaps]
-            hit = [name for name, other in near if any(_touch(other, slab) for slab in slabs)]
+            slabs = [solid_between(face, a, b) for face in self.gaps]
+            hit = [name for name, other in near if any(touch(other, slab) for slab in slabs)]
             if hit:
                 self.warn(f"The {' and the '.join(hit)} {'is' if len(hit) == 1 else 'are'} {where} an opening.")
         if self.adds:
-            room = self.local(_outside(self.shape, self.up))
+            room = self.local(outside(self.shape, self.up))
             self.adds = [a.common(room) for a in self.adds]
-            hit = [name for name, other in self.others if any(_touch(other, a) for a in self.adds)]
+            hit = [name for name, other in self.others if any(touch(other, a) for a in self.adds)]
             text = f" runs into the {' and the '.join(hit)}."
             need(not (hit and self.holes and self.p.posts), f"{POST}, or the wall made thicker for it,{text} Move the circles, or make room there.")
             if hit:
                 self.warn(("The plug's holder" if self.p.style == PLUG else STANDING[self.p.circles]) + text)
             for what, shape in self.free:
-                if _touch(self.body, shape) or shape.cut(room).Volume > 0.02:
+                if touch(self.body, shape) or shape.cut(room).Volume > 0.02:
                     text = f"{what} runs into a wall or something else of this part. Move the circles away from it."
                     need(what != POST, text)
                     self.warn(text)
         for what, shape in self.free:
-            hit = [name for name, other in self.others if _touch(other, shape)]
+            hit = [name for name, other in self.others if touch(other, shape)]
             if hit and what != POST:  # which is one of the adds
                 self.warn(f"{what} runs into the {' and the '.join(hit)}.")
 
@@ -687,29 +673,6 @@ class Cutter:
 # --------------------------------------------------------------------------
 # Solids from faces in the sketch
 # --------------------------------------------------------------------------
-
-
-def _grow(face, by):
-    """The outline of a face, by so much wider all around, with sharp corners."""
-    if abs(by) < 1e-6:
-        return face.OuterWire
-    return Part.Face(face.OuterWire).makeOffset2D(by, 2, False, False, False).Faces[0].OuterWire
-
-
-def _solid(face, z0, z1, by0=0.0, by1=0.0):
-    """Between z0 and z1, wider by by0 and by1 there."""
-    if abs(by0 - by1) < 1e-6:
-        return shifted(Part.Face(_grow(face, by0)), 0, 0, z0).extrude(V(0, 0, z1 - z0))
-    outlines = low, middle, high = [_grow(face, by) for by in (by0, (by0 + by1) / 2, by1)]
-    a, m, b = (Part.Face(outline).Area for outline in outlines)
-    volume = (z1 - z0) / 6 * (a + 4 * m + b)
-    low, high = shifted(low, 0, 0, z0), shifted(high, 0, 0, z1)
-    body = _facets(low, high) or Part.makeLoft([low, high], True, True)
-    if not body.isValid() or abs(abs(body.Volume) - volume) > 0.02 * volume + 0.01:
-        raise CaseError("This shape is too intricate to widen at 45 degrees. Use a simpler one, or an open style.")
-    if body.Volume < 0:
-        body.reverse()
-    return body
 
 
 LONGEST = 25.0  # bars without another one across them
@@ -755,62 +718,3 @@ def _shared(size, gap, bar):
         return min(size, gap) if count else size, [0.0]
     pitch = (size - gap) / (count - 1)
     return gap, [(i - (count - 1) / 2) * pitch for i in range(count)]
-
-
-def _facets(low, high):
-    """A solid between two outlines, with real planes and cones, which a loft does not make; None if they have other curves."""
-    kinds = {e.Curve.TypeId for e in low.Edges + high.Edges}
-    if kinds == {"Part::GeomCircle"} and len(low.Edges) == len(high.Edges) == 1:
-        a, b = low.Edges[0].Curve, high.Edges[0].Curve
-        return Part.makeCone(a.Radius, b.Radius, b.Center.z - a.Center.z, a.Center)
-    if kinds != {"Part::GeomLine"} or len(low.Edges) != len(high.Edges):
-        return None
-    ends = [v.Point for v in high.Vertexes]
-    over = lambda q: min(ends, key=lambda e: (e.x - q.x) ** 2 + (e.y - q.y) ** 2)
-    ring = [v.Point for v in low.OrderedVertexes]
-    top = [over(q) for q in ring]
-    if len({(round(q.x, 5), round(q.y, 5)) for q in top}) < len(ring):
-        return None
-    sides = []
-    for i in range(len(ring)):
-        a, b, c, d = ring[i - 1], ring[i], top[i], top[i - 1]
-        if (b - a).cross(c - d).Length > 1e-5 or (b - a).dot(c - d) <= 0:
-            return None  # not the same side
-        sides.append([a, b, c, d])
-    return Part.makeSolid(Part.makeShell([Part.Face(Part.makePolygon(q + q[:1])) for q in (*sides, ring, top)]))
-
-
-def _find_wall(shape, faces, reach=40.0):
-    """(where the wall's near side is, its thickness) in the shape's frame, where z grows into the case."""
-    found = []
-    for face in faces:
-        box = face.BoundBox
-        for i in range(5):
-            for j in range(5):
-                x, y = box.XMin + (i + 0.5) / 5 * box.XLength, box.YMin + (j + 0.5) / 5 * box.YLength
-                if not face.isInside(V(x, y, 0), 1e-6, True):
-                    continue
-                for edge in shape.common(Part.makeLine(V(x, y, -reach), V(x, y, reach))).Edges:
-                    z = sorted(v.Point.z for v in edge.Vertexes)
-                    if len(z) == 2 and min(abs(z[0]), abs(z[1])) < 0.02:
-                        found.append((round(z[1] - z[0], 4), z[0]))
-    need(found, "The sketch is not on a wall of this part. Put it on one of the outside planes or faces.")
-    found.sort()  # ribs behind some of the places do not count
-    thick, near = found[(len(found) - 1) // 2]
-    return near, thick
-
-
-def _outside(shape, up, inset=EPS):
-    """All the room the part may use: the outline of its outer plate, from there on up."""
-    box = shape.optimalBoundingBox(False)  # the quick one is too large around cones
-    low = box.ZMin if up.z > 0 else box.ZMax
-    outlines = [Part.Face(w) for w in shape.slice(UP, low + 0.3 * up.z)]
-    need(outlines, "The outside plate of this part was not found.")
-    face = max(outlines, key=lambda f: f.Area)
-    if inset > EPS:
-        face = Part.Face(_grow(face, -inset))
-    return shifted(face, 0, 0, (inset - 0.3) * up.z).extrude(up * FAR)
-
-
-def _touch(a, b):
-    return a.BoundBox.intersect(b.BoundBox) and a.common(b).Volume > 0.02

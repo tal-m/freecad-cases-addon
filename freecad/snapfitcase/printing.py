@@ -12,7 +12,7 @@ from xml.sax.saxutils import quoteattr
 import FreeCAD as App
 import MeshPart
 
-from . import openings
+from . import wall_features
 from .assembly import PartFeature
 from .case import Printable
 from .geometry.solids import DOWN, V, need, turned
@@ -62,11 +62,11 @@ def pieces(case):
     for part, name in proxy.LOOSE.items():
         solids = getattr(case, part + "Shape").Solids
         found += [Piece(f"{name} {i}", _lying(solid, DOWN)) for i, solid in enumerate(solids, 1)]
-    for feature in openings.loose_parts(doc):
-        source = feature.Openings
+    for feature in wall_features.loose_parts(doc):
+        source = feature.Source
         if feature.InUse and source.Case == case:
             body = feature.getParentGeoFeatureGroup()
-            found.append(Piece(body.Label, _lying(_own(body), source.BracketBed), soft=openings.is_soft(feature)))
+            found.append(Piece(body.Label, _lying(_own(body), source.BracketBed), soft=source.Proxy.is_soft(source, feature.Part)))
     return found, notes + proxy.printing_notes(case)
 
 

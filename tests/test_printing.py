@@ -11,7 +11,7 @@ from xml.etree import ElementTree
 import FreeCAD as App
 import Part
 
-from freecad.snapfitcase import closures, joints, openings, printing, rain_cover, sketch_case
+from freecad.snapfitcase import closures, joints, openings, printing, rain_cover, sketch_case, wall_features
 from freecad.snapfitcase.geometry import boards, cutouts
 from freecad.snapfitcase.geometry.solids import DOWN, UP
 
@@ -158,7 +158,7 @@ def loose():
     printing.save(printing.collect([case])[1], path)
     expect(read(path)[0] == {"Plug": 1, "Antenna seal": 1}, "and in the file for soft parts")
     well_laid(found, "loose parts")
-    openings.loose_parts(doc)[0].Openings.CirclesAre = cutouts.POSTS
+    wall_features.loose_parts(doc)[0].Source.CirclesAre = cutouts.POSTS
     joints.update(doc)
     expect(sum(n.startswith("Bracket") for n in names(printing.pieces(case)[0])) == 1, "a bracket out of use is left out")
 

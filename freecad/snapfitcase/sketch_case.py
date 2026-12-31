@@ -199,7 +199,7 @@ class SketchCase(CellCase, ShellCase):
         add("App::PropertyPlacement", "Frame", "Case", "Where the case stands. With a sketch it follows from that")
         for name in (face + "Plane" for face in faces.PLACES):
             add("App::PropertyPlacement", name, "Internal", "", HIDDEN)
-        add("App::PropertyVectorList", "KeepClear", "Internal", "Where the openings need room at the walls, see openings.arrange_rooms()", HIDDEN)
+        add("App::PropertyVectorList", "KeepClear", "Internal", "Where the openings need room at the walls, see wall_features.arrange_rooms()", HIDDEN)
         add("App::PropertyStringList", "Unsuitable", "Internal", "Choices that the shape of the case has no sides for", HIDDEN)
 
     def unsuitable(self, obj):
