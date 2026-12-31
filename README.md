@@ -496,7 +496,6 @@ insert, the post around the rest is also slimmer. The panel tells how high the p
 **Displays right behind their opening.** Set *Longest post* to how far the display's front is above its board. If its posts would be
 longer, or too short for their screws, the wall behind the display gets thicker instead, with the opening through all of it.
 The wall also gets thicker, and the posts shorter, where the slope below a post on a side wall would be in the way of the opening.
-Posts of up to 2 mm have no slope.
 A post that does not fit on the wall, leaves no room around its screw beside an opening, or runs into another wall or part is an error.
 
 Posts, frames and pockets in side walls have 45° slopes, so they print without supports. The upper edge
@@ -536,13 +535,20 @@ the shape you draw plus a small clearance, so draw the board's cross-section, on
 ![A jig on the lid of a case, and cut through its middle](docs/antenna-jig.png)
 
 A coil antenna needs a former that keeps its diameter and pitch. Draw one circle on an outside face, where the middle of the coil goes,
-click **Openings**, set *Circles are* to *Antenna jig*, and enter the *Frequency*. This makes:
+click **Openings**, set *Circles are* to *Antenna jig*, and enter the *Frequency* and the *Wire diameter, with insulation*. This makes:
 
 - The **jig**, a body of its own: a rod on a flange, with a groove for the wire. The panel tells the coil's size, its number of turns, and how long the wire is.
 - A hole in the case for the wire, which comes up through the flange into the start of the groove.
 - Holes for two screws beside it, which go in from outside into heat-set inserts or straight into the plastic. They are closed inside; where the wall
   is too thin for them, it gets thicker around each. *Turned by* turns the flange around the circle, seen from outside.
 - A **seal** below the flange, to print in TPU. It is drawn as printed; the screws squeeze it to half of that. Without rain, leave it out.
+
+**Without screws**: set *Jig held by* to *Snaps, put in from inside*. The coil then comes out through a round hole, and the flange clicks in behind the wall, between two snaps.
+To take the jig out, bend these apart. The seal is a ring around the collar in the hole, with a thin lip that bends against the wall, because snaps cannot squeeze a flat gasket.
+The jig needs as much free space behind the wall as it is long, to go in, so this is mostly for the lid, or the bottom of a base; a note tells when there is too little.
+In a side wall the snaps are always side by side, with a slope below them.
+
+![A jig held by snaps in a lid, seen from outside and inside, and cut through its middle](docs/antenna-snap.png)
 
 The groove is a V at 45°, so the jig prints standing on its flange without supports, and the wire centres itself in it. The coil turns
 to the right, like a usual screw.
@@ -554,7 +560,8 @@ and the wire's insulation and the printed core, which slow the wave down (openEM
 - the straight wire from the board to the coil, the shortest way,
 - a **rain cover** around the antenna, if there is one in the document: the coil gets shorter by itself when you add it. So add it before you print the jig.
 
-The wire is AWG 22 hook-up wire, 1.5 mm thick with its insulation. *Choose the wire and coil* sets another one, or another width or pitch; the number of turns follows.
+The groove fits the wire diameter, which is 1.5 mm unless you change it: that of AWG 22 hook-up wire with its insulation. The copper inside is taken to be 0.64 mm.
+*Choose the coil* sets another copper diameter, or another width or pitch; the number of turns follows.
 A note tells when that is outside what was simulated (300 to 930 MHz, 3 to 8 mm wide inside, pitch 1.8 to 3.5 mm).
 
 **Tuning.** Batteries, wires and other plastic near the antenna are not part of this, so the groove is 5 % longer than calculated. Wind all of it, close the case, and shorten the wire by a
@@ -750,7 +757,7 @@ own size: the radius, or the width and height of the chamfer. For the upright ed
     freecadcmd tests/test_combined.py    # WHAT=empty,tray CLOSURES=snaps,slide to limit
     freecadcmd tests/test_beside.py      # VARIANTS=one,two to limit
     freecadcmd tests/test_edges.py       # PART=outlines,cells,boards,limits,posts, ONLY=rect/snap or SHARE=0/4 to limit
-    freecadcmd tests/test_openings.py    # PART=walls,grills,posts,lowest,behind,holders,antennas,plugs,flat_plugs,limits to limit
+    freecadcmd tests/test_openings.py    # PART=walls,grills,posts,lowest,behind,holders,antennas,snapped,plugs,flat_plugs,limits to limit
     freecadcmd tests/test_printing.py    # PART=closures,styles,boards,loose,covers,files, FIRST=0 EVERY=3 to limit
     freecadcmd tests/test_rain_cover.py  # ENTITIES=box,sphere to limit
     freecad tests/test_gui.py            # drives the real panel, then exits; PART=outline, sketches, batteries, closures, boards, openings, presets, covers, export or defaults

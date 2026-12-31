@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Openings and mounting posts in every wall.  Run with freecadcmd; PART=walls,grills,posts,lowest,behind,holders,antennas,plugs,flat_plugs,limits"""
+"""Openings and mounting posts in every wall.  Run with freecadcmd; PART=walls,grills,posts,lowest,behind,holders,antennas,snapped,plugs,flat_plugs,limits"""
 
 import math
 import os
@@ -182,6 +182,7 @@ def posts():
                     r = op.build(body, wires, at, V(0, 0, 1), op.Params(circles=op.POSTS, inserts=inserts, height=8))
                     over = steep(r.shape, V(0, 0, 1), 0)
                     solid = all(through(r.shape, at, *q) >= 0.59 for q in spots)
+                    carried(r, name)
                     m = screws.smallest_holding(d)
                     pocket = screws.usual_insert(m)[0] if inserts else 0.85 * m + 0.1
                     reach = r.shape.isInside(at.multVec(V(-14 + pocket / 2 + 0.5, -9, -thick - 7.9)), 1e-6, True)
@@ -200,6 +201,7 @@ def lowest():
                     r = op.build(tub(thick, thick), placed([ring(1.25, *spot)], at), at, V(0, 0, 1), op.Params(circles=op.POSTS, inserts=inserts, **printer))
                     edge = (screws.usual_insert(2)[0] if inserts else 1.8) / 2 + 0.4
                     closed, top = through(r.shape, at, *spot), through(r.shape, at, spot[0] + edge, spot[1])
+                    carried(r, name)
                     deep = 3.0 if inserts else 4.0
                     least = max(0.8, 2 * printer.get("nozzle", 0.4)) if name != "Bottom" else max(0.6, 3 * printer.get("layer", 0.2))
                     good = r.shape.isValid() and len(r.shape.Solids) == 1 and not r.warnings and closed >= least - 0.01 and top - closed >= deep - 0.01
@@ -219,6 +221,7 @@ def behind():
                 way = placed([Part.Face(rect(24.39, 7.59)).extrude(V(0, 0, -20))], at)[0]
                 # Beside a post and a slope: the wall's depth there, and that of the post
                 thick, top = (far_side(r.shape, at, *q) for q in ((2.49, 8.5), (spots[1][0], spots[1][1] + 1.4)))
+                carried(r, name)
                 post = top - thick
                 good = r.shape.isValid() and len(r.shape.Solids) == 1 and not r.warnings and r.shape.common(way).Volume < 1e-3
                 good = good and top >= wall + height - 0.01 and (not longest or post < longest + 0.01) and float(r.hardware.split(" to ")[1].split(" mm")[0]) > 3.99
@@ -246,6 +249,7 @@ def holders():
                 pocket = screws.usual_insert(2)[0] if inserts else 1.8
                 for held in (1.6, 4.0, 9.0):
                     r = make([ring(1.1, -14), ring(1.1, 14)], circles=op.HOLD, held=held, height=6, inserts=inserts)
+                    carried(r, name)
                     # The part that is held: it fits, but for the last layer, which is squeezed
                     lift = printer.get("layer", 0.2)
                     part = Part.makeBox(18, 5, held - lift - 0.01, V(-9, -2.5, -thick - held + lift))
@@ -297,6 +301,7 @@ def antennas():
                     over = steep(r.shape, up, 0)
                     limit = 2.1 * math.pi * (pocket / 2) ** 2 if level else 2 * 4 * pocket + 3 * (thick + 5)
                     ok = r.shape.isValid() and len(r.shape.Solids) == 1 and r.shape.cut(Part.makeBox(L, W, H)).Volume < 1e-3 and over <= limit
+                    carried(r, name)
                     expect(ok and not r.warnings, f"{tag}: overhang {over:.1f}; {r.hardware} {r.warnings or ''}")
                     # The jig, standing on its flange around the origin
                     jig = r.bracket.copy()
@@ -375,6 +380,67 @@ def antennas():
         expect("turns" in str(exc), str(exc))
     a = coils.Antenna(frequency=169)
     expect(any("rough guess" in q for q in coils.doubts(a, coils.wind(a, 25, 0.3))), "outside what was simulated")
+
+
+def snapped():
+    """Jigs that go in from inside, and are held by snaps there."""
+    up = V(0, 0, 1)
+    kinds = [dict(), dict(seal=False), dict(threaded=True), dict(wire=2.2, pitch=3.2, inside=6, turns=4)]
+    for (wall, floor), printer in (((2.0, 1.2), {}), ((2.4, 1.8), dict(nozzle=0.6, layer=0.3, clearance=0.2)), ((5.0, 5.0), {})):
+        body = tub(wall, floor)
+        for name in os.environ.get("WALLS", "Bottom,Front,Back,Left,Right").split(","):
+            at, level = frame(name), name == "Bottom"
+            for kind in kinds:
+                c = antenna.Coil(**{"turns": 5, "wire": 1.5, "pitch": 2.4, **kind, "snaps": True})
+                r = op.build(body, placed([ring(3)], at), at, up, op.Params(**printer, circles=op.ANTENNA, coil=c, turn=30 if level else 0))
+                tag = f"{kind} snapped into {name}, wall {floor if level else wall}"
+                over = steep(r.shape, up, 0)
+                limit = 0.05 if level else 12 * (wall + 1)  # the short roof of the hole
+                ok = r.shape.isValid() and len(r.shape.Solids) == 1 and r.shape.cut(Part.makeBox(L, W, H)).Volume < 1e-3 and over <= limit
+                expect(ok and not r.warnings, f"{tag}: overhang {over:.1f}; {r.hardware} {r.warnings or ''}")
+                expect("screw" not in r.hardware and ("insert" in r.hardware) == c.threaded, f"no screws: {r.hardware}")
+                carried(r, name)
+                jig, out = r.bracket, at.Rotation.multVec(up)
+                moved = lambda shape, by: turned_by(shape, out * by)
+                expect(jig.isValid() and len(jig.Solids) == 1 and jig.common(r.shape).Volume < 1e-3, f"the jig fits: {jig.common(r.shape).Volume:.4f}")
+                stands = jig.copy()
+                stands.Placement = at.inverse()
+                stands.translate(V(0, 0, -stands.optimalBoundingBox(False).ZMin))
+                expect(hanging(stands) < 0.5 + 0.8 * (c.wire + 0.3) ** 2 / 2 + 0.15 * c.turns, f"and prints standing: {hanging(stands):.2f}")
+                rest = r.shape.cut(r.added)
+                expect(all(moved(jig, -by).common(rest).Volume < 1e-3 for by in (3, 10, 25)), "it goes in from inside")
+                held = moved(jig, -0.5).common(r.added).Volume
+                expect(held > 1 and moved(jig, -0.05).common(r.shape).Volume < 1e-3, f"and the snaps hold it: {held:.2f}")
+                bent = moved(jig, 0.2).common(r.shape).Volume
+                expect((bent > 1) != c.seal, f"it rests on the wall or on the seal: {bent:.2f}")
+                expect((r.seal is not None) == c.seal, "a seal if wanted")
+                if c.seal:
+                    seal, squeeze = r.seal, 0.75 * printer.get("nozzle", 0.4)
+                    ok = seal.isValid() and len(seal.Solids) == 1 and seal.common(r.shape).Volume < 1e-3
+                    expect(ok and moved(seal, 0.05).common(r.shape).Volume > 0.05, "the seal's lip reaches the wall")
+                    free = moved(seal, squeeze)
+                    expect(free.common(jig).Volume < 1e-3 and free.cut(r.shape).isValid(), "and its foot lies on the flange, around the collar")
+    body, at = tub(2, 1.2), frame("Front")
+    r = op.build(body, placed([ring(3)], at), at, up, op.Params(circles=op.ANTENNA, coil=antenna.Coil(turns=40, snaps=True), turn=20))
+    expect(any("goes in from inside" in w for w in r.warnings) and any("side by side" in w for w in r.warnings), f"too long, and turned: {r.warnings}")
+    try:
+        op.build(body, placed([ring(3, 0, 14)], at), at, up, op.Params(circles=op.ANTENNA, coil=antenna.Coil(snaps=True)))
+        expect(False, "beyond the edge")
+    except op.CaseError as exc:
+        expect("do not fit" in str(exc), str(exc))
+
+
+def turned_by(shape, vector):
+    copy = shape.copy()
+    copy.translate(vector)
+    return copy
+
+
+def carried(r, name):
+    """What is added to a wall, before the holes in it, prints without supports."""
+    if name != "Bottom" and r.added:
+        over = steep(r.added, V(0, 0, 1), 0.02)  # a slope that runs into the floor ends 0.01 above the bed
+        expect(over < 0.05, f"what is added to {name} has slopes below it: {over:.2f} mm2 without")
 
 
 def hanging(jig):
@@ -565,8 +631,8 @@ def limits():
 
 
 try:
-    for name in os.environ.get("PART", "walls,grills,posts,lowest,behind,holders,antennas,plugs,flat_plugs,limits").split(","):
-        {"walls": walls, "grills": grills, "posts": posts, "lowest": lowest, "behind": behind, "holders": holders, "antennas": antennas, "plugs": plugs, "flat_plugs": flat_plugs, "limits": limits}[name]()
+    for name in os.environ.get("PART", "walls,grills,posts,lowest,behind,holders,antennas,snapped,plugs,flat_plugs,limits").split(","):
+        {"walls": walls, "grills": grills, "posts": posts, "lowest": lowest, "behind": behind, "holders": holders, "antennas": antennas, "snapped": snapped, "plugs": plugs, "flat_plugs": flat_plugs, "limits": limits}[name]()
 except Exception:
     failures += 1
     traceback.print_exc()

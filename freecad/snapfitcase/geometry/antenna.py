@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 """An antenna jig: a rod with a groove that a wire is wound in, on a flange that is screwed to the outside of a case.
+For one that goes in from inside, and clicks in there, see antenna_snap.
 
 It is made standing on the flange, as it is printed: around Z, with the flange's lower side at z = 0, the screws along X
 and the wire coming up through the flange at positive X.  A soft seal lies below the flange.
@@ -30,6 +31,7 @@ class Coil:
     end: float = 3.0  # bare rod above the coil
     seal: bool = True
     threaded: bool = False  # a hole for a screw in the top end
+    snaps: bool = False  # held by snaps inside the case, instead of screws from outside
 
     @property
     def radius(self):
@@ -67,7 +69,7 @@ def seal_gap(coil, layer):
 
 def lead(coil, layer):
     """Straight wire from the outside of the case to the coil."""
-    return seal_gap(coil, layer) + flange(layer) + coil.wire / 2
+    return (0.0 if coil.snaps else seal_gap(coil, layer) + flange(layer)) + coil.wire / 2
 
 
 def _half_width(coil, f):
@@ -83,6 +85,30 @@ def footprint(coil, f, z0, z1):
 @lru_cache(maxsize=8)  # because the groove takes a while, and the case changes more often
 def build(coil, f, nozzle, layer, clearance):
     """The Jig for a Coil, whose shapes must not be changed.  f: the Fastener of its screws"""
+    low, seal, gap = flange(layer), None, seal_gap(coil, layer)
+    rod, cuts = standing_rod(coil, f, nozzle, layer, low)
+    solid = footprint(coil, f, 0, low).fuse(rod)
+    distance, bore = screw_distance(coil, f), clearance_radius(f.d, clearance)
+    screws = lambda z0, z1: [cylinder(x, 0, z0, z1, bore) for x in (-distance, distance)]
+    cuts += [channel(coil, 0.3, -1, low + coil.wire), *screws(-1, low + 1)]  # beside the rod as well, for the bend into the groove
+    if coil.seal:
+        thick = 4 * layer
+        seal = footprint(coil, f, -thick, 0).cut([channel(coil, 0.7, -thick - 1, 1), *screws(-thick - 1, 1)])
+    return Jig(solid.cut(cuts).removeSplitter(), seal, gap, low + gap)
+
+
+def channel(coil, more, z0, z1):
+    """For the straight wire."""
+    return cylinder(coil.radius, 0, z0, z1, (coil.wire + more) / 2)
+
+
+def top_radius(coil, f):
+    """Of a top end with a hole for a screw."""
+    return f.around if coil.threaded else 0.0
+
+
+def standing_rod(coil, f, nozzle, layer, low):
+    """(the rod from this height on, what to cut from it) with the wire lying on what the rod stands on"""
     need_positive(Coil_diameter=coil.inside, Wire_diameter=coil.wire, Number_of_turns=coil.turns)
     need_not_negative(Bare_end=coil.end)
     land = max(layer, 0.2)  # what is left between two turns
@@ -94,29 +120,19 @@ def build(coil, f, nozzle, layer, clearance):
     need(bottom >= max(1.0, 1.5 * nozzle), "The coil is too narrow for this wire: too little would be left of the rod inside it.")
     rod = bottom + deep
 
-    low, seal, gap = flange(layer), None, seal_gap(coil, layer)
     start = low + coil.wire / 2  # of the coil, so that the wire lies on the flange and not in it
     end = start + coil.turns * coil.pitch + coil.end
-    solid = footprint(coil, f, 0, low).fuse(cylinder(0, 0, low - 0.1, end, rod))
+    solid = cylinder(0, 0, low - 0.1, end, rod)
     cuts = [_groove(coil, bottom, rod, deep, start)]
     if coil.threaded:
-        head = max(f.around, rod)
+        head = max(top_radius(coil, f), rod)
         if head > rod + 1e-6:
             solid = solid.fuse(Part.makeCone(rod, head, head - rod, V(0, 0, end)))
             end += head - rod
         top = end + f.deep + 1.5
         solid = solid.fuse(cylinder(0, 0, end, top, head))
         cuts.append(cylinder(0, 0, top - f.deep, top + 1, f.radius))
-    distance, bore = screw_distance(coil, f), clearance_radius(f.d, clearance)
-    screws = lambda z0, z1: [cylinder(x, 0, z0, z1, bore) for x in (-distance, distance)]
-    channel = lambda more, z0, z1: cylinder(coil.radius, 0, z0, z1, (coil.wire + more) / 2)
-    # Beside the rod as well, for the bend into the groove
-    cuts += [channel(0.3, -1, start + coil.wire / 2), *screws(-1, low + 1)]
-
-    if coil.seal:
-        thick = 4 * layer
-        seal = footprint(coil, f, -thick, 0).cut([channel(0.7, -thick - 1, 1), *screws(-thick - 1, 1)])
-    return Jig(solid.cut(cuts).removeSplitter(), seal, gap, low + gap)
+    return solid, cuts
 
 
 def _groove(coil, bottom, rod, deep, start):

@@ -1528,8 +1528,24 @@ def antenna_jig():
     joints.update(doc)
     expect(cut.isValid() and " 3 mm from turn" in cut.Coil and jig.Shape.BoundBox.YLength > whole, f"another pitch: {cut.Coil}")
     cut.OwnCoil = False
+    cut.CoilWire = 2.2
+    joints.update(doc)
+    expect(cut.isValid() and "2.2 mm thick" in cut.Hardware and "3.1 mm from turn" in cut.Coil, f"a thicker wire: {cut.Coil} {cut.Hardware}")
+    cut.CoilWire = 1.5
     joints.update(doc)
     expect(near(jig.Shape.BoundBox.YLength, whole, 1e-3), "without the own pitch")
+
+    cut.JigHeldBy = cutouts.SNAPPED
+    joints.update(doc)
+    a, b = jig.Shape.BoundBox, body.Shape.BoundBox
+    inside = a.YMax > b.YMin + 7 and a.YMin < b.YMin - 20 and jig.Shape.common(body.Shape).Volume < 1e-3 and seal.Shape.common(body.Shape).Volume < 1e-3
+    expect(cut.isValid() and inside and "screw" not in cut.Hardware and len(body.Shape.Solids) == 1, f"snapped in from inside: {a} {cut.Notes} {cut.Hardware}")
+    for shape in (cut.Shape, jig.Shape, seal.Shape):
+        faces = {e for e in shape.ElementMap.values() if "Face" in e}
+        expect(len(faces) == len(shape.Faces), "all faces have names")
+    cut.JigHeldBy = cutouts.SCREWED
+    joints.update(doc)
+    expect(near(jig.Shape.BoundBox.YLength, whole, 1e-3) and "screw" in cut.Hardware, "and with screws again")
 
     turns = lambda: float(cut.Coil.split()[0])
     alone = turns()
