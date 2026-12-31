@@ -33,6 +33,34 @@ def is_loading(obj):
     return "Restore" in obj.State or doc.Restoring or doc.Transacting
 
 
+class _Newer:
+    """An object from a file, for add_properties(): only what the file did not have yet is added and set, as that is from an older version."""
+
+    def __init__(self, obj):
+        self.__dict__.update(obj=obj, known=set(obj.PropertiesList), added=[])
+
+    def __getattr__(self, name):
+        return getattr(self.obj, name)
+
+    def __setattr__(self, name, value):
+        obj = self.obj
+        if name not in self.known:
+            setattr(obj, name, value)
+        elif isinstance(value, list) and value != (obj.getEnumerationsOfProperty(name) or value):  # other choices
+            chosen = getattr(obj, name)
+            setattr(obj, name, value)
+            if chosen in value:
+                setattr(obj, name, chosen)
+
+    def addProperty(self, kind, name, *more):
+        if name not in self.known:
+            self.obj.addProperty(kind, name, *more)
+            self.added.append(name)
+
+    def setEditorMode(self, *_mode):
+        pass
+
+
 class Proxy:
     """The Python side of a document object.  It has no state of its own to save.
 
@@ -40,11 +68,23 @@ class Proxy:
 
     TITLE = ""
     PARAMETERS = []
+    FORMULAS = {}  # {parameter: its formula at first}
     SKETCHES = {}  # {property with something picked: (label, text while it is not set, tip)}
     ACTUAL = {}  # {parameter for a size: property with what it became}
 
     def __init__(self, obj):
         obj.Proxy = self
+        self.add_properties(obj)
+
+    def add_properties(self, obj):
+        """All that it has.  Values that depend on what it is made for are set after this."""
+
+    def onDocumentRestored(self, obj):
+        newer = _Newer(obj)
+        self.add_properties(newer)
+        for name in set(self.FORMULAS) & set(newer.added):
+            if not preferences.is_set(name):
+                obj.setExpression(name, self.FORMULAS[name])
 
     def dumps(self):
         return None
@@ -109,7 +149,6 @@ class Case(Printable):
 
     def __init__(self, obj):
         super().__init__(obj)
-        self.add_properties(obj)
         for name, value in self.START.items():
             setattr(obj, name, value)
         for name, formula in self.FORMULAS.items():

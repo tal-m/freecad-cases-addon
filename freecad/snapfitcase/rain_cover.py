@@ -73,13 +73,15 @@ class RainCover(Printable):
 
     def __init__(self, obj):
         super().__init__(obj)
+        for name, formula in self.FORMULAS.items():
+            obj.setExpression(name, formula)
+
+    def add_properties(self, obj):
         add = obj.addProperty
         add("App::PropertyLinkGlobal", "Entity", COVER, "The part or assembly to cover. What is hidden in it is left out")
         add("App::PropertyLinkSubGlobal", "Direction", COVER, "A straight edge or sketch line to slide the cover along; empty for vertical")
         add("App::PropertyBool", "Reversed", COVER, "Slide it on from the other end of the direction")
         parameters.add(obj, self.PARAMETERS)
-        for name, formula in self.FORMULAS.items():
-            obj.setExpression(name, formula)
         add("App::PropertyString", "Size", "Result", "Outside length, width and height of the cover", READ_ONLY)
         add("App::PropertyLength", "EntityHeight", "Result", "Of the entity, along the direction", READ_ONLY)
         add("App::PropertyInteger", "Snaps", "Result", "Number of snaps", READ_ONLY)

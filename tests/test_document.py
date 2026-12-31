@@ -476,6 +476,34 @@ def recovery():
     expect(all(o.isValid() for o in doc.Objects) and near(doc.Lid.Shape.BoundBox.XLength, 60 + 2 * (2 + 0.2 + 1.2)), "reopens and recomputes")
 
 
+def older_file():
+    """From before some properties and choices existed."""
+    doc = App.newDocument("Older")
+    case = sketch_case.create(doc, rectangle(doc, 60, 40))
+    border = rectangle(doc, 90, 70).Name
+    case.InsideHeight = 21
+    case.setExpression("SplitHeight", "InsideHeight * 0.5")
+    case.HingeStyle = case.getEnumerationsOfProperty("HingeStyle")[1]
+    arrange.update(doc)
+    style, styles = case.HingeStyle, case.getEnumerationsOfProperty("HingeStyle")
+    case.HingeStyle = styles[:2]
+    case.HingeStyle = style
+    missing = ["KeepClear", "FitClearance", "Closure"]
+    for name in missing:
+        case.removeProperty(name)
+    path = os.path.join(tempfile.mkdtemp(), "older.FCStd")
+    doc.saveAs(path)
+    App.closeDocument(doc.Name)
+    doc = App.openDocument(path)
+    case = doc.SketchCase
+    expect(set(missing) <= set(case.PropertiesList) and near(case.FitClearance.Value, 0.15), "an older file gets the new properties, with their defaults")
+    expect(case.HingeStyle == style and case.getEnumerationsOfProperty("HingeStyle") == styles, "and the new choices, but keeps what was chosen")
+    expect(near(case.InsideHeight.Value, 21) and "SplitHeight" in dict(case.ExpressionEngine), "and its values and formulas")
+    case.Outline = (doc.getObject(border), [""])
+    arrange.update(doc)
+    expect(all(o.isValid() for o in doc.Objects) and doc.Base.Shape.BoundBox.XLength > 90, "and takes another outline")
+
+
 def sources():
     d2 = App.newDocument("Sources")
     box = d2.addObject("Part::Box", "Box")
@@ -2067,4 +2095,4 @@ def face_at(obj, normal, wanted):
     return next(f"Face{i}" for i, f in enumerate(obj.Shape.Faces, 1) if f.Surface.TypeId == "Part::GeomPlane" and f.normalAt(0, 0).dot(normal) > 0.999 and wanted(f))
 
 
-run_parts({"basics": basics, "closures": clips_and_screws, "latches": latches, "notes": notes, "springs": springs, "shared": shared_closures, "names": names, "battery_names": battery_names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "battery_sketches": battery_sketches, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "alone": alone, "shaped": shaped, "openings": cut_open, "openings_others": cut_others, "held": held_down, "plugged": plugged, "flat_plugged": flat_plugged, "antenna": antenna_jig, "holders": held_components, "crowded": crowded, "presets": ready_made, "components": every_component, "library": own_components, "covers": rain_covers, "edges": edged, "notched": notched, "limits": limits})
+run_parts({"basics": basics, "closures": clips_and_screws, "latches": latches, "notes": notes, "springs": springs, "shared": shared_closures, "names": names, "battery_names": battery_names, "recovery": recovery, "older_file": older_file, "sources": sources, "batteries": battery_cases, "battery_sketches": battery_sketches, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "alone": alone, "shaped": shaped, "openings": cut_open, "openings_others": cut_others, "held": held_down, "plugged": plugged, "flat_plugged": flat_plugged, "antenna": antenna_jig, "holders": held_components, "crowded": crowded, "presets": ready_made, "components": every_component, "library": own_components, "covers": rain_covers, "edges": edged, "notched": notched, "limits": limits})

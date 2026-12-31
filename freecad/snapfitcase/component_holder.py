@@ -63,6 +63,10 @@ class ComponentHolder(WallFeature):
 
     def __init__(self, obj, case, side, wall, faces):
         super().__init__(obj, case, side)
+        obj.Wall, obj.Faces = wall, faces
+
+    def add_properties(self, obj):
+        super().add_properties(obj)
         add = obj.addProperty
         add("App::PropertyLinkSub", "Wall", "Case", "The plane or face of the wall")
         add("App::PropertyLinkSubGlobal", "Faces", PLACE, "The component's face that goes on the wall, then those that must stay free, such as for a plug")
@@ -70,7 +74,6 @@ class ComponentHolder(WallFeature):
         add("Part::PropertyPartShape", "ComponentShape", "Internal", "The component in its place", HIDDEN)
         add("App::PropertyFloat", "SnapStrainPercent", "Result", "Estimated peak strain in a snap", READ_ONLY)
         add("App::PropertyString", "How", "Result", "How it is held", READ_ONLY)
-        obj.Wall, obj.Faces = wall, faces
 
     def onChanged(self, obj, name):
         if name in ("Faces", "WithGroup") and "Whole" in obj.PropertiesList and not is_loading(obj):

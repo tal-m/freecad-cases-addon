@@ -142,12 +142,15 @@ class Openings(WallFeature):
 
     def __init__(self, obj, case, side, sketch):
         super().__init__(obj, case, side)
+        obj.Sketch = sketch
+
+    def add_properties(self, obj):
+        super().add_properties(obj)
         add = obj.addProperty
         add("App::PropertyLink", "Sketch", "Opening", "Closed shapes on an outside face")
         add("App::PropertyVectorList", "CoilAxis", "Internal", "Start and end of the antenna's coil", HIDDEN)
         add("App::PropertyVector", "Cover", "Internal", "Share and distance of the rain cover around the antenna, see arrange.py", HIDDEN)
         add("App::PropertyString", "Coil", "Result", "The antenna's coil", READ_ONLY)
-        obj.Sketch = sketch
 
     def execute(self, obj):
         need(obj.Case, CASE_GONE)

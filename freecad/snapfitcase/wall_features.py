@@ -24,6 +24,9 @@ class WallFeature(Proxy):
 
     def __init__(self, obj, case, side):
         super().__init__(obj)
+        obj.Case, obj.Side = case, side
+
+    def add_properties(self, obj):
         add = obj.addProperty
         add("App::PropertyLinkGlobal", "Case", "Case", "The case this belongs to")
         add("App::PropertyString", "Side", "Case", "Base or Lid", READ_ONLY)
@@ -34,7 +37,6 @@ class WallFeature(Proxy):
         add("App::PropertyVectorList", "Room", "Internal", "What it needs at a side wall: two corners of a box and the way out, for each", HIDDEN)
         add("App::PropertyString", "Hardware", "Result", "What to buy or cut to size", READ_ONLY)
         add("App::PropertyString", "Notes", "Result", "Warnings from the last recompute", READ_ONLY)
-        obj.Case, obj.Side = case, side
 
     def keep_room(self, obj, rooms):
         """rooms: [(corner, corner, way out)], see arrange.py"""
