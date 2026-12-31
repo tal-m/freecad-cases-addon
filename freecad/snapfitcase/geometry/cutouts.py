@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, replace
 import FreeCAD as App
 import Part
 
-from . import antenna, holders, plug
+from . import antenna, coils, holders, plug
 from .screws import counted, holds, smallest_holding
 from .solids import FAR, UP, V, CaseError, block, cylinder, need, prism, round_up, shifted, turned, without
 
@@ -28,6 +28,7 @@ SHORTEST = 1.0  # posts, unless another height is set
 NEAR = 2.0  # how far behind and in front of an opening to look for obstacles
 STANDING = {CUT: "A window frame", POSTS: "A post or window frame", HOLD: "A post", LOOPS: "A loop", RELIEF: "The strain relief", ANTENNA: "The plastic around the antenna's screws"}
 POST = "A mounting post"
+USUAL_LEAD = 5.0  # straight wire of an antenna inside a case without a board
 HALF_TURN = App.Placement(V(), App.Rotation(V(1, 0, 0), 180))
 
 
@@ -49,7 +50,10 @@ class Params:
     held: float = 3.0  # thickness of what the bracket holds down
     wire: float = 0.0  # diameter of a wire or cable, zero for that of its circle
     way: str = FOLLOW  # of the wires
-    coil: antenna.Coil = field(default_factory=antenna.Coil)  # zero inside for the size of its circle
+    coil: antenna.Coil = field(default_factory=antenna.Coil)
+    antenna: coils.Antenna = None  # what the coil is wound for; None for the coil as it is
+    board: Part.Shape = None  # that the antenna is connected to
+    lead: float = 0.0  # straight wire inside, zero for the shortest to the board
     turn: float = 0.0  # of the antenna's flange, in degrees, to the left as seen from outside
     inserts: bool = True
     screw: float = 0.0  # diameter, zero for the smallest that holds
@@ -74,6 +78,8 @@ class Result:
     shape: Part.Shape = None
     hardware: str = ""
     warnings: list = field(default_factory=list)
+    coil: str = ""  # about the antenna's
+    axis: list = field(default_factory=list)  # of that, from its start to its end
     added: Part.Shape = None  # posts and frames
     wall: float = 0.0  # its thickness
     spots: list = field(default_factory=list)  # (index of a wire, placement, low corner, high corner) of what it became, small ones first
@@ -113,12 +119,14 @@ class Cutter:
         self.wires = local
         self.inward = self.inward * App.Placement(V(0, 0, start), App.Rotation())  # if it was on the inside of the wall
         self.body = self.local(shape)
+        self.board = self.local(p.board) if p.board else None
         self.others = [(name, self.local(other)) for name, other in others]
         self.rising = self.inward.Rotation.inverted().multVec(up)
         self.upright = abs(self.rising.z) < 0.5  # a side wall, where the upper edge of a pocket needs a slope
         # The least that may be left of a wall, or in front of a pane
         self.thinnest = max(2 * p.nozzle, 0.8) if self.upright else max(3 * p.layer, 0.6)
         self.adds, self.cuts, self.panes, self.paths, self.screws, self.coils = [], [], [], [], [], []
+        self.coil = None  # of an antenna
         self.free = []  # (what it is, solid) of what nothing else may be in the way of
         self.thick = self.wall  # of the wall where the posts stand
         self.length = p.stands  # of the posts from there on
@@ -519,10 +527,36 @@ class Cutter:
         """(the Coil, the Fastener of its screws, the frame of the jig, which looks out of the case)"""
         need(len(self.holes) == 1, "An antenna jig needs exactly one circle in the sketch, in its middle.")
         p, circle = self.p, self.holes[0]
-        coil = replace(p.coil, inside=p.coil.inside or round(2 * circle.Radius, 4))
         level = self.level * (-1 if self.level.x < 0 else 1)  # to the right in the sketch
         along = App.Rotation(UP, -p.turn).multVec(level)
+        if p.antenna and not self.coil:  # not twice, as rooms() needs it too
+            self.coil = self.wound(p.coil, circle.Center)
+        coil = self.coil if p.antenna else p.coil
         return coil, self.fastener(p.screw or 2.0), holders.standing(circle.Center.x, circle.Center.y, along) * HALF_TURN
+
+    def wound(self, coil, centre):
+        """The Coil for what the antenna is for."""
+        p = self.p
+        a, inside = p.antenna, p.lead
+        if self.board:
+            box = p.board.BoundBox
+            along, across = box.XLength, box.YLength
+            out = self.inward.Rotation.multVec(UP)
+            a = replace(a, edge=self.upright, board=(across, along) if abs(out.x) > abs(out.y) else (along, across))
+            inside = inside or self.board.distToShape(Part.Vertex(centre.x, centre.y, self.wall))[0]
+        inside = inside or USUAL_LEAD
+        lead = inside + self.wall + antenna.lead(replace(coil, wire=a.wire or coils.USUAL_WIRE), p.layer)
+        found = coils.wind(a, lead, p.layer)
+        for doubt in coils.doubts(a, found):
+            self.warn(doubt)
+        covered = f", inside a cover {a.cover.distance:.0f} mm away" if a.cover.share else ", without a cover"
+        self.result.coil = (
+            f"{found.turns:.1f} turns for {a.frequency:g} MHz, {found.inside:g} mm wide inside, {found.pitch:g} mm from turn to turn, "
+            f"{found.turns * found.pitch:.0f} mm high{covered}. The wire is {found.length:.0f} mm long from the board on, {lead:.0f} mm of it straight"
+            + ("" if a.length else f", with {100 * (coils.TRIM - 1):.0f} % to trim")
+        )
+        self.coils.append(f"{found.length:.0f} mm of wire, {found.wire:g} mm thick ({found.copper:g} mm copper)")
+        return replace(coil, inside=found.inside, wire=found.wire, pitch=found.pitch, turns=found.turns)
 
     def antenna(self):
         """Outside: a rod to wind the antenna on, screwed into the wall.  Its wire comes out through a hole below it."""
@@ -550,7 +584,8 @@ class Cutter:
         self.loose(solid, f, f.screw_through(jig.thick, f.deep), UP)
         if jig.seal:
             self.result.seal = turned(jig.seal, self.inward * frame * App.Placement(V(0, 0, 4 * p.layer), App.Rotation()))
-        self.coils.append(f"about {round_up(coil.length, 1):.0f} mm of {coil.wire:g} mm wire in the coil")
+        start = antenna.lead(coil, p.layer)
+        self.result.axis = [self.inward.multVec(frame.multVec(V(0, 0, z))) for z in (start, start + coil.turns * coil.pitch)]
         if coil.threaded and f.insert:
             self.coils.append("another insert for the top end")
         centre = self.holes[0].Center

@@ -144,7 +144,7 @@ def loose():
     doc, case = new_case("Loose", Closure=closures.SCREWS, InsideHeight=45, SplitHeight=36)
     kinds = [("Front", [(20, 14, 1.1), (50, 14, 1.1)], dict(CirclesAre=cutouts.HOLD)), ("Right", [(25, 14, 2.5)], dict(CirclesAre=cutouts.RELIEF))]
     kinds += [("Bottom", [(20, -30, 1.1), (50, -30, 1.1)], dict(CirclesAre=cutouts.HOLD)), ("Back", [(-45, 27, 20, 1.6)], dict(Style=cutouts.PLUG))]
-    kinds += [("Left", [(-25, 20, 2.5)], dict(CirclesAre=cutouts.ANTENNA, CoilTurns=6))]
+    kinds += [("Left", [(-25, 20, 2.5)], dict(CirclesAre=cutouts.ANTENNA, AntennaFrequency=868.3))]
     for face, shapes, values in kinds:
         cut = openings.create(drawn(doc.Base, face, shapes))
         for key, value in values.items():

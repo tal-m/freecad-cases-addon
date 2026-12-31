@@ -1523,9 +1523,31 @@ def antenna_jig():
             faces = {e for e in shape.ElementMap.values() if "Face" in e}
             expect(len(faces) == len(shape.Faces), f"{face}: all faces have names")
     whole = jig.Shape.BoundBox.YLength
-    cut.CoilTurns = 10
+    expect(" turns for 433.92 MHz, 5 mm wide inside, 2.4 mm" in cut.Coil and "without a cover" in cut.Coil, cut.Coil)
+    cut.OwnCoil, cut.CoilPitch = True, 3
     joints.update(doc)
-    expect(near(whole - jig.Shape.BoundBox.YLength, 14, 1e-3), "seven turns fewer are 14 mm less")
+    expect(cut.isValid() and " 3 mm from turn" in cut.Coil and jig.Shape.BoundBox.YLength > whole, f"another pitch: {cut.Coil}")
+    cut.OwnCoil = False
+    joints.update(doc)
+    expect(near(jig.Shape.BoundBox.YLength, whole, 1e-3), "without the own pitch")
+
+    turns = lambda: float(cut.Coil.split()[0])
+    alone = turns()
+    cover = rain_cover.create(doc, doc.CaseAssembly)
+    joints.update(doc)
+    inside, count = turns(), len(doc.Objects)
+    expect(cover.isValid() and "inside a cover" in cut.Coil and inside < alone - 0.05, f"with a rain cover: {cut.Coil}, {alone} without")
+    joints.update(doc)
+    expect(turns() == inside and not joints.arrange_all(doc), "and it stays so")
+    expect(len(doc.TopologicalSortedObjects) == len(doc.Objects), "no dependency cycles")
+    group = cover.getParentGeoFeatureGroup()
+    group.removeObjectsFromDocument()
+    doc.removeObject(group.Name)
+    joints.update(doc)
+    expect(turns() == alone, "without it again")
+    cut.AntennaFrequency = 868.3
+    joints.update(doc)
+    expect(cut.isValid() and not cut.Notes and turns() < alone / 2, f"another frequency: {cut.Coil}")
     cut.JigSeal = False
     joints.update(doc)
     expect(not seal.Tip.InUse and jig.Tip.InUse and near(jig.Shape.BoundBox.YMax, body.Shape.BoundBox.YMin, 1e-3), "without a seal the jig is on the wall")

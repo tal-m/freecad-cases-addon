@@ -9,7 +9,7 @@ import traceback
 import FreeCAD as App
 import Part
 
-from freecad.snapfitcase.geometry import antenna
+from freecad.snapfitcase.geometry import antenna, coils
 from freecad.snapfitcase.geometry import cutouts as op
 from freecad.snapfitcase.geometry import screws
 
@@ -282,12 +282,12 @@ def holders():
 def antennas():
     """Jigs for coil antennas, outside every wall."""
     up = V(0, 0, 1)
-    coils = [dict(), dict(threaded=True, turns=5), dict(inside=12, wire=1.5, pitch=4, turns=4, seal=False), dict(wire=0.5, pitch=0.7, turns=8, inside=4)]
+    kinds = [dict(), dict(threaded=True, turns=5), dict(inside=12, wire=1.5, pitch=4, turns=4, seal=False), dict(wire=0.5, pitch=0.7, turns=8, inside=4)]
     for (wall, floor), printer in (((2.0, 1.2), {}), ((2.4, 1.8), dict(nozzle=0.6, layer=0.3)), ((6.0, 6.0), dict(nozzle=0.6, layer=0.3))):
         body = tub(wall, floor)
         for name in os.environ.get("WALLS", "Bottom,Front,Back,Left,Right").split(","):
             at, thick, level = frame(name), floor if name == "Bottom" else wall, name == "Bottom"
-            for coil in coils if level else coils[::3]:
+            for coil in kinds if level else kinds[::3]:
                 for inserts, turn in ((True, 0), (False, 90)):
                     c = antenna.Coil(**coil)
                     p = op.Params(**printer, circles=op.ANTENNA, coil=c, inserts=inserts, turn=turn)
@@ -328,6 +328,8 @@ def antennas():
                         closed = Part.makeCylinder(0.8, 0.1, V(spot.x, spot.y, -far_end(r.shape, at, spot) + 0.2))
                         closed.Placement = at.multiply(closed.Placement)
                         expect(hole.common(r.shape).Volume < 1e-6 and closed.common(r.shape).Volume > 0.99 * closed.Volume, "into holes that are closed inside")
+    if "Bottom" not in os.environ.get("WALLS", "Bottom"):
+        return
     body, at = tub(2, 1.2), frame("Bottom")
     for wires, coil, why in (
         ([ring(3, -9), ring(3, 9)], {}, "exactly one circle"), ([ring(3)], dict(pitch=0.8), "pitch must be at least"), ([ring(3)], dict(inside=1.5), "too narrow"),
@@ -339,8 +341,40 @@ def antennas():
             expect(why in str(exc), str(exc))
     r = op.build(body, placed([ring(3, 36)], at), at, up, op.Params(circles=op.ANTENNA))
     expect(any("flange is not all" in w for w in r.warnings), f"beyond the edge: {r.warnings}")
-    r = op.build(body, placed([ring(3)], at), at, up, op.Params(circles=op.ANTENNA, coil=antenna.Coil(inside=0)))
-    expect(near_size(r.bracket, 2 * 3.0), "the coil is as wide as the circle")
+    # The numbers of the OpenSCAD jig that the formulas are from, with a core, and with a sheath as well
+    close = coils.Cover(math.log(5.5 / 4.3))
+    for cover, turns in ((coils.Cover(), 17.2), (close, 15.6)):
+        w = coils.wind(coils.Antenna(cover=cover), 5, 0.2)
+        expect(abs(w.turns - turns) < 0.051 and w.pitch == 2.2, f"{w.turns:.2f} turns, {turns} in OpenSCAD")
+    wide = coils.wind(coils.Antenna(cover=coils.Cover(0.1, 15)), 5, 0.2).turns
+    expect(15.6 < wide < 17.2, f"a rain cover further away does less: {wide:.2f} turns")
+    # As simulated with openEMS: (gap, wall, part of what a close cover does)
+    load = lambda cover: coils._load(coils.Antenna(cover=cover), 6.2, 1.5, 0.644, 5, 3.25, 2.2)
+    none, most = load(coils.Cover()), load(coils.Cover(math.log(5.5 / 4.3), 4.3))
+    for gap, thick, part in ((5, 1.6, 0.29), (10, 1.6, 0.10)):
+        does = (load(coils.Cover(math.log((4 + gap + thick) / (4 + gap)), 4 + gap)) - none) / (most - none)
+        expect(abs(does - part) < 0.06, f"a cover {gap} mm away does {does:.2f} of a close one, {part} simulated")
+    known = coils.wind(coils.Antenna(length=300), 20, 0.3)
+    expect(known.length == 300 and abs(known.turns * math.hypot(math.pi * 6.5, 2.4) - 280) < 1e-6, "a length that is known is not made longer")
+    before = 1e9
+    board = Part.makeBox(50, 40, 1.6, V(15, 10, 20))
+    for mhz in (315, 433.92, 868.3, 915):
+        for name in ("Bottom", "Front"):
+            p = op.Params(circles=op.ANTENNA, antenna=coils.Antenna(frequency=mhz), board=board, nozzle=0.6, layer=0.3)
+            r = op.build(body, placed([ring(3)], frame(name)), frame(name), up, p)
+            straight = 18.8 + 1.2 + 4.35 if name == "Bottom" else 8 + 2 + 4.35
+            ok = r.bracket.isValid() and len(r.bracket.Solids) == 1 and not r.warnings and f"{straight:.0f} mm of it straight" in r.coil
+            expect(ok, f"{name}: {r.coil}; {r.hardware} {r.warnings or ''}")
+        turns = float(r.coil.split()[0])
+        expect(turns < before and (r.axis[1] - r.axis[0]).getAngle(V(0, -1, 0)) < 1e-6, "fewer for a higher frequency; the axis looks out")
+        before = turns
+    try:
+        coils.wind(coils.Antenna(frequency=2450), 25, 0.3)
+        expect(False, "2.4 GHz")
+    except op.CaseError as exc:
+        expect("turns" in str(exc), str(exc))
+    a = coils.Antenna(frequency=169)
+    expect(any("rough guess" in q for q in coils.doubts(a, coils.wind(a, 25, 0.3))), "outside what was simulated")
 
 
 def hanging(jig):
@@ -366,16 +400,6 @@ def far_end(shape, at, spot):
     line = Part.makeLine(at.multVec(V(spot.x, spot.y, 1)), at.multVec(V(spot.x, spot.y, -20)))
     back = at.inverse()
     return -min(back.multVec(v.Point).z for v in shape.common(line).Vertexes)
-
-
-def near_size(jig, inside):
-    """Whether a wire of 0.8 mm around this touches the rod, whose groove is as deep as the coil is wide."""
-    wide = antenna.Coil(inside=inside)
-    lowest = wide.radius - wide.wire / math.sqrt(2)
-    middle = jig.BoundBox.Center
-    ray = lambda z: jig.common(Part.makeLine(V(middle.x, middle.y, z), V(middle.x + 30, middle.y, z))).Length
-    reach = [ray(jig.BoundBox.ZMin + 1.5 + i * 0.05) for i in range(100)]
-    return abs(min(q for q in reach if q > 0) - lowest) < 0.05
 
 
 def wound(jig, coil, start, turn):

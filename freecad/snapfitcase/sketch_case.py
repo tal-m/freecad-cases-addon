@@ -228,6 +228,9 @@ class SketchCase(CellCase, ShellCase):
             return obj.Layout == TWO_LIDS
         return super().uses(obj, part)
 
+    def board(self, obj):
+        return obj.ContentsShape.Solids[0] if obj.Board else None
+
     def hinged(self, obj, lid="Lid"):
         return obj.BatteryLidType in HINGED if lid == "BatteryLid" else super().hinged(obj)
 

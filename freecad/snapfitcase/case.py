@@ -43,6 +43,10 @@ class Printable(Proxy):
         """Whether a part is needed."""
         return True
 
+    def board(self, obj):
+        """The circuit board in it, or None."""
+        return None
+
     def bed_side(self, obj, part):
         """The direction, in the part's own frame, of the side that is on the printer's bed."""
         return UP if part in self.LIDS else DOWN

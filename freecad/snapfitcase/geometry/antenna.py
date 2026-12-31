@@ -26,7 +26,7 @@ class Coil:
     inside: float = 5.0  # diameter
     wire: float = 0.8  # diameter
     pitch: float = 2.0
-    turns: int = 17
+    turns: float = 17.0
     end: float = 3.0  # bare rod above the coil
     seal: bool = True
     threaded: bool = False  # a hole for a screw in the top end
@@ -35,11 +35,6 @@ class Coil:
     def radius(self):
         """To the middle of the wire."""
         return (self.inside + self.wire) / 2
-
-    @property
-    def length(self):
-        """Of the wire in it."""
-        return self.turns * math.hypot(2 * math.pi * self.radius, self.pitch)
 
 
 @dataclass
@@ -58,6 +53,21 @@ def screw_distance(coil, f):
 def wire_hole(coil):
     """Radius of the hole in the case."""
     return (coil.wire + WIRE_ROOM) / 2
+
+
+def flange(layer):
+    """Its thickness."""
+    return round_up(FLANGE, 1 / layer)
+
+
+def seal_gap(coil, layer):
+    """Between the case and the flange, with the seal squeezed."""
+    return 2 * layer if coil.seal else 0.0
+
+
+def lead(coil, layer):
+    """Straight wire from the outside of the case to the coil."""
+    return seal_gap(coil, layer) + flange(layer) + coil.wire / 2
 
 
 def _half_width(coil, f):
@@ -84,7 +94,7 @@ def build(coil, f, nozzle, layer, clearance):
     need(bottom >= max(1.0, 1.5 * nozzle), "The coil is too narrow for this wire: too little would be left of the rod inside it.")
     rod = bottom + deep
 
-    low = round_up(FLANGE, 1 / layer)
+    low, seal, gap = flange(layer), None, seal_gap(coil, layer)
     start = low + coil.wire / 2  # of the coil, so that the wire lies on the flange and not in it
     end = start + coil.turns * coil.pitch + coil.end
     solid = footprint(coil, f, 0, low).fuse(cylinder(0, 0, low - 0.1, end, rod))
@@ -103,9 +113,8 @@ def build(coil, f, nozzle, layer, clearance):
     # Beside the rod as well, for the bend into the groove
     cuts += [channel(0.3, -1, start + coil.wire / 2), *screws(-1, low + 1)]
 
-    seal, gap = None, 0.0
     if coil.seal:
-        thick, gap = 4 * layer, 2 * layer
+        thick = 4 * layer
         seal = footprint(coil, f, -thick, 0).cut([channel(0.7, -thick - 1, 1), *screws(-thick - 1, 1)])
     return Jig(solid.cut(cuts).removeSplitter(), seal, gap, low + gap)
 

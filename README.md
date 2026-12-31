@@ -536,18 +536,31 @@ the shape you draw plus a small clearance, so draw the board's cross-section, on
 ![A jig on the lid of a case, and cut through its middle](docs/antenna-jig.png)
 
 A coil antenna needs a former that keeps its diameter and pitch. Draw one circle on an outside face, where the middle of the coil goes,
-click **Openings** and set *Circles are* to *Antenna jig*. This makes:
+click **Openings**, set *Circles are* to *Antenna jig*, and enter the *Frequency*. This makes:
 
-- The **jig**, a body of its own: a rod on a flange, with a groove for the wire. Set the coil's inside diameter (0 for that of the circle), the
-  wire's diameter, the pitch, the number of turns, and how much bare rod is left above. The panel tells how much wire the coil takes; the add-on does not work out
-  the frequency.
+- The **jig**, a body of its own: a rod on a flange, with a groove for the wire. The panel tells the coil's size, its number of turns, and how long the wire is.
 - A hole in the case for the wire, which comes up through the flange into the start of the groove.
 - Holes for two screws beside it, which go in from outside into heat-set inserts or straight into the plastic. They are closed inside; where the wall
   is too thin for them, it gets thicker around each. *Turned by* turns the flange around the circle, seen from outside.
 - A **seal** below the flange, to print in TPU. It is drawn as printed; the screws squeeze it to half of that. Without rain, leave it out.
 
 The groove is a V at 45°, so the jig prints standing on its flange without supports, and the wire centres itself in it. The coil turns
-to the right, like a usual screw. *Screw hole in the top end* is for fastening a cover of your own over the antenna.
+to the right, like a usual screw.
+
+**The length** is worked out from fits to simulations: the bare coil (NEC2), the board, which is a small ground (NEC2),
+and the wire's insulation and the printed core, which slow the wave down (openEMS). The add-on takes from the case:
+
+- the size of the board, and whether the antenna stands on it (in the bottom or top) or sticks out beside it (in a side wall); without a board, 30 x 50 mm,
+- the straight wire from the board to the coil, the shortest way,
+- a **rain cover** around the antenna, if there is one in the document: the coil gets shorter by itself when you add it. So add it before you print the jig.
+
+The wire is AWG 22 hook-up wire, 1.5 mm thick with its insulation. *Choose the wire and coil* sets another one, or another width or pitch; the number of turns follows.
+A note tells when that is outside what was simulated (300 to 930 MHz, 3 to 8 mm wide inside, pitch 1.8 to 3.5 mm).
+
+**Tuning.** Batteries, wires and other plastic near the antenna are not part of this, so the groove is 5 % longer than calculated. Wind all of it, close the case, and shorten the wire by a
+fraction of a turn at a time while watching the signal. Then set *Tuned wire length* to what was left, and the next jig fits without trimming.
+
+*Screw hole in the top end* is for fastening a cover of your own over the antenna.
 
 ### Component library
 

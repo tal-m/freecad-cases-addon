@@ -10,7 +10,7 @@ from PySide import QtCore, QtWidgets
 from . import joints, library, presets, rain_cover
 from .geometry.solids import CaseError
 from .openings import Openings
-from .parameters import ANGLE, DISTANCE, has_formula, number
+from .parameters import ANGLE, DISTANCE, NUMBER, has_formula, number
 from .preferences import PATH
 from .rain_cover import RainCover
 
@@ -50,7 +50,14 @@ def make_field(p):
     step = p.step or (1.0 if p.default >= 5 else 0.1)
     if p.kind == ANGLE:
         return quantity_field(unit="deg", minimum=-360.0, singleStep=step), "valueChanged(double)", "value"
+    if p.kind == NUMBER:
+        return quantity_field(unit="", minimum=0.0, singleStep=step), "valueChanged(double)", "value"
     return quantity_field(minimum=-999.0 if p.kind == DISTANCE else 0.0, singleStep=step), "valueChanged(double)", "value"
+
+
+def for_field(value):
+    """What a field takes: a number without a unit as a quantity, or it would show 0."""
+    return App.Units.Quantity(value) if isinstance(value, float) else value
 
 
 def set_silently(widget, name, value):
@@ -191,7 +198,7 @@ class CasePanel:
 
     def field(self, p):
         widget, signal, value = make_field(p)
-        widget.setProperty(value, getattr(self.case, p.name))
+        widget.setProperty(value, for_field(getattr(self.case, p.name)))
         if value == "value":  # a number, which also takes formulas
             binding = Gui.ExpressionBinding(widget)
             binding.bind(self.case, p.name)
@@ -251,8 +258,8 @@ class CasePanel:
     def changed(self, name):
         """A number was typed, or a formula gave another one."""
         if not has_formula(self.case, name):
-            value = self.inputs[name].property("value")
-            if abs(number(value) - number(getattr(self.case, name))) > 1e-9:
+            value = number(self.inputs[name].property("value"))  # because a property without a unit takes no quantity
+            if abs(value - number(getattr(self.case, name))) > 1e-9:
                 setattr(self.case, name, value)
                 self.show_changes(name)
         self.timer.start()
@@ -269,7 +276,7 @@ class CasePanel:
             kind = "checked" if isinstance(widget, QtWidgets.QCheckBox) else "value"
             now = getattr(self.case, name)
             if abs(number(now) - number(widget.property(kind))) > 1e-9:
-                set_silently(widget, kind, now)
+                set_silently(widget, kind, for_field(now))
 
     def show_choices(self, widget, name):
         """Some depend on another choice."""

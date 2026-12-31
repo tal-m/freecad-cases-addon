@@ -13,6 +13,7 @@ from .geometry.edges import CHAMFER, FILLET, Edge
 
 DISTANCE = "App::PropertyDistance"  # a length that may be negative
 ANGLE = "App::PropertyAngle"  # in degrees
+NUMBER = "App::PropertyFloat"  # without a unit
 READ_ONLY, HIDDEN = 1, 4
 
 

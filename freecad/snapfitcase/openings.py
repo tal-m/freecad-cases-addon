@@ -4,15 +4,17 @@
 Circles can become posts, loops for wires, a strain relief, or an antenna jig.  What is screwed on, or a soft plug, is a part of
 its own, and so is the seal below a jig: each gets a Body, which stays when it is not needed, but hidden."""
 
+import math
+
 import FreeCAD as App
 import Part
 
-from . import assembly, joints, naming, parameters, source
+from . import assembly, joints, naming, parameters, rain_cover, source
 from .case import Proxy, in_words, keep_notes
-from .geometry import antenna, cutouts
+from .geometry import antenna, coils, cutouts
 from .geometry.cutouts import ANTENNA, BEVELLED, CIRCLES, GRILL, HOLD, LOOPS, PATTERNS, PLUG, POSTS, RELIEF, SKIN, STYLES, WAYS, WINDOW
-from .geometry.solids import UP, CaseError, need, placeholder
-from .parameters import ANGLE, HIDDEN, INSERT, INSERTS, READ_ONLY, USUAL_INSERT, Parameter
+from .geometry.solids import FAR, UP, CaseError, need, placeholder
+from .parameters import ANGLE, HIDDEN, INSERT, INSERTS, NUMBER, READ_ONLY, USUAL_INSERT, Parameter
 
 SIDES = ("Base", "Lid")  # that can have openings
 LOOSE = {HOLD: "Bracket", RELIEF: "Clamp", PLUG: "Plug", ANTENNA: "Antenna jig"}  # names of the part, by what the circles are or the style
@@ -21,6 +23,8 @@ SEAL_NAME = "Antenna seal"
 FASTENERS = [INSERTS, "Self-tapping screws"]
 SELF_TAPPING = FASTENERS[1]
 SAME_ROOM = 0.02
+SAME_SHARE, SAME_DISTANCE = 0.003, 0.5  # of a cover around an antenna
+OWN_COIL = {"CoilWire": "wire", "CoilCopper": "copper", "CoilDiameter": "inside", "CoilPitch": "pitch", "CoilLength": "length"}  # and what they are in an Antenna
 PARAMETERS = [
     Parameter(
         "Style", "Opening", STYLES, "Style",
@@ -79,12 +83,23 @@ PARAMETERS = [
         "In a side wall it is always level or upright, to print well",
     ),
     Parameter(
-        "CoilDiameter", "Circles", 0.0, "Coil inside diameter (0 = circle's)",
-        "Of the coil antenna, inside the wire; 0 for the diameter of the circle",
+        "AntennaFrequency", "Circles", 433.92, "Frequency (MHz)",
+        "What the antenna is for, such as 433.92, 868.3 or 915. The coil follows from it, and from the board, the plastic and a rain cover around it",
+        kind=NUMBER, step=1.0,
     ),
-    Parameter("CoilWire", "Circles", 0.8, "Antenna wire diameter", "Of the wire that is wound, with its insulation if it has any", step=0.1),
-    Parameter("CoilPitch", "Circles", 2.0, "Pitch", "From each turn of the coil to the next, between the middles of the wire", step=0.1),
-    Parameter("CoilTurns", "Circles", 17, "Number of turns", "Together with the pitch this gives the length of the coil", least=1, most=200),
+    Parameter("OwnCoil", "Circles", False, "Choose the wire and coil", "Set what is usually chosen for you. The number of turns still follows"),
+    Parameter("CoilWire", "Circles", 0.0, "Antenna wire diameter (0 = 1.5 mm)", "Of the whole wire, with its insulation. The usual one is AWG 22 hook-up wire"),
+    Parameter("CoilCopper", "Circles", 0.0, "Its copper's diameter (0 = 0.64 mm)", "Without the insulation. The same as the whole wire if that is bare", step=0.05),
+    Parameter("CoilDiameter", "Circles", 0.0, "Coil inside diameter (0 = 5 mm)", "Of the coil, inside the wire", step=0.5),
+    Parameter("CoilPitch", "Circles", 0.0, "Pitch (0 = smallest)", "From each turn of the coil to the next. 0 for the smallest that prints well"),
+    Parameter(
+        "CoilLead", "Circles", 0.0, "Straight wire inside (0 = shortest)",
+        "From the ground of the board to the inside of the wall; 0 for the shortest way to the board",
+    ),
+    Parameter(
+        "CoilLength", "Circles", 0.0, "Tuned wire length (0 = calculated)",
+        "If you have trimmed such an antenna: its wire's length from the board to the end. The next one then needs no trimming", step=1.0,
+    ),
     Parameter("CoilEnd", "Circles", 3.0, "Bare end", "Length of the rod beyond the coil"),
     Parameter(
         "JigAngle", "Circles", 0.0, "Turned by (degrees)",
@@ -133,7 +148,10 @@ class Openings(Proxy):
             add("Part::PropertyPartShape", part + "Shape", "Internal", "", HIDDEN)
         add("App::PropertyVector", "BracketBed", "Internal", "Direction of the side that it is printed on", HIDDEN)
         add("App::PropertyVectorList", "Room", "Internal", "What it needs at a side wall: two corners of a box and the way out, for each", HIDDEN)
+        add("App::PropertyVectorList", "CoilAxis", "Internal", "Start and end of the antenna's coil", HIDDEN)
+        add("App::PropertyVector", "Cover", "Internal", "Share and distance of the rain cover around the antenna, see arrange_covers()", HIDDEN)
         add("App::PropertyString", "Hardware", "Result", "What to buy or cut to size", READ_ONLY)
+        add("App::PropertyString", "Coil", "Result", "The antenna's coil", READ_ONLY)
         add("App::PropertyString", "Notes", "Result", "Warnings from the last recompute", READ_ONLY)
         obj.Case, obj.Side, obj.Sketch = case, side, sketch
 
@@ -151,9 +169,7 @@ class Openings(Proxy):
             ),
             **parameters.values(obj.Case, nozzle="NozzleDiameter", layer="LayerHeight", clearance="FitClearance"),
             inserts=obj.PostFastener == INSERTS,
-            coil=antenna.Coil(**parameters.values(
-                obj, inside="CoilDiameter", wire="CoilWire", pitch="CoilPitch", turns="CoilTurns", end="CoilEnd", seal="JigSeal", threaded="JigThread",
-            )),
+            **(_antenna(obj) if obj.CirclesAre == ANTENNA else {}),
             turn=obj.JigAngle.Value,
         )
         up = UP if obj.Side == "Base" else UP * -1
@@ -170,7 +186,8 @@ class Openings(Proxy):
             loose.ElementMap = naming.alone(loose)
             setattr(obj, part + "Shape", loose)
         obj.BracketBed = result.bed
-        obj.Hardware = result.hardware
+        obj.Hardware, obj.Coil = result.hardware, result.coil
+        parameters.put(obj, "CoilAxis", result.axis)
         keep_notes(obj, result.warnings)
 
     # For the panel
@@ -187,7 +204,8 @@ class Openings(Proxy):
             "HeldThickness": kind == HOLD,
             "WireDiameter": kind in (LOOPS, RELIEF),
             "WireWay": kind == LOOPS,
-            **dict.fromkeys(("CoilDiameter", "CoilWire", "CoilPitch", "CoilTurns", "CoilEnd", "JigAngle", "JigSeal", "JigThread"), kind == ANTENNA),
+            **dict.fromkeys(("AntennaFrequency", "OwnCoil", "JigAngle", "JigSeal", "JigThread"), kind == ANTENNA),
+            **dict.fromkeys((*OWN_COIL, "CoilLead", "CoilEnd"), kind == ANTENNA and obj.OwnCoil),
             "PostHeight": posts,
             "MaxPostLength": kind == POSTS,
             **dict.fromkeys(("PostScrewDiameter", "PostFastener"), screws),
@@ -202,6 +220,8 @@ class Openings(Proxy):
         if obj.Style == PLUG:
             needs.append("Print the plug in TPU, on its wide side.")
         if obj.CirclesAre == ANTENNA:
+            if obj.Coil:
+                needs.insert(0, f"Coil: {obj.Coil}.")
             needs.append("Print the jig standing on its flange" + (", and its seal in TPU." if obj.JigSeal else "."))
         return " ".join(needs)
 
@@ -287,6 +307,40 @@ def arrange_rooms(doc):
     return changed
 
 
+def arrange_covers(doc):
+    """Tell each antenna about the rain cover around it, which changes its frequency; whether that has changed.
+
+    The cover depends on the case with the antenna, so the antenna cannot look at it itself."""
+    changed = False
+    covers = [o for o in doc.Objects if isinstance(getattr(o, "Proxy", None), rain_cover.RainCover) and o.Entity and o.isValid()]
+    for obj in [o for o in doc.Objects if isinstance(getattr(o, "Proxy", None), Openings) and o.CirclesAre == ANTENNA and o.CoilAxis]:
+        around = [q for q in covers if obj.Case in q.Entity.OutListRecursive]
+        share, distance = _around([obj.Case.Frame.multVec(q) for q in obj.CoilAxis], around)
+        if abs(share - obj.Cover.x) > SAME_SHARE or abs(distance - obj.Cover.y) > SAME_DISTANCE:
+            obj.Cover = App.Vector(share, distance)
+            changed = True
+    return changed
+
+
+def _around(axis, covers):
+    """(share, distance) of the walls of rain covers around the axis of a coil, see coils.Cover."""
+    start, end = axis
+    turn = App.Rotation(UP, end - start)
+    share, distances, lines = 0.0, [], [(height, 22.5 * i) for height in (0.1, 0.5, 0.9) for i in range(16)]
+    for cover in covers:
+        shape = cover.CoverShape.copy()
+        shape.Placement = cover.Frame * shape.Placement
+        for height, angle in lines:
+            at = start + (end - start) * height
+            out = turn.multVec(App.Rotation(UP, angle).multVec(App.Vector(1, 0, 0)))
+            for edge in shape.common(Part.makeLine(at, at + out * FAR)).Edges:
+                near, far = sorted((q.Point - at).Length for q in edge.Vertexes)
+                if near > 0.1:
+                    share += math.log(far / near) / len(lines)
+                    distances.append(near)
+    return share, sum(distances) / len(distances) if distances else 0.0
+
+
 def _add_bracket(openings, part, label):
     """Whether it could be done."""
     case, name = openings.Case, label.replace(" ", "")
@@ -303,6 +357,18 @@ def _add_bracket(openings, part, label):
     assembly.dress(body, None, colour)
     joints.add_fixed(found.group, label, found.bodies[openings.Side], body)
     return True
+
+
+def _antenna(obj):
+    """What the Params need for an antenna."""
+    own = parameters.values(obj, **{field: name for name, field in OWN_COIL.items()}) if obj.OwnCoil else {}
+    more = {"lead": obj.CoilLead.Value} if obj.OwnCoil else {}
+    end = {"end": obj.CoilEnd.Value} if obj.OwnCoil else {}
+    cover = coils.Cover(share=obj.Cover.x, distance=obj.Cover.y)
+    return dict(
+        antenna=coils.Antenna(frequency=obj.AntennaFrequency, cover=cover, **own), board=obj.Case.Proxy.board(obj.Case),
+        coil=antenna.Coil(seal=obj.JigSeal, threaded=obj.JigThread, **end), **more,
+    )
 
 
 def _outward(obj, up):
