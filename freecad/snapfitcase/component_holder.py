@@ -6,7 +6,7 @@ The component is an object elsewhere in the document, which stays as it is; the 
 import FreeCAD as App
 
 from . import assembly, joints, parameters, source
-from .case import is_a, is_loading
+from .case import CASE_GONE, is_a, is_loading
 from .geometry.basics.solids import UP, need, turned
 from .geometry.on_walls import component
 from .geometry.on_walls.component import HOLDS, OPENINGS, WINDOW
@@ -77,13 +77,15 @@ class ComponentHolder(WallFeature):
             parameters.put(obj, "Whole", whole_of(obj.Faces[0], obj.Case, obj.WithGroup) if obj.Faces else None)
 
     def execute(self, obj):
+        need(obj.Case, CASE_GONE)
         need(obj.Faces and obj.Whole, "The component is gone. Select a face of another, and click \"Use selected\".")
         need(obj.Wall, "The wall is gone.")
         local = obj.Case.Frame.inverse()
         thing, picked = in_frame(source.in_place(obj.Whole), local), in_frame(source.in_place(obj.Faces[0]), local)
         need(thing.Faces, f"{obj.Whole.Label} has no surface.")
         faces = [picked.getElement(element(sub)) for sub in obj.Faces[1]]
-        frame = outward(obj, wall_frame(obj.Wall))
+        frame = wall_frame(obj.Wall)
+        frame = outward(obj, frame, frame.Base)
         body = obj.BaseFeature.Shape
         place = component.locate(
             thing, faces[0], faces[1:], body, frame.Base, frame.Rotation.multVec(UP), (obj.MoveX.Value, obj.MoveY.Value), obj.Turn.Value,

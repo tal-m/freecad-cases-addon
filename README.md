@@ -91,14 +91,14 @@ Those for a board and batteries are [below](#boards-and-batteries).
 
 | Parameter | Meaning |
 |---|---|
-| Total length, width, height | Outside size, without what stands out for the closure. 0 for as small as possible; the panel shows the actual size beside the field |
+| Total length, width, height | Outside size, without what stands out for the closure, such as the skirt of snap tabs. 0 for as small as possible; the panel shows the actual size beside the field |
 | Inside height | *Without a board:* free height from the bottom to the lid, or to the tray with the batteries |
 | Split height | Where the case splits, above the inside of its bottom. 0 to choose a height, which the panel shows. If it or the case is too low for the closure, it gets higher and a note says so. A stacked case can be split as low as the board, see [below](#a-low-base). Sliding lids, covers and open cases do not split |
 | Side wall, bottom, top thickness | Wall thicknesses, added outside the enclosed volume |
 | Corner radius | *Every kind of case:* of the outside corners between straight sides. 0 for the usual rounding, which follows from the wall thickness. The inside stays as it is, so the radius is limited to what the wall allows, about twice its thickness at a right angle; a note says when it is |
 | Base edge, lid edge | *Every kind of case:* a [fillet or chamfer](#edges) around the bottom and the top, each with its own size. Sharp by default |
 | Gasket thickness | Thickness when closed; 0 means no gasket |
-| Lip height, width | *Without a gasket, where the lid lies on the rim; every kind of case:* a [lip](#lip) on the inner edge of the base's rim that goes into a recess in the lid. Height 1.2 mm by default, 0 for none; width 0 is two lines, or less in a thin wall |
+| Lip height, width | *Without a gasket, where the lid lies on the rim; every kind of case:* a [lip](#lip) on the inner edge of the base's rim that goes into a recess in the lid. Height 1.2 mm by default, 0 for none, and at most 5 mm with a hinge; width 0 is two lines, or less in a thin wall |
 | Nozzle diameter, layer height | Used to size walls, tabs and the gasket lip |
 | Fit clearance | Gap per side between mating parts |
 | Closure type | See [Closures](#closures). Those that do not fit the case's shape or layout are greyed out |
@@ -124,14 +124,14 @@ The same for every kind of case.
 
 | Closure | Notes | Sides it needs |
 |---|---|---|
-| Snap tabs | On a skirt inside the wall, all around | Any |
+| Snap tabs | On a skirt of the lid around the outside of the base, all around | Any |
 | Separate clips | They slide on, and clamp harder | Any |
 | Hooks and latches | See [below](#hooks-and-latches) | A flat place for the hinge |
 | Hinge and spring catch | A straight spring in a housing on the outside | A flat place for the hinge |
 | Hinge and inside snap | Snap tabs inside the wall, which is about 3 mm thicker there | Straight ones for the hinge and, at least 17 mm long, opposite |
 | Hinge and inside spring catch | A V-shaped spring; push its pad in to open. The wall is about 5 mm thicker there | The same |
 | Hinge and outside snap | Snap tabs outside the wall | The same, but 8 mm is enough with hooks or screws |
-| Hinge and screws | Screws opposite the hinge; see [Screws](#screws) | A straight one for the hinge |
+| Hinge and screws | Screws opposite the hinge; see [Screws](#screws) | A straight one for the hinge, and a flat place of 6 or 7 mm opposite |
 | Sliding lid, snap or screw | Slides off in grooves | The outline must not get narrower toward the exit |
 | Cover over the box | Goes over all of the base, and lifts off or lets the box out at a side | Any; at a side, an end that is not much narrower than the rest |
 | Screws | See [Screws](#screws) | Any |
@@ -199,7 +199,7 @@ With the latch style *Draw latch*, a lever on the base hooks a ring into a pocke
 stretches a little and passes the lever's screw, so the latch stays shut until you lift the lever. It presses harder on a gasket than the
 other styles.
 
-- Each needs **one screw and one nut**, about 30 mm of the wall, about 16 mm of height in the base plus the gasket's thickness, and 9 mm
+- Each needs **one screw and one nut**, about 30 mm of the wall, about 16 mm of height in the base including any gasket, and 9 mm
   in the lid. The case becomes higher where needed.
 - With **Turn latches over** the lever is on the lid, which then needs about 19 mm.
 - Lever and ring are printed in one piece, already joined. Print the hidden *Draw latch (to print)*, in which the ring is turned back
@@ -522,12 +522,12 @@ the shape you draw plus a small clearance, so draw the board's cross-section, on
   thin ridge along each of them presses on it, to keep water out. Draw the real thickness.
 - *Slit in the plug* opens it from the slot to the rim, to put it around a board whose ends are too large to go through.
 - Print the plug on its wide side. The case needs no supports.
-- It needs about 3 mm of room inside the wall, 6 mm below the slot (above, in the lid), and about 6 mm beside it. Keep it away from the lid's latches, snaps
+- It needs about 3 mm of room inside the wall, 8.5 mm below the slot (above, in the lid), and about 6 mm beside it. Keep it away from the lid's latches, snaps
   and screws, and from the side with the hinge. Notes tell what is in the way.
 - The ribs and snaps that hold a battery tray move out of its way by themselves, if necessary to other walls, and so do those behind other openings.
   The tray gets a notch for the plug. Without an outline the case may become a little larger for that.
 - In the **bottom or top** the slot can have any shape: round for a cable, for example. Push the plug in from the inside, until its flange clicks into the
-  ring there. It is level with the outside, needs about 7 mm around the slot and 4 mm of height inside, and *Slit in the plug* goes to its edge.
+  ring there. It is level with the outside, needs about 5.5 mm around the slot and 4 mm of height inside, and *Slit in the plug* goes to its edge.
 - The plug does not hold the board: mount that inside. It keeps splashes out, but is not waterproof.
 
 ### Antenna jigs
@@ -680,7 +680,7 @@ it needs no supports; the entity then rests on two ribs inside the hat instead o
 
 ## Open and close it in FreeCAD
 
-Double-click *Snap-fit case* or *Battery case* (the assembly) in the tree, then drag the parts with the mouse:
+Double-click *Case* or *Battery case* (the assembly) in the tree, then drag the parts with the mouse:
 
 - **Snap tabs:** the lid slides up, and stops when closed.
 - **Separate clips:** each clip slides off along the wall, and stops when seated. The lid slides up.
@@ -790,6 +790,8 @@ They end with *ALL OK*, or the number of failures and an exit code. What they sh
     freecadcmd tests/test_document.py    # PART=basics to limit
     freecadcmd tests/test_battery.py     # CLOSURE=0,1 VARIANTS=aa1,c6 to limit
     freecadcmd tests/test_board.py       # VARIANTS=usual,hooks to limit
+    freecadcmd tests/test_alone.py       # a board without batteries
+    freecadcmd tests/test_limits.py      # sizes far from the usual ones; PART=lips,gaskets to limit
     freecadcmd tests/test_combined.py    # WHAT=empty,tray CLOSURES=snaps,slide to limit
     freecadcmd tests/test_beside.py      # VARIANTS=one,two to limit
     freecadcmd tests/test_edges.py       # PART=outlines,cells,boards,limits,posts, ONLY=rect/snap or SHARE=0/4 to limit
@@ -797,7 +799,7 @@ They end with *ALL OK*, or the number of failures and an exit code. What they sh
     freecadcmd tests/test_component.py   # WALLS=Bottom,Front THINGS=screen,gas PART=walls or special to limit
     freecadcmd tests/test_printing.py    # PART=closures,styles,boards,loose,covers,files, FIRST=0 EVERY=3 to limit
     freecadcmd tests/test_rain_cover.py  # ENTITIES=box,sphere to limit
-    freecad tests/test_gui.py            # drives the real panel, then exits; PART=outline, sketches, batteries, closures, boards, openings, presets, holders, covers, export or defaults
+    freecad tests/test_gui.py            # drives the real panel, then exits; PART=outline, sketches, batteries, closures, boards, openings, presets, holders, covers, export, undo or defaults
     freecad tests/test_drag.py           # drags parts; WHICH=snap, clips, latch, spring, slide, hinge, slots, pins, beside or below
 
 ## AI disclosure

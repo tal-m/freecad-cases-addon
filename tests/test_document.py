@@ -520,7 +520,7 @@ def battery_cases():
     case.ContactWidth = 11
     case.BatteryType = "18650"
     doc.recompute()
-    usual = batteries.contact_defaults(18.6)
+    usual = batteries.contact_defaults(18.6, 0.0)
     expect(near(case.BatteryLength.Value, 65.5) and near(case.ContactWidth.Value, usual["width"]), "a new type fills in its sizes")
     expect(near(case.BatterySpacing.Value, 19.9) and near(case.DividerHeight.Value, 6.51), "formulas follow the type")
     case.ContactWidth = 13
@@ -602,10 +602,10 @@ def battery_cases():
 
     case.BatteryCount = 9
     doc.recompute()
-    expect(not case.isValid() and "1 to 6" in case.getStatusString(), "refuses nine batteries")
+    expect(case.isValid() and case.BatteryCount == 6, f"at most six batteries: {case.BatteryCount}")
     case.BatteryCount = 3
     arrange.update(doc)
-    expect(case.isValid(), "and recovers")
+    expect(case.isValid(), "and back to three")
 
     # Undo brings back every size
     doc.UndoMode = 1
@@ -1949,8 +1949,122 @@ def held_components():
     expect(not left and all(o.isValid() for o in doc.Objects), f"what belongs to them goes with them {left}")
 
 
+def notched():
+    """Openings and holders on the walls of a notch in the outline, which are outside faces like any other."""
+    doc = App.newDocument("NotchTest")
+    ell = doc.addObject("Sketcher::SketchObject", "Ell")
+    corners = [V(0, 0), V(100, 0), V(100, 40), V(40, 40), V(40, 100), V(0, 100)]
+    for a, b in zip(corners, corners[1:] + corners[:1]):
+        ell.addGeometry(Part.LineSegment(a, b))
+    doc.recompute()
+    case = sketch_case.create(doc, ell)
+    case.InsideHeight, case.SplitHeight, case.Closure = 40, 30, closures.SCREWS
+    arrange.update(doc)
+    base, wall = doc.Base, case.SideWallThickness.Value
+    walls = {"front": (V(0, -1, 0), -wall, V(60, -wall, 15)), "notch": (V(0, 1, 0), 40 + wall, V(70, 40 + wall, 15)), "inside": (V(0, 1, 0), 0.0, V(60, 0, 15))}
+    for name, (out, y, middle) in walls.items():
+        sketch = base.newObject("Sketcher::SketchObject", "Holes")
+        sketch.AttachmentSupport = [(base.Tip, face_at(base.Tip, out, lambda f: abs(f.CenterOfMass.y - y) < 0.05 and f.Area > 200))]
+        sketch.MapMode = "FlatFace"
+        doc.recompute()
+        at = sketch.Placement.inverse().multVec(middle)
+        for x in (-8, 8):
+            sketch.addGeometry(Part.Circle(V(at.x + x, at.y, 0), V(0, 0, 1), 1.6))
+        obj = openings.create(sketch)
+        outer, inward = (middle - out * wall, out) if name == "inside" else (middle, out * -1)
+        hole = outer + V(8, 0, 0)
+
+        def material(style):
+            """Where it is along the hole's axis, from the outside."""
+            obj.CirclesAre, obj.Style = cutouts.CUT, style
+            arrange.update(doc)
+            line = obj.Shape.common(Part.makeLine(hole - inward, hole + inward * (wall + 1)))
+            return sorted(round((v.Point - hole).dot(inward), 2) for v in line.Vertexes)
+
+        skin = material(cutouts.SKIN)
+        expect(obj.isValid() and skin == [0.0, 0.4], f"{name}: the skin is outside {skin} {obj.getStatusString()}")
+        material(cutouts.BEVELLED)
+        edge = [obj.Shape.isInside(hole + V(0, 0, 2.3) + inward * deep, 1e-6, True) for deep in (0.05, wall - 0.05)]
+        expect(edge == [False, True], f"{name}: the bevel too {edge}")
+        obj.CirclesAre, obj.Style, obj.PostHeight = cutouts.POSTS, cutouts.OPEN, 5
+        arrange.update(doc)
+        added = obj.Shape.cut(obj.BaseFeature.Shape)
+        expect(obj.isValid() and added.Volume > 20 and (added.BoundBox.Center - outer).dot(inward) > wall, f"{name}: posts are inside {obj.getStatusString()}")
+        base.removeObject(obj)
+        for o in (obj, sketch):
+            doc.removeObject(o.Name)
+        arrange.update(doc)
+    sensor = doc.addObject("Part::Box", "Sensor")
+    sensor.Length, sensor.Width, sensor.Height = 20, 5, 12
+    sensor.Placement = App.Placement(V(60, 30, 10), App.Rotation())
+    doc.recompute()
+    wall_face = face_at(base.Tip, V(0, 1, 0), lambda f: abs(f.CenterOfMass.y - 40 - wall) < 0.05 and f.Area > 200)
+    holder = component_holder.create([(sensor, [face_at(sensor, V(0, 1, 0), lambda f: True)]), (base.Tip, [wall_face])])
+    arrange.update(doc)
+    box = holder.ComponentShape.BoundBox
+    expect(holder.isValid() and near(box.YMax, 40, 1e-3), f"a component goes on the inside of that wall {box} {holder.getStatusString()} {holder.Notes}")
+    App.closeDocument(doc.Name)
+
+
+def limits():
+    """Values that are far off, given by a formula or in the Data tab, and what is left when something is deleted."""
+    doc = App.newDocument("LimitTest")
+    board = board_sketch(doc, 70, 50)
+    doc.recompute()
+    case = sketch_case.create(doc, board)
+    arrange.update(doc)
+    case.HingeSide, case.ExitSide, case.FastenerCount, case.BatteryCount = -1, -1, -2, 0
+    expect((case.HingeSide, case.ExitSide, case.FastenerCount, case.BatteryCount) == (0, 0, 0, 1), "whole numbers stay in their limits")
+    case.BatteryCount = 2
+    case.Closure = closures.CLIPS
+    expect(case.Proxy.enabled(case)["SnapEngagement"], "the snap engagement is for the tray too")
+    case.Connections = "Tabs through the floor" if "Tabs through the floor" in case.getEnumerationsOfProperty("Connections") else case.Connections
+    before = case.Connections
+    case.Layout = boards.ONE_LID
+    between = case.Connections
+    case.Layout = boards.STACKED
+    expect(before != between and case.Connections == before, f"the connections come back with the layout: {before}, {between}, {case.Connections}")
+    case.Layout = boards.ONE_LID
+    case.Connections = case.getEnumerationsOfProperty("Connections")[-1]
+    chosen = case.Connections
+    case.Layout = boards.STACKED
+    expect(case.Connections == chosen, "but not in place of what was chosen since")
+    case.Connections = before
+    arrange.update(doc)
+    expect(case.isValid(), f"valid {case.getStatusString()}")
+
+    second = sketch_case.create(doc, rectangle(doc, 60, 40))
+    second.Closure, second.FastenerCount = closures.LATCHES, 2
+    arrange.update(doc)
+    clip = joints.structure(second).bodies["Clip"]
+    expect(clip.Label.startswith("Latch"), f"the latch of a second case is called that: {clip.Label}")
+    second.Closure, second.HingeStyle, second.FastenerCount = closures.HINGE_SCREWS, "Hooks", 9
+    for name, value in (("GasketThickness", 20), ("FitClearance", 3)):
+        usual = getattr(second, name).Value
+        setattr(second, name, value)
+        doc.recompute()
+        text = second.getStatusString()
+        expect(second.isValid() or text.endswith((".", ")")) and "sizes" in text or "mm" in text, f"{name} {value}: {text}")
+        setattr(second, name, usual)
+    arrange.update(doc)
+    expect(second.isValid(), "and back")
+
+    sketch = drawn(doc.Base, "Front", [(0, 0, 8, 4)])
+    hole = openings.create(sketch)
+    arrange.update(doc)
+    doc.removeObject(sketch.Name)
+    doc.recompute()
+    expect("sketch" in hole.getStatusString() and "gone" in hole.getStatusString(), f"openings without their sketch: {hole.getStatusString()}")
+    parts = [o.Tip for o in joints.structure(case).bodies.values() if o.Tip.Proxy.__class__.__name__ == "PartFeature"]
+    doc.removeObject(case.Name)
+    doc.recompute()
+    texts = {o.getStatusString() for o in parts if not o.isValid()}
+    expect(texts and all("gone" in text for text in texts), f"parts without their case: {texts}")
+    App.closeDocument(doc.Name)
+
+
 def face_at(obj, normal, wanted):
     return next(f"Face{i}" for i, f in enumerate(obj.Shape.Faces, 1) if f.Surface.TypeId == "Part::GeomPlane" and f.normalAt(0, 0).dot(normal) > 0.999 and wanted(f))
 
 
-run_parts({"basics": basics, "closures": clips_and_screws, "latches": latches, "notes": notes, "springs": springs, "shared": shared_closures, "names": names, "battery_names": battery_names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "battery_sketches": battery_sketches, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "alone": alone, "shaped": shaped, "openings": cut_open, "openings_others": cut_others, "held": held_down, "plugged": plugged, "flat_plugged": flat_plugged, "antenna": antenna_jig, "holders": held_components, "crowded": crowded, "presets": ready_made, "components": every_component, "library": own_components, "covers": rain_covers, "edges": edged})
+run_parts({"basics": basics, "closures": clips_and_screws, "latches": latches, "notes": notes, "springs": springs, "shared": shared_closures, "names": names, "battery_names": battery_names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "battery_sketches": battery_sketches, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "alone": alone, "shaped": shaped, "openings": cut_open, "openings_others": cut_others, "held": held_down, "plugged": plugged, "flat_plugged": flat_plugged, "antenna": antenna_jig, "holders": held_components, "crowded": crowded, "presets": ready_made, "components": every_component, "library": own_components, "covers": rain_covers, "edges": edged, "notched": notched, "limits": limits})

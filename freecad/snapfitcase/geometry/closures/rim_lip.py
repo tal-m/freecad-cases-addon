@@ -13,6 +13,7 @@ from ..basics.solids import FAR, UP, V, CaseError, block, shifted, without, x_pr
 ROOT = 0.2  # how far it goes down into the wall, so that the two really merge
 BEFORE_HINGE = 12.0  # from the axis to the end of the lip
 OVER = 0.1  # above the lip
+HIGHEST = 5.0  # that a hinged lid opens past, and at most a sixth of the way from the hinge to the front
 EPS = 0.01
 
 
@@ -36,6 +37,12 @@ def size(p):
     return (width, height), note
 
 
+def _note_height(p, height, result):
+    if height < p.lip - 0.005:
+        why = "so that the lid can open past it" if result.hooks else "as there is no more room in the lid"
+        result.warnings.append(f"The lip is {height:.1f} mm high instead of {p.lip:g} mm, {why}.")
+
+
 def build(outline, p, result):
     """Change the base and lid of the result, which rest on each other at the parting plane."""
     found, note = size(p)
@@ -44,7 +51,10 @@ def build(outline, p, result):
     if not found:
         return
     (width, height), c, z = found, p.clearance, p.parting
-    hinge = _Hinge(p, result, z, height, outline) if result.hooks else None
+    hinge = _Hinge(p, result, z, outline) if result.hooks else None
+    if hinge:
+        height = hinge.height = min(height, HIGHEST, hinge.far / 6)
+    _note_height(p, height, result)
     ring = lambda inner, outer, low, high: outline.prism(outer, low, high).cut(outline.prism(inner, low - 1, high + 1))
     lip = ring(0, width, z - ROOT, z + height)
     try:
@@ -105,19 +115,19 @@ def _around(gaps, more):
 class _Hinge:
     """How the lid turns away from the lip."""
 
-    def __init__(self, p, result, z, height, outline):
+    def __init__(self, p, result, z, outline):
         self.axis = result.lid_motion.Base
         out = UP.cross(result.lid_motion.Rotation.multVec(UP))
         toward = result.hooks[0].placement.Rotation.multVec(V(0, -1, 0))
         self.out = out if out.dot(toward) > 0 else out * -1  # out of the wall with the hinge
-        self.z, self.height = z, height
+        self.z, self.height = z, 0.0  # height: of the lip
         reach = [self.axis.dot(self.out) - v.Point.dot(self.out) for v in outline.face.Vertexes]
         self.far = max(reach)
         self.away = min(BEFORE_HINGE, self.far / 2)
 
     def shift(self, distance):
         """How far a point of the lip, seen from the lid, has gone toward the hinge when it leaves the recess."""
-        return ((self.axis.z - self.z) * self.height + self.height**2 / 2) / distance
+        return ((self.axis.z - self.z) * self.height - self.height**2 / 2) / distance
 
     def behind(self, more):
         """Everything nearer to the hinge than the end of the lip, which leans to the front by as much as the lid shifts."""

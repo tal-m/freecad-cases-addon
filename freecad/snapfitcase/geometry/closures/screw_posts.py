@@ -281,7 +281,7 @@ def _apart(x, y, r):
 def _places(outline, p, around, radius):
     """[(x, y)] of the screws, in the corners first and otherwise as far from the others as possible."""
     face = outline.at(around)
-    count = p.count or (2 if p.hinge_screws else max(4, math.ceil(face.OuterWire.Length / SPACING)))
+    count = max(p.count, 1 if p.hinge_screws else 2) if p.count else (2 if p.hinge_screws else max(4, math.ceil(face.OuterWire.Length / SPACING)))
     middle = np.array(tuple(face.CenterOfMass)[:2])
     chosen = []
     outer = rect_around(outline.at(p.side))
@@ -341,6 +341,7 @@ def build(outline, p, result, blanks, main=None):
         posts, skin = _in_front(main, p, result), main
     else:
         posts, skin = arrange(outline, p)
+        result.note_alone(p.count, "screws")
         result.note_count(len(posts), p.count, "screws")
     result.posts = posts
     need_total(seat.lid - (p.roof - p.parting), p.total_height, "these screw heads at this split height")
@@ -350,6 +351,8 @@ def build(outline, p, result, blanks, main=None):
 
     seat, top = _sunk(p, seat)
     low = lid_screws.post_low(p, seat, p.parting, p.roof)
+    if p.gasket > 0:
+        low = min(low, p.split_height - 1)  # where what stops the lid begins
     standing = [] if in_front and place == INSIDE else posts  # the others are all in the wall
     base = [post.bracket(low, p.split_height, p.side) for post in standing]
     lid = [upside_down(post.bracket(-(p.roof if post.intrudes else top), -p.parting, p.side)) for post in standing]

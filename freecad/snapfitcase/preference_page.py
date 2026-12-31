@@ -26,7 +26,7 @@ SETTINGS = [
     *_pick(
         "Walls and gasket", "SideWallThickness", "CornerRadius", "BaseEdge", "BaseEdgeSize", "LidEdge", "LidEdgeSize",
         "BottomThickness", "TopThickness", "GasketThickness", "LipHeight", "LipWidth",
-        TopThickness=dict(tip="Top thickness. Unless it is changed here, battery cases have 1.6 mm"),
+        TopThickness=dict(tip="Top thickness. Battery cases have 1.6 mm, unless another value than the usual 1.2 mm is set here"),
     ),
     *_pick(
         "Closure", "SnapEngagement", "TabWidth", "TabSpacing",
@@ -38,7 +38,7 @@ SETTINGS = [
     ),
     *_pick(
         LID_SCREWS, "LidScrewPlaces", "LidScrewDiameter", "LidScrewLength", "LidScrewHead", "LidScrewInto",
-        LidScrewPlaces=dict(tip="Where the screws of a lid are. Unless it is changed here, they are inside in battery cases"),
+        LidScrewPlaces=dict(tip="Where the screws of a lid are. In battery cases they are inside, unless another place than the usual one is set here"),
     ),
     *_pick(
         "Board and displays", "FastenWith", "BoardScrewDiameter", "HoldingScrewDiameter",

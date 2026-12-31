@@ -198,6 +198,7 @@ class SketchCase(CellCase, ShellCase):
         add("App::PropertyPlacement", "Frame", "Case", "Where the case stands. With a sketch it follows from that")
         for name in (face + "Plane" for face in faces.PLACES):
             add("App::PropertyPlacement", name, "Internal", "", HIDDEN)
+        add("App::PropertyString", "UsualConnections", "Internal", "The connections to go back to after a layout that does not have them", HIDDEN)
         add("App::PropertyVectorList", "KeepClear", "Internal", "Where the openings need room at the walls, see arrange.py", HIDDEN)
         add("App::PropertyStringList", "Unsuitable", "Internal", "Choices that the shape of the case has no sides for", HIDDEN)
 
@@ -247,10 +248,15 @@ class SketchCase(CellCase, ShellCase):
             obj.Layout = STACKED
         elif name == "Layout":
             # Without a tray there is nothing for the tabs to go through.
-            now = obj.Connections
+            now, before = obj.Connections, obj.UsualConnections
             choices = CONNECTIONS[1:] if obj.Layout in (ONE_LID, TWO_LIDS) else CONNECTIONS
             obj.Connections = choices
-            obj.Connections = now if now in choices else CHANNELS
+            if now not in choices:
+                obj.Connections, obj.UsualConnections = CHANNELS, now
+            elif before in choices and now == CHANNELS:  # as it was before a layout that had no such choice
+                obj.Connections, obj.UsualConnections = before, ""
+            else:
+                obj.Connections = now
 
     def has_channels(self, obj):
         """Whether wires run inside to the board."""
@@ -301,7 +307,12 @@ class SketchCase(CellCase, ShellCase):
         }
 
     def enabled(self, obj):
-        return {**super().enabled(obj), **dict.fromkeys(("CaseLength", "CaseWidth"), not obj.Outline)}
+        found = super().enabled(obj)
+        return {
+            **found,
+            "SnapEngagement": found["SnapEngagement"] or obj.Layout in (STACKED, TWO_LIDS),  # also for the tray or the other lid
+            **dict.fromkeys(("CaseLength", "CaseWidth"), not obj.Outline),
+        }
 
     def params(self, obj):
         shown = self.shown(obj)
@@ -381,7 +392,10 @@ class SketchCase(CellCase, ShellCase):
         # Known even if the case cannot be built, so that the panel tells what can be chosen instead.
         shape = Outline(drawing.outline) if drawing.outline else drawing.board and board_shape.shape_of(drawing.board)
         self.find_unsuitable(obj, shape)
-        params, result = self.compute(obj, drawing)
+        try:
+            params, result = self.compute(obj, drawing)
+        except (Part.OCCError, ZeroDivisionError) as exc:
+            raise CaseError(f"The case cannot be built with these sizes. Try values closer to the usual ones. ({exc})") from exc
         if not drawing.outline:
             self.find_unsuitable(obj, result.shape)
         if frame:  # otherwise the user can move it

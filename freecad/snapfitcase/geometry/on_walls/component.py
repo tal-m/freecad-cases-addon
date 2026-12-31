@@ -16,7 +16,7 @@ import Part
 from ..basics.mesh import triangles
 from ..basics.screws import counted, fastener
 from ..basics.snaps import GENTLE, length_for, percent, risk, strain
-from ..basics.solids import DOWN, FAR, UP, V, CaseError, block, cylinder, is_upright, lifted, need, round_up, turned, without, x_prism
+from ..basics.solids import DOWN, FAR, UP, V, CaseError, block, cylinder, is_upright, lifted, need, round_up, shifted, turned, without, x_prism
 from . import holders
 from .profile import Side
 from .walls import (
@@ -230,14 +230,19 @@ class Holder:
             solid = solid.mirror(V(), V(1, -1, 0).normalize())
         return solid if side.sign > 0 else solid.mirror(V(), V(0, 1, 0) if side.axis else V(1, 0, 0))
 
-    def stands_free(self, foot, tall, strict):
-        """Whether there is wall below a foot, a block, and nothing around what stands on it."""
+    def stands_free(self, foot, solid, strict, apart=None):
+        """Whether there is wall below a foot, a block, and nothing around what stands on it, which must not reach into the component.
+
+        strict: also around what is not over its foot, such as a slope; apart: whether to keep clear of other parts, if not the same"""
+        tall = solid if strict else solid.common(foot)
         box = foot.BoundBox
         inside = block(box.XMin, box.XMax, box.YMin, box.YMax, 0.3 * self.wall, 0.7 * self.wall)
         if not is_solid(self.body, inside) or any(q.intersect(tall.BoundBox) for q in self.clear):
             return False
         above = tall.common(block(-FAR, FAR, -FAR, FAR, self.wall + 0.05, FAR))
-        return not touch(self.body, above) and not (strict and any(touch(other, above) for _name, other in self.others))
+        apart = strict if apart is None else apart
+        others = [other for _name, other in self.others] if apart else []
+        return not any(touch(other, above) for other in (self.body, *others)) and not self.meets(solid, self.component)
 
     @staticmethod
     def around(side, target, width):
@@ -298,7 +303,7 @@ class Holder:
         half = arm.width / 2
         foot = block(a, b, arm.t - half, arm.t + half, 0, arm.end)
         foot = self.on_side(foot, arm.side)
-        return self.stands_free(foot, arm.solid if strict else arm.solid.common(foot), strict)
+        return self.stands_free(foot, arm.solid, strict)
 
     def targets(self, side):
         count = 1 if self.p.held == BRACKET else self.p.count or (2 if side.span > LONG else 1)
@@ -422,7 +427,7 @@ class Holder:
             length = max(held, shortest)
             solid = self.post(centre, around, length)
             foot = block(centre.x - around, centre.x + around, centre.y - around, centre.y + around, 0, self.wall + length)
-            return _Post(centre, t, held, solid) if self.stands_free(foot, solid if strict else solid.common(foot), strict) else None
+            return _Post(centre, t, held, solid) if self.stands_free(foot, solid, strict) else None
 
         axis, pairs = self.best(make)
         need(pairs, NO_ROOM.format("posts"))
@@ -436,7 +441,11 @@ class Holder:
         middle, along = (a + b) / 2, (b - a).normalize()
         bar = turned(holders.bracket(stand, distance, length, held, f, p.clearance), holders.standing(middle.x, middle.y, along))
         top = self.wall + length
-        self.adds += [(f"Post{i}", self.post(q, around, length)) for i, q in enumerate((a, b), 1)]
+        posts = [self.post(q, around, length) for q in (a, b)]
+        self.adds += [(f"Post{i}", post) for i, post in enumerate(posts, 1)]
+        step = along * (p.clearance + 0.5)
+        if not all(touch(post, shifted(self.component, way * step.x, way * step.y)) for post, way in zip(posts, (-1, 1), strict=True)):
+            self.warn("A post is only beside a corner of the component, so it may slide a little to that side.")
         self.cuts += [cylinder(q.x, q.y, top - deep, top + EPS, f.radius) for q in (a, b)]
         self.free.append(("The bracket", bar))
         self.result.bracket = turned(bar, self.inward)
@@ -496,7 +505,7 @@ class Holder:
             line, top = float(slack.max()) + clearance, max(float(touches), self.wall) + 1.5
             solid = x_prism([(line + root, root), (line + top, top), (line + top + self.thin, top), (line + top + self.thin, root)], low, high)
             foot = block(low, high, line + self.wall, line + top + self.thin, 0, top)
-        return solid if self.stands_free(foot or solid, solid if strict else solid.common(foot or solid), True) else None  # rather none than one that is in the way
+        return solid if self.stands_free(foot or solid, solid, strict, apart=True) else None  # rather none than one that is in the way
 
     def feet(self, axis):
         """What it rests on if there is a gap to the wall, below its edges on the sides with the snaps."""

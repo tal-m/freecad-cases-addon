@@ -53,8 +53,10 @@ It needs FreeCAD 26.3 and nothing else. There are no older files in use, so ther
 
 1. **Simple and robust before clever.** The fewest parts, no loose small ones without need, and tolerant fits.
 2. **Warn, don't refuse,** if something can be built but may be weak, stiff or leaky. Refuse only what cannot be built, and tell what would help.
-3. **Make it fit.** If a size is too small, use the smallest possible one and say so, instead of failing.
-4. **Zero means automatic** for sizes, counts and sides that the add-on can choose. The panel shows the choice beside the field.
+3. **Make it fit.** If a size is too small, use the smallest possible one and say so, instead of failing. That also goes for a size that is too large to work, such as a
+   lip that the lid could not open past.
+4. **Zero means automatic** for sizes, counts and sides that the add-on can choose. The panel shows the size, split and inside height of the case beside their fields, and
+   the number of fasteners and their hardware in its summary.
 5. **The user's shapes are kept.** The enclosed volume and the drawn openings stay as drawn; walls grow outward.
 6. **Symmetrical and parallel,** unless there is a good reason: batteries, supports, latches and hinges.
 7. **Nothing reaches into the case where contents may be,** and pockets that would collect dirt or water are avoided.
@@ -67,11 +69,13 @@ These hold for every part, on its bed side. n is the nozzle diameter and h the l
 - At most 45 degrees. What stands out from a wall has a 45 degree slope below it, or continues to the bed.
 - Flat roofs only as short bridges: over nuts, and over sunk socket heads. Those are made in steps of one layer that leave the
   screw hole open (`screws`). A slot that is open at the back is split so that each bridge is at most 5 mm.
-- Horizontal screw holes end in a 45 degree point, and nut pockets have a corner there, unless *Teardrop holes* is off.
+- Horizontal screw holes of latches and hinges end in a 45 degree point, and their nut pockets have a corner there, unless *Teardrop holes* is off. The small horizontal
+  holes of posts, jigs and clamps on walls are round.
 - A feature never relies on being near the bed, unless it always is.
 
 **Thickness**
-- No wall is thinner than one line. Two lines are wanted; a side wall below that gets a warning.
+- Two lines are wanted for a wall. A side wall below that gets a warning, also if it is below one line, but is built as asked.
+- A skin over an opening has at least one layer, or one line in a side wall, and the bars of a grill at least one line.
 - A lip on the rim is at least one line wide, and leaves at least one line of the lid's wall.
 
 **Bending parts** (`snaps`)
@@ -92,8 +96,8 @@ These hold for every part, on its bed side. n is the nozzle diameter and h the l
 - A lip on the inner edge of the base's rim keeps the ring in place, if the wall is wide enough.
 
 **Lip without a gasket** (`rim_lip`)
-- It is on the inner edge of the base's rim and goes into a recess in the lid. It is 1.2 mm high by default, at most two lines wide, and
-  ends 12 mm before a hinge's axis so that the lid can turn.
+- It is on the inner edge of the base's rim and goes into a recess in the lid. It is 1.2 mm high and two lines wide by default, and
+  ends 12 mm before a hinge's axis so that the lid can turn. With a hinge it is at most 5 mm high, or a sixth of the way from the hinge to the front.
 
 **Outside edges** (`edges`)
 - Fillets and chamfers around the bottom and top are made after everything else. They are limited so that about two lines are left between the edge and the
@@ -116,13 +120,15 @@ There is one kind of case object, `SketchCase`, with an optional outline, an opt
 |---|---|---|
 | Stacked | Board below, batteries in a tray above it, one lid | `sketch_case`, `tray*` |
 | Side by side, one lid | Board and batteries beside each other | `board_beside` |
-| Side by side, two lids | The same, with a lid for each | `board_beside` |
+| Side by side, separate battery lid | The same, with a lid for each | `board_beside` |
 | No batteries | Only the board, on the base or on the lid | `without_batteries` |
 | Batteries on the bottom | Batteries only, in an outline or in a box around them | `battery_case` |
 
 ### 5.3 Size
 
 - Without an outline the case is as small as its contents, closure and posts allow. *Total length*, *width* and *height* can make it larger.
+- Beside a board there is room for spacers and screw heads that reach over its edge, and below and above it for screw heads and nuts. In a given outline that is too small,
+  the first is an error; the distances below and above are raised, with a note.
 - A case around a board has the board's shape. If the batteries do not fit in that, it is a rectangle around both, with a note.
 - Heights are found by building: if a closure finds that the split is too low (`TooLow`), `fitted()` raises it by what is missing and
   builds again. So each closure states its needs in one place only.
@@ -131,7 +137,9 @@ There is one kind of case object, `SketchCase`, with an optional outline, an opt
 
 - 1 to 6 of one type, in series or in parallel. In series they alternate and are joined by double contacts.
 - Contact plates slide into slots from above. All of their sizes are parameters, with defaults by battery type. Only those for AAA and AA were measured.
-- Connections go through the floor as solder tabs, or as wires in channels to one hole, or are left to the user. Wires can always be laid in from above.
+- Connections go through the floor as solder tabs, or as wires in channels to one hole, or are left to the user. Wires can be laid in from
+  above, except the way to a board beside batteries with a lid of their own, which is a short tunnel.
+- Batteries without a nub get higher dimples, so that they reach the contact.
 - With curved sides the walls hold the batteries, without a lid.
 
 ### 5.5 The tray of a stacked case
@@ -150,7 +158,7 @@ apart from the combinations below.
 
 | Closure | How it holds | Hardware |
 |---|---|---|
-| Snap tabs | Teeth on a skirt inside the wall, all around | |
+| Snap tabs | Teeth on the lid's skirt, which goes around the outside of the base's wall. The case's size is given without the skirt | |
 | Separate clips | They slide on along the wall, with a self-locking wedge of 3 degrees | |
 | Hooks and latches | A hinge at the back, latches at the front | 2 screws and nuts for each latch, or 1 for a draw latch |
 | Hinge and spring catch | A straight spring outside | |
@@ -176,6 +184,7 @@ and stretches by about 0.25 mm past the screw, so it stays shut. All of them can
 | Combination | Why |
 |---|---|
 | Hinges and what is opposite them on a side that is not straight | They need a flat place; the choices are greyed out |
+| Closures that make the wall thicker, if the outline cannot be made longer there | Its shape would change |
 | Sliding lid or drawer if the outline gets narrower toward the exit | It could not come out |
 | A gasket with a sliding lid, a drawer or no lid | Nothing presses on it |
 | Clips, a sliding lid or a cover beside a separate battery lid | There is no room between the lids |
@@ -184,7 +193,7 @@ and stretches by about 0.25 mm past the screw, so it stays shut. All of them can
 ## 7. Features on walls
 
 These are features in the Body of a base or lid, on any flat outside wall, including the bottom and top. They measure the wall that is there, so they also work on
-walls that the user changed. `walls` has the slope below everything that stands on a wall.
+walls that the user changed. Which side of a wall is outside follows from the shape of the case, so the walls of a notch count as well. `walls` has the slope below everything that stands on a wall.
 
 ### 7.1 Openings (`cutouts`)
 
@@ -198,6 +207,7 @@ walls that the user changed. `walls` has the slope below everything that stands 
 - In a side wall a slot is a notch from the rim, so that it needs no bridge. The plug's flange slides into a channel behind it, and the closed case keeps it there. Nothing stands out.
 - In the bottom or top the plug clicks into a ring from inside.
 - The slot belongs to the base or to the lid, not to both, so that the gasket stays one ring.
+- It is an error if the plug or what holds it overlaps the base or lid, or if its slot cuts the part into pieces. Without a lid a note says that nothing holds the plug.
 - For a board, the long sides of the slot are close to it and have a ridge that presses on it.
 
 ### 7.3 Antenna jigs (`antenna_jig`, `antenna_snap`, `antenna_tuning`)
@@ -209,12 +219,13 @@ walls that the user changed. `walls` has the slope below everything that stands 
 
 ### 7.4 Component library (`library`, `presets`)
 
-- A component is a sketch in an ordinary FreeCAD file, with the settings of its openings as properties. The add-on has one file, and users can add their own. No component is written into the code.
+- A component is a sketch in an ordinary FreeCAD file, with the settings of its openings as properties. The add-on has one file, and users can add their own. Only the name of the one that is offered first is in the code.
 
 ### 7.5 Component holders (`component`, `profile`)
 
 - The input is a flat face of any solid, and a wall. The face goes on the wall, upright, at the place that is nearest to where the solid is.
 - It is held by two snaps, a fixed hook and a snap, or a bracket on two posts. Stops keep it from sliding.
+- Nothing of the holder reaches into the component, whatever its shape.
 - Snaps and stops only go where the component's side is even, and not at faces that the user selected to keep free.
 - If the snaps would be too short to bend, a note gives the gap to the wall that makes them long enough.
 
@@ -222,6 +233,7 @@ walls that the user changed. `walls` has the slope below everything that stands 
 
 - The smallest shell around any part or assembly that can be slid on along a direction: it never gets narrower toward the open end, and shoulders slope by at most 45 degrees (`hull`).
 - The entity is measured by its triangles, so that imported models which are not quite sound also work.
+  Only slots for snaps need a solid.
 - It is loose, held by friction ribs, or by snaps with optional hoods against rain. Snaps need a groove or an edge; the add-on can make a copy of the entity with slots for them.
 - A hat and a lip are optional. The cover prints upside down.
 
@@ -236,7 +248,7 @@ walls that the user changed. `walls` has the slope below everything that stands 
 ### 10.1 Objects
 
 ```
-Snap-fit case (assembly)
+Case, or Battery case (assembly)
 ├── Case parameters        SketchCase: all parameters, and the shapes of all parts
 ├── Base (Body)            PartFeature "BaseShell"; planes and outlines to sketch on; Openings, ComponentHolder; the user's own features
 ├── Lid, Gasket, Clip...   a Body for each part
@@ -248,14 +260,15 @@ Snap-fit case (assembly)
 - One object computes all shapes, and the features in the Bodies only pick up theirs. So the parts always fit each other.
 - Proxies have no state of their own. Everything is in properties, so that undo, copies and files work.
 - A Body cannot be empty. A part that is not used gets a small placeholder, is hidden and is not exported.
-- The class names and modules of the proxies are part of the file format: `SketchCase`, `RainCover`, `Openings`, `ComponentHolder`, `PartFeature`, `Drawn`, `OutlineSketch`, `Follower` and `LoosePart`.
+- The class names and modules of the proxies are part of the file format: `SketchCase`, `RainCover`, `Openings`, `ComponentHolder`, `ComponentCopy`, `PartFeature`, `Drawn`,
+  `OutlineSketch`, `Follower` and `LoosePart`.
 
 ### 10.2 Updates
 
 - A recompute cannot add or remove objects, and an object cannot depend on one that depends on it. `arrange.py` does both after a recompute: it matches clips,
   joints and loose bodies to the case, tells a case where its openings are, and tells an antenna about the rain cover around it.
   This is repeated while something changes, at most five times.
-- In the GUI this happens by itself. Scripts call `arrange.update(doc)`.
+- In the GUI this happens by itself, as a step of its own that is undone and redone together with the change before it. Scripts call `arrange.update(doc)`.
 - A property is only set if its value changes, so that this comes to an end.
 
 ### 10.3 Names of faces
@@ -267,6 +280,7 @@ Snap-fit case (assembly)
 ### 10.4 Parameters, panel and preferences
 
 - A `Parameter` holds the name, group, default, label, tip and limits, once. The properties, the panel and the preferences page are made from these.
+  Whole numbers keep within their limits everywhere, also in a formula.
 - Defaults that follow another parameter are formulas, which the user can change like any other.
 - The panel hides what has no effect and greys out choices that are not possible. It shows actual sizes beside the fields.
 - The user's own defaults are kept in FreeCAD's settings, only where they differ from the built-in ones. They apply to new objects.
@@ -304,7 +318,7 @@ geometry/                                         numbers and outlines in, solid
 | To add | Change |
 |---|---|
 | A parameter | A `Parameter` in the list of its object, and its field where the parameters of `geometry` are made. The panel and preferences follow |
-| A closure | Its name in `closures.CLOSURES` and `kind()`, a flag in `shell.Params`, and a module in `geometry/closures` that `outline_rim` or `outline_covers` calls. Then its names in `naming` |
+| A closure | Its name in `closures.CLOSURES` and `kind()`, a flag in `shell.Params`, and a module in `geometry/closures`. `enclosure.build()` calls it, or `outline_rim` if it makes a wall thicker, or `outline_covers` if the base is as high as the case. Then its names in `naming` |
 | A style of openings | `cutouts.STYLES`, and a method of its builder |
 | A component | A sketch in the library, no code |
 
@@ -315,6 +329,7 @@ Names say what something is for the user, comments why it is so.
 
 - `CaseError`: it cannot be built with these parameters. The object gets an error with the text, and keeps its last shapes.
   The text names the parameter and, where that is known, the least value that works.
+  If FreeCAD's geometry kernel fails, which happens with sizes that are far off, the text says so.
 - `TooLow`: a `CaseError` that tells how much height is missing. `fitted()` catches it and builds higher.
 - Warnings are texts in the result. They are shown in the panel, each on its own, and in the report view when they are new.
 - A `Note` is a warning of a common kind that the user can turn off in the preferences: a board that may tilt, a short sealing lip, stiff snaps, a thin wall, raised batteries,

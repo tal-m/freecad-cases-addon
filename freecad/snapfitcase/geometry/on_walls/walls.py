@@ -12,6 +12,7 @@ from ..basics.solids import FAR, UP, V, CaseError, cylinder, face_prism, need, p
 EPS = 0.01
 BITE, PLAY, WIDTH = 0.6, 0.1, 8.0  # usual snaps for loose parts: how far they reach over them, room below the teeth, and their width
 GUSSET = 1.0  # at the foot of a snap
+WITHIN_AT = 0.2, 0.3, 0.4, 0.5, 0.6  # of the height of a base: where its walls are looked at
 ROOT = 0.2  # how far snaps start inside the wall
 
 
@@ -73,6 +74,17 @@ def outside(shape, up, inset=EPS):
     if inset > EPS:
         face = grown(face, -inset)
     return shifted(face, 0, 0, (inset - 0.3) * up.z).extrude(up * FAR)
+
+
+def is_within(shape, point):
+    """Whether a point is, seen from above, inside the walls of a base, which may have a flange below and mounts above."""
+    box = shape.BoundBox
+    found = 0
+    for share in WITHIN_AT:
+        z = box.ZMin + share * box.ZLength
+        faces = [Part.Face(wire) for wire in shape.slice(UP, z) if wire.isClosed()]
+        found += any(face.isInside(V(point.x, point.y, z), 1e-6, True) for face in faces)
+    return found > len(WITHIN_AT) / 2
 
 
 def touch(a, b):

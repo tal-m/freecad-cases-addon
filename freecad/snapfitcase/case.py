@@ -15,6 +15,9 @@ from .geometry.basics.solids import DOWN, UP
 from .parameters import HIDDEN, READ_ONLY
 
 
+CASE_GONE = "The case that this belongs to is gone. Undo that, or delete the whole assembly."
+
+
 def is_a(obj, kind):
     """Whether an object is one of ours, with a Proxy of this class."""
     return isinstance(getattr(obj, "Proxy", None), kind)
@@ -124,7 +127,7 @@ class Case(Printable):
         for kind, names in (
             ("App::PropertyPlacement", ["ClipMotion", *(lid + "Motion" for lid in self.LIDS)]),
             ("App::PropertyPlacementList", ("ClipPlacements",)),
-            ("App::PropertyAngle", [lid + "Angle" for lid in self.LIDS]),
+            ("App::PropertyAngle", ["ClipAngle", *(lid + "Angle" for lid in self.LIDS)]),
             ("Part::PropertyPartShape", [part + "Shape" for part in (*self.PARTS, *self.MORE_SHAPES)]),
         ):
             for name in names:
@@ -148,7 +151,7 @@ class Case(Printable):
             setattr(obj, lid + "Angle", getattr(result, field_of(lid) + "_angle"))
         for name, value in zip(self.ACTUAL.values(), self.actual(result), strict=True):
             setattr(obj, name, value)
-        obj.ClipMotion = result.clip_motion
+        obj.ClipMotion, obj.ClipAngle = result.clip_motion, result.clip_angle
         obj.Hardware = result.hardware
         obj.TabStrainPercent = round(100 * result.strain, 2)
         keep_notes(obj, warnings + result.warnings)

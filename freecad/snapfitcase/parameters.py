@@ -34,8 +34,13 @@ class Parameter:
     def type(self):
         if self.kind:
             return self.kind
-        kinds = {list: "App::PropertyEnumeration", bool: "App::PropertyBool", int: "App::PropertyInteger", float: "App::PropertyLength"}
+        kinds = {list: "App::PropertyEnumeration", bool: "App::PropertyBool", int: "App::PropertyIntegerConstraint", float: "App::PropertyLength"}
         return kinds[type(self.default)]
+
+    @property
+    def lowest(self):
+        """Of a whole number."""
+        return self.default if self.least is None else self.least
 
     def but(self, **changes):
         return replace(self, **changes)
@@ -46,6 +51,8 @@ def add(obj, parameters):
         obj.addProperty(p.type, p.name, p.group, p.tip)
         if isinstance(p.default, list):
             setattr(obj, p.name, p.default)  # the choices
+        elif p.type == "App::PropertyIntegerConstraint":
+            setattr(obj, p.name, (p.default, p.lowest, p.most, 1))
         setattr(obj, p.name, preferences.default(p))
 
 

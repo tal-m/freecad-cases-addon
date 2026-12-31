@@ -891,12 +891,44 @@ def export():
     QtGui.QIcon(views.icon("ExportPrint")).pixmap(128, 128).save(os.path.join(os.environ["SHOTS"], "icon.png"))
 
 
+def undo():
+    """A change in the Data tab and the clips and joints that follow it are undone and redone together."""
+    Gui.activateWorkbench("CaseWorkbench")
+    doc = App.newDocument("Undo")
+    doc.UndoMode = 1
+    sk = doc.addObject("Sketcher::SketchObject", "Outline")
+    p = [App.Vector(*q) for q in ((0, 0), (80, 0), (80, 50), (0, 50))]
+    sk.addGeometry([Part.LineSegment(p[i], p[(i + 1) % 4]) for i in range(4)])
+    doc.recompute()
+    select_and_run(sk)
+    settle()
+    button(QtWidgets.QDialogButtonBox.Ok)
+    case, usual = doc.SketchCase, doc.SketchCase.Closure
+    clips = lambda: sum(o.TypeId == "App::Link" for o in doc.Objects)
+    steps = len(doc.UndoNames)
+    doc.openTransaction("Edit Closure")
+    case.Closure = "Separate clips"
+    doc.commitTransaction()
+    doc.recompute()
+    wait(800)
+    many = clips()
+    expect(many == case.TabCount - 1 and len(doc.UndoNames) == steps + 2, f"the clips follow: {many}, {doc.UndoNames}")
+    for round_ in (1, 2):
+        Gui.runCommand("Std_Undo")
+        wait(1000)
+        expect(case.Closure == usual and clips() == 0 and len(doc.UndoNames) == steps, f"undone at once: {case.Closure}, {clips()}, {doc.UndoNames}")
+        expect(len(doc.RedoNames) == 2 and all(o.isValid() for o in doc.Objects), f"can be redone: {doc.RedoNames}")
+        Gui.runCommand("Std_Redo")
+        wait(1000)
+        expect(case.Closure == "Separate clips" and clips() == many and not doc.RedoNames, f"redone at once: {case.Closure}, {clips()}, {doc.RedoNames}")
+
+
 def main():
     faulthandler.dump_traceback_later(150, file=log)
     for title in ("Contacts", "Printing"):  # which are folded away at first
         App.ParamGet("User parameter:BaseApp/Preferences/Mod/SnapFitCase/FoldedSections").SetBool(title, False)
     try:
-        {"batteries": battery_cases, "closures": battery_closures, "outline": outline_closures, "sketches": sketches, "boards": board_cases, "openings": cut_open, "defaults": defaults, "presets": ready_made, "covers": rain_covers, "holders": holders, "export": export}.get(os.environ.get("PART"), run)()
+        {"batteries": battery_cases, "closures": battery_closures, "outline": outline_closures, "sketches": sketches, "boards": board_cases, "openings": cut_open, "defaults": defaults, "presets": ready_made, "covers": rain_covers, "holders": holders, "export": export, "undo": undo}.get(os.environ.get("PART"), run)()
     except Exception:
         say("FAIL crashed\n" + traceback.format_exc())
     faulthandler.cancel_dump_traceback_later()

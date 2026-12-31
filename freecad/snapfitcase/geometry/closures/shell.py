@@ -165,6 +165,7 @@ class Result:
     lid_motion: object = field(default_factory=App.Placement)
     lid_angle: float = 0.0  # largest opening angle of a hinged lid
     clip_motion: object = field(default_factory=App.Placement)  # in the clip's own frame
+    clip_angle: float = 100.0  # how far a latch turns
     hardware: str = ""
     strain: float = 0.0
     bend: float = 0.0  # how far snap tabs or springs flex
@@ -174,6 +175,11 @@ class Result:
         """found: how many of the fasteners there are.  wanted: zero for any number"""
         if found < wanted:
             self.warnings.append(f"Only {found} of {wanted} {what} fit.")
+
+    def note_alone(self, wanted, what):
+        """What to tell if one was asked for of what holds a lid that lies loose."""
+        if wanted == 1:
+            self.warnings.append(f"There are two {what}, because one alone would not hold the lid.")
 
     def note_least(self, what, wanted, least, why):
         """What to tell if a size, zero for any, is less than possible."""
@@ -230,8 +236,7 @@ def tabs_around(outline, p, result, what, advice, max_sag, margin, reach, slide=
     """The Tabs of a lid that is held all around by `what`, at the outline's side walls; see place_tabs()."""
     tabs, balanced = place_tabs(outline.at(p.side), p.tab_width, p.tab_spacing, max_sag, margin, reach, slide, max(2, p.count) if p.count else 0)
     need(len(tabs) >= 2, f"Could not find two places {advice}")
-    if p.count == 1:
-        result.warnings.append(f"There are two {what}, because one alone would not hold the lid.")
+    result.note_alone(p.count, what)
     result.note_count(len(tabs), p.count, what)
     if not balanced:
         result.warnings.append(f"The {what} are bunched on one side of the case; try narrower tabs.")

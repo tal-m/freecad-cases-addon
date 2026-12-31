@@ -7,10 +7,10 @@ Posts in the lid are built as if the lid were a base, and then turned over: its 
 from dataclasses import replace
 
 from ..basics.outline import rect_around
-from ..basics.solids import UP, V, finished, need
+from ..basics.solids import UP, V, finished, need, round_up
 from ..closures import enclosure
 from ..closures.hinges import touches_as_it_opens
-from .board_parts import BESIDE_BOARD, contents, edge_notes, hardware, length_notes, post, post_holes, space_for_posts
+from .board_parts import BESIDE_HEAD, beside_board, beyond_edge, contents, edge_notes, hardware, length_notes, post, post_holes, space_for_posts
 from .board_shape import room_around, to_edge
 from .boards import POSTS, Fixing
 from .heights import base_and_lid
@@ -24,14 +24,16 @@ def build(drawing, p, result):
     """The result; its height above the floor to the board, if that is on the lid, may be more than asked for."""
     p = replace(p, route=POSTS, holder=0.0)
     need(not p.on_lid or not (p.shell.sideways or p.shell.lidless), "Only a lid that lifts or turns can carry the board; choose another closure.")
+    p = _room_for_heads(drawing.holes, p, result)
     seen = _from_the_lid(p) if p.on_lid else p  # as the posts see it
     result.fixings = [Fixing(hole, seen) for hole in drawing.holes]
     shell = p.shell
-    result.shape = room_around(drawing, p, shell.clearance + BESIDE_BOARD)
+    beside = beside_board(shell.clearance, beyond_edge(drawing.board, result.fixings) if drawing.board else [])
+    result.shape = room_around(drawing, p, beside)
     if result.shape:
         result.inside = result.shape.bounds
     else:
-        result.inside, shell = enclosure.sized(rect_around(drawing.board).around(shell.clearance + BESIDE_BOARD), shell, p.length_total, p.width_total)
+        result.inside, shell = enclosure.sized(rect_around(drawing.board).around(beside), shell, p.length_total, p.width_total)
 
     high = max(p.under, p.height_total - enclosure.height(replace(shell, total_height=0.0)))
     low = high - p.above - p.thickness if p.on_lid else p.below  # of the board
@@ -50,6 +52,18 @@ def build(drawing, p, result):
         result.warnings.append(f"The inside is {result.shell.total_height:.4g} mm high instead of {high:.4g} mm, to make room for the closure.")
     result.hardware = hardware(result.fixings, for_lid)
     return p
+
+
+def _room_for_heads(holes, p, result):
+    """The parameters with room for the screws' heads on the other side of the board, if the case is not high enough for it anyway."""
+    heads = [Fixing(hole, _from_the_lid(p) if p.on_lid else p).head_height for hole in holes]
+    least = round_up(max((high + BESIDE_HEAD for high in heads), default=0.0), 10)
+    free, name = ("below", "Board to bottom") if p.on_lid else ("above", "Board to lid")
+    given = p.height_total - enclosure.height(replace(p.shell, total_height=0.0)) - p.under
+    if getattr(p, free) + max(0.0, given) >= least - 1e-6:
+        return p
+    result.note_least(name, getattr(p, free), least, "for the screw heads")
+    return replace(p, **{free: least})
 
 
 def _add_posts(board, p, seen, result):
@@ -83,9 +97,5 @@ def _heads_at_walls(result):
 
 
 def _notes(p, result):
-    head, free = max(f.head_height for f in result.fixings), p.below if p.on_lid else p.above
-    if head + 0.3 > free + 1e-6:
-        other = "bottom" if p.on_lid else "lid"
-        yield f"The screw heads are {head:.3g} mm high, too much for the {free:g} mm between the board and the {other}."
     if p.on_lid and p.shell.hooks and touches_as_it_opens(result, result.contents, result.base, STEPS):
         yield "The board touches the base while the lid opens; use a lower split height, or more height below the board."

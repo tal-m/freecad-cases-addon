@@ -4,7 +4,8 @@
 import FreeCAD as App
 
 from . import joints
-from .case import Proxy, in_words
+from .case import CASE_GONE, Proxy, in_words, without_number
+from .geometry.basics.solids import need
 from .parameters import READ_ONLY
 
 COLOURS = {
@@ -30,6 +31,7 @@ class _Part(Proxy):
         obj.Case, obj.Part = case, part
 
     def execute(self, obj):
+        need(obj.Case, CASE_GONE)
         obj.Shape = getattr(obj.Case, obj.Part + "Shape").copy()
 
 
@@ -46,7 +48,7 @@ class PartFeature(_Part):
         case, body = obj.Case, obj.getParentGeoFeatureGroup()
         name = case.Proxy.clip_name(case) if obj.Part == "Clip" else None
         # The same body holds clips or latches; keep its name right unless the user renamed it.
-        if name and body is not None and body.Label in joints.CLIP_NAMES and body.Label != name:
+        if name and body is not None and without_number(body.Label) in joints.CLIP_NAMES and without_number(body.Label) != name:
             body.Label = name
         follow_use(obj, body, case.Proxy.uses(case, obj.Part))
         joints.close(case, obj.Part)

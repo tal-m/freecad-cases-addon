@@ -8,7 +8,6 @@ import FreeCAD as App
 from .case import in_words
 from .parameters import HIDDEN, number, put
 
-LATCH_ANGLE = 100.0  # how far a latch turns before it meets the lid
 REVOLUTE, SLIDER = "Revolute", "Slider"
 CLIP_NAMES = ("Clip", "Latch")
 
@@ -71,7 +70,7 @@ def close(case, part):
         if i in found.clips:
             put(found.clips[i], "Placement", case.Frame * placement)
         if ("Clip", i) in joints:
-            _set(joints["Clip", i], latches, placement, case.ClipMotion, LATCH_ANGLE)
+            _set(joints["Clip", i], latches, placement, case.ClipMotion, number(case.ClipAngle))
 
 
 def add_moving(group, name, part, index, body1, body2):

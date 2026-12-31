@@ -91,10 +91,11 @@ class Layout:
         rail = min(max(2 * n, 0.8), room)
         if rail < n - 1e-6:
             rail = n
-            warnings.append(
-                "The dimples are low, so a flat-topped battery may touch the plastic before the contact; "
-                f"{round_up(n + slot + 0.05 - p.nub):.2f} mm or more would clear it."
-            )
+            least = f"a dimple height of {round_up(n + slot + 0.05 - p.nub):.2f} mm"
+            if p.nub:
+                warnings.append(f"The dimples are low, so a battery with a shorter nub may touch the plastic before the contact; {least} would clear it.")
+            else:
+                warnings.append(f"The dimples are so low that the batteries touch the plastic before the contact; they need {least}, or a nub.")
         self.rail = self.front - rail  # the rails' other side
         free = p.plate_width / 2
         if p.count > 1 and not p.parallel:

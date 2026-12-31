@@ -10,10 +10,12 @@ import math
 import FreeCAD as App
 
 from ..basics.notes import STIFF, Note
-from ..basics.snaps import MAX_STRAIN, TARGET_STRAIN, percent
-from ..basics.solids import V, finished, need_split, need_total, placed, turned, upside_down, wall_prism, wall_rod
+from ..basics.snaps import TARGET_STRAIN, percent, risk
+from ..basics.solids import UP, V, finished, need, need_split, need_total, placed, turned, upside_down, wall_prism, wall_rod
 from . import draw_latch, pivots
 from .shell import gasket_room, join, ridge, ridge_groove, ridge_profile
+
+LEAST_ENGAGEMENT = 0.15
 
 
 class Sizes(pivots.Pivot):
@@ -81,6 +83,7 @@ def build(outline, p, result, blanks, side, hinge):
     if p.draw_latch:
         draw_latch.build(outline, p, result, blanks, side, hinge)
         return
+    need(p.engagement >= LEAST_ENGAGEMENT, f"Snap engagement must be at least {LEAST_ENGAGEMENT:g} mm for latches.")
     z = Sizes(p)
     pivots.check(p, z, result, "latches")
     level = p.parting - p.latch_drop
@@ -118,8 +121,19 @@ def build(outline, p, result, blanks, side, hinge):
     result.clip_placements = [t.placement * App.Placement(V(0, 0, level), stand) * to_print for t in latches]
     pivot = App.Placement(V(0, 0, level), stand) * App.Placement(V(0, -z.out, rise), App.Rotation(V(0, 1, 0), -90))
     result.clip_motion = result.clip_placements[0].inverse() * latches[0].placement * pivot
+    result.clip_angle = _opening_angle(result)
     # Those of the hinge are the same size
     result.hardware = pivots.hardware(p, 2 * len(latches) + (len(result.hooks) if p.pins else 0))
+
+
+def _opening_angle(result):
+    """How far a latch turns before it meets the part that it hangs on, or the other one."""
+    at = result.clip_placements[0]
+    for angle in range(100, 0, -10):
+        latch = turned(result.clip, at * result.clip_motion * App.Placement(V(), App.Rotation(UP, angle)) * result.clip_motion.inverse())
+        if all(latch.common(part).Volume < 0.02 for part in (result.lid, result.base)):
+            return float(angle)
+    return 0.0
 
 
 def _rise_and_tail(p, z, level, result):
@@ -146,8 +160,9 @@ def _rise_and_tail(p, z, level, result):
                 f"{'lower' if p.latch_on_base else 'raise'} the split height or use smaller screws."
             )
     result.strain = z.strain(rise)
-    if result.strain > MAX_STRAIN:
-        text = f"The latches are short and stiff {percent(result.strain)} and may wear; use smaller screws, a lower snap engagement or a taller case."
+    danger = risk(result.strain)
+    if danger:
+        text = f"The latches are short and stiff, and {danger} {percent(result.strain)}; use smaller screws, a lower snap engagement or a taller case."
         result.warnings.append(Note(STIFF, text))
     return rise, tail
 

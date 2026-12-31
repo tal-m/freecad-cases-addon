@@ -66,8 +66,10 @@ def least_front(p):
     return 2 * BESIDE + 8 if p.inside_snap or p.inside_spring or p.outside_snap else 0.0
 
 
-def sides(outline, p):
-    """Directions, in degrees, of the sides that can have the hinge; the longest first."""
+def sides(outline, p, stretched=True):
+    """Directions, in degrees, of the sides that can have the hinge; the longest first.
+
+    stretched: whether only those where the outline can be made longer, for the thicker walls"""
     face = outline.at(p.side)
     front, back = rooms(p)
     found = []
@@ -75,7 +77,7 @@ def sides(outline, p):
         seen = outline.turned(_to_back(angle))
         flat, points = seen.flat(back=False) or (0, 0), points_around(seen.face)
         stretches = all(by <= 0 or stretching_line(points, sign) is not None for by, sign in ((front, -1), (back, 1)))
-        if flat[1] - flat[0] >= least_front(p) - 1e-6 and stretches:
+        if flat[1] - flat[0] >= least_front(p) - 1e-6 and (stretches or not stretched):
             found.append(angle)
     return found
 
@@ -91,6 +93,11 @@ def build(outline, p):
         usable = sides(outline, p)
         least = least_front(p)
         opposite = f", with a straight wall of at least {least:.0f} mm opposite" if least else ""
+        need(
+            usable or not sides(outline, p, stretched=False),
+            "This closure needs thicker walls at the hinge or opposite it, but this outline cannot be made longer there without changing its shape. "
+            "Choose another hinge style or closure.",
+        )
         need(usable, f"This closure needs a straight side for the hinge{opposite}; this outline has none.")
         angle = usable[p.hinge_side % len(usable)]
     to = _to_back(angle)

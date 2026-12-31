@@ -44,13 +44,13 @@ def tab_length(thickness, bend, room, least=2.0):
     return max(least, min(room, length_for(thickness, bend)))
 
 
-def note_bending(result, thickness, bend, length, factor=CANTILEVER, advice="A lower snap engagement or another closure helps."):
-    """Record how far a tab bends, with a warning if that is too much."""
+def note_bending(result, thickness, bend, length, factor=CANTILEVER, advice="A lower snap engagement or another closure helps.", what="snap tabs"):
+    """Record how far a tab bends, with a warning if that is too much.  what: it is part of"""
     result.bend = bend
     result.strain = strain(thickness, bend, length, factor)
     danger = risk(result.strain)
     if danger:
-        text = f"The snap tabs are {length:.1f} mm long, bend {bend:.1f} mm and {danger} {percent(result.strain)}. {advice}"
+        text = f"The {what} are {length:.1f} mm long, bend {bend:.1f} mm and {danger} {percent(result.strain)}. {advice}"
         result.warnings.append(Note(STIFF, text))
 
 

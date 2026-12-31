@@ -64,7 +64,7 @@ def need_insert(d, hole):
 
 
 def need_screw(d):
-    need(1.5 <= d <= 6, "Screw diameter must be between 1.5 and 6 mm.")
+    need(SIZES[0] <= d <= SIZES[-1], f"Screw diameter must be between {SIZES[0]:g} and {SIZES[-1]:g} mm.")
 
 
 def around_insert(hole, nozzle):

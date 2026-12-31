@@ -10,7 +10,7 @@ from ..basics.notes import SCREWS, Note
 from ..basics.outline import Outline
 from ..basics.screws import BEYOND, LENGTHS, bridged_hole, counted, nut_from_side
 from ..basics.solids import FAR, UP, V, cylinder, on_slope, round_up, shifted, solid_on
-from .board_shape import filled, to_edge
+from .board_shape import filled, to_edge, to_wire
 from .boards import NUT_BELOW, POSTS, SIDES, THROUGH, Wall
 
 
@@ -20,7 +20,18 @@ from .boards import NUT_BELOW, POSTS, SIDES, THROUGH, Wall
 
 
 BESIDE_BOARD = 0.35  # room beside a board without a tray, more than the clearance
+BESIDE_HEAD = 0.3  # between a screw's head or end and the bottom or lid
 BESIDE = 3.0  # a post this close to a wall can hang on it
+
+
+def beside_board(clearance, beyond):
+    """How far the walls are from a board.  beyond: how far each spacer or screw head reaches beyond its edge"""
+    return clearance + max([BESIDE_BOARD, *beyond])
+
+
+def beyond_edge(board, fixings):
+    """For beside_board(): at any side of the board."""
+    return [f.widest - to_wire(f.hole, board) for f in fixings]
 
 
 def _walls(f, room):
@@ -143,20 +154,12 @@ def length_notes(p, fixings):
             break
 
 
-def beneath_note(p, fixings):
-    tallest = max((f.beneath for f in fixings), default=0.0)
-    if not tallest or p.below >= tallest + 0.3 - 1e-6:
-        return None
-    what = f"screws and nuts stick out {tallest:.3g} mm below the board" if p.route == NUT_BELOW else f"screw heads are {tallest:.3g} mm high"
-    return f"The {what}, too much for the {p.below:g} mm between the board and the bottom."
-
-
 def edge_notes(p, board, fixings, room):
     """room: Rect or Outline of the room for the board."""
     if p.shell.gasket > 0 and p.route == THROUGH:
         yield "The screw holes in the bottom are not sealed."
     for f in fixings:
-        if Part.Vertex(f.hole.x, f.hole.y, 0).distToShape(board)[0] < max(f.head / 2, f.outer) - 1e-6:
+        if to_wire(f.hole, board) < max(f.head / 2, f.outer) - 1e-6:
             yield f"The screw head or spacer at {f.hole} reaches beyond the board's outline."
             break
     for f in fixings:

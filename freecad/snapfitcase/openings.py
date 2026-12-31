@@ -7,6 +7,7 @@ its own, and so is the seal below a jig."""
 import FreeCAD as App
 
 from . import parameters, source
+from .case import CASE_GONE
 from .geometry.basics.solids import need
 from .geometry.on_walls import antenna_jig, antenna_tuning, cutouts
 from .geometry.on_walls.cutouts import (
@@ -149,6 +150,8 @@ class Openings(WallFeature):
         obj.Sketch = sketch
 
     def execute(self, obj):
+        need(obj.Case, CASE_GONE)
+        need(obj.Sketch, "The sketch with the shapes is gone. Choose another one, or delete these openings.")
         shape, wires = obj.BaseFeature.Shape, obj.Sketch.Shape.Wires
         need(wires and all(w.isClosed() for w in wires), "The sketch may only have closed shapes.")
         params = cutouts.Params(
@@ -165,9 +168,11 @@ class Openings(WallFeature):
             **(_antenna(obj) if obj.CirclesAre == ANTENNA else {}),
             turn=obj.JigAngle.Value,
         )
-        cutter = cutouts.Cutter(shape, wires, outward(obj, obj.Sketch.Placement), up_of(obj), params, others(obj))
+        cutter = cutouts.Cutter(shape, wires, outward(obj, obj.Sketch.Placement, wires[0].BoundBox.Center), up_of(obj), params, others(obj))
         self.keep_room(obj, cutter.rooms())  # even if there is something in the way, as that may then move
         result = cutter.run()
+        if obj.Style == PLUG and cutter.upright and not obj.Case.Proxy.uses(obj.Case, "Lid"):
+            result.warnings.append("Without a lid nothing holds the plug in its slot, so it can come out upward.")
         names = _wire_names(obj.Sketch, wires)
         spots = [Anchor(f"{obj.Name}_{names[i]}", *place) for i, *place in result.spots]
         self.store(obj, result, spots, {BRACKET: result.bracket, SEAL: result.seal}, result.top)

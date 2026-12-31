@@ -9,7 +9,7 @@ import Part
 from helpers import expect, moved, run_parts, steep, tub
 
 from freecad.snapfitcase.geometry.basics import screws
-from freecad.snapfitcase.geometry.basics.solids import CaseError
+from freecad.snapfitcase.geometry.basics.solids import CaseError, block
 from freecad.snapfitcase.geometry.on_walls import antenna_jig, antenna_tuning, grill
 from freecad.snapfitcase.geometry.on_walls import cutouts as op
 
@@ -485,6 +485,13 @@ def plugs():
             expect(False, f"should refuse: {text}")
         except CaseError as exc:
             expect(text in str(exc), f"refuses: {exc}")
+    for name, refused in (("lid", True), ("board", False)):  # what is there cannot move away, or can
+        behind = block(L / 2 - 5, L / 2 + 5, 2.5, 9, H - 14, H - 11)
+        try:
+            r = op.build(body, placed([rect(20, 1.6, 0, 14)], at), at, V(0, 0, 1), op.Params(style=op.PLUG), [(name, behind)])
+            expect(not refused and any(name in text for text in r.warnings), f"only a note about the {name} {r.warnings}")
+        except CaseError as exc:
+            expect(refused and name in str(exc), f"refuses a plug that runs into the {name}: {exc}")
 
 
 def flat_plugs():

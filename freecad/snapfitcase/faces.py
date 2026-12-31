@@ -3,8 +3,8 @@
 
 import FreeCAD as App
 
-from .case import Proxy
-from .geometry.basics.solids import V
+from .case import CASE_GONE, Proxy
+from .geometry.basics.solids import V, need
 
 PLACES = {"Bottom": "Base", "Front": "Base", "Back": "Base", "Left": "Base", "Right": "Base", "Top": "Lid"}
 
@@ -24,6 +24,7 @@ class OutlineSketch(Proxy):
         obj.Case, obj.CaseFace = case, face
 
     def execute(self, obj):
+        need(obj.Case, CASE_GONE)
         wanted = obj.Case.Proxy.lines_on(obj.Case, obj.CaseFace)
         names, shapes = list(obj.LineNames), obj.Geometry
         for i in reversed(range(len(names))):

@@ -83,10 +83,15 @@ def filled(room, by, low, high):
     return block(r.x0, r.x1, r.y0, r.y1, low, high)
 
 
+def to_wire(hole, wire):
+    """How far a hole is from a wire around it."""
+    return Part.Vertex(hole.x, hole.y, 0).distToShape(wire)[0]
+
+
 def to_edge(hole, room):
     """How far a hole is from the edge of a room, which is a Rect or an Outline."""
     if isinstance(room, Outline):
-        return Part.Vertex(hole.x, hole.y, 0).distToShape(room.face.OuterWire)[0]
+        return to_wire(hole, room.face.OuterWire)
     return min(hole.x - room.x0, room.x1 - hole.x, hole.y - room.y0, room.y1 - hole.y)
 
 

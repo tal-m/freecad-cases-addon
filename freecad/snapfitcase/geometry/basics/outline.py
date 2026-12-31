@@ -372,8 +372,10 @@ class Rect:
         return Rect(self.x0 - left, self.x1 + right, self.y0 - front, self.y1 + back)
 
     def turned(self, placement):
-        a, b = placement.multVec(V(self.x0, self.y0)), placement.multVec(V(self.x1, self.y1))
-        return Rect(min(a.x, b.x), max(a.x, b.x), min(a.y, b.y), max(a.y, b.y))
+        """The upright Rect around it when it is turned."""
+        corners = [placement.multVec(V(x, y)) for x in (self.x0, self.x1) for y in (self.y0, self.y1)]
+        x, y = [q.x for q in corners], [q.y for q in corners]
+        return Rect(min(x), max(x), min(y), max(y))
 
     def at_least(self, wide=0.0, high=0.0):
         return Rect(*_widened(self.x0, self.x1, wide), *_widened(self.y0, self.y1, high))

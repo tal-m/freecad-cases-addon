@@ -10,7 +10,7 @@ CUSTOM = "Custom"
 SERIES, PARALLEL = WIRING = ["Series", "Parallel"]
 THROUGH_FLOOR, CHANNELS, UNWIRED = CONNECTIONS = ["Tabs through the floor", "Wire channels", "No contact wiring"]
 
-_AA = contact_defaults(BATTERIES["AA"][0])
+_AA = contact_defaults(BATTERIES["AA"][0], NUBS["AA"])
 # Property, field of BatteryParams and contact_defaults(), label, tip
 _CONTACT_SIZES = [
     ("ContactWidth", "width", "Contact width", "Width of a single contact"),
@@ -95,11 +95,12 @@ FORMULAS = {
 def usual_sizes(kind):
     """{parameter: value} for a battery type."""
     diameter, length = BATTERIES[kind]
-    usual = contact_defaults(diameter)
+    nub = NUBS.get(kind, 0.0)
+    usual = contact_defaults(diameter, nub)
     return {
         "BatteryDiameter": diameter,
         "BatteryLength": length,
-        "NubHeight": NUBS.get(kind, 0.0),
+        "NubHeight": nub,
         "SpringFitted": round(usual["solid"] + 0.4 * (usual["spring"] - usual["solid"]), 2),
         **{name: usual[key] for name, key, _label, _tip in _CONTACT_SIZES},
     }

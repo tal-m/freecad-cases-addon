@@ -23,14 +23,14 @@ from ..basics.outline import Outline, Rect, rect_around
 from ..basics.screws import BEYOND, LENGTHS, SHELF, counted
 from ..basics.snaps import tooth
 from ..basics.solids import (
-    FAR, UP, V, CaseError, cylinder, finished, fused, need, need_not_negative, need_positive, on_slope, placeholder, thin_wall, without,
+    FAR, UP, V, CaseError, cylinder, finished, fused, need, need_not_negative, need_positive, on_slope, placeholder, round_up, thin_wall, without,
 )
 from ..closures import enclosure
 from ..closures.hinges import touches_as_it_opens
 from . import battery_case, battery_inside, board_beside, board_faces, board_shape, tray, tray_place, tray_shape, without_batteries
 from .battery_layout import Layout
-from .board_parts import beneath_note, contents, edge_notes, hardware, length_notes, post, post_holes
-from .boards import ALONE, LYING, STACKED, THROUGH, TWO_LIDS, UNIT, BoardResult, Fixing
+from .board_parts import BESIDE_HEAD, beside_board, beyond_edge, contents, edge_notes, hardware, length_notes, post, post_holes
+from .boards import ALONE, LYING, NUT_BELOW, STACKED, THROUGH, TWO_LIDS, UNIT, BoardResult, Fixing
 from .heights import base_and_lid
 
 BEHIND = 2.0  # room behind an opening
@@ -58,6 +58,9 @@ def build(drawing, p):
     if not result.size:
         whole = enclosure.outside(result.room, result.shell)
         result.size = whole.wide, whole.high, enclosure.height(result.shell)
+    if not drawing.outline:
+        for name, wanted, least in (("length", p.length_total, result.size[0]), ("width", p.width_total, result.size[1])):
+            result.note_least(f"The case {name}", wanted, least, "for what is inside and the closure")
     result.faces = board_faces.faces(drawing, p, result)
 
     ears = result.ears(p.shell.slots_inside) if p.shell.hooks else []
@@ -77,7 +80,7 @@ def _check(drawing, p, result):
         Holding_screw_diameter=p.holder, Screw_diameter=p.screw,
         Nut_clearance=p.shell.nut_clearance,
     )
-    need(p.floor >= 2 * p.shell.layer - 1e-6, "Tray thickness must be at least two layers.")
+    need(p.layout != STACKED or p.floor >= 2 * p.shell.layer - 1e-6, "Tray thickness must be at least two layers.")
     if p.layout == TWO_LIDS:
         need(not drawing.outline, "With a separate battery lid the case is made of two boxes, so it cannot follow an outline.")
         need(board_beside.fits_beside_lid(p.shell), "There is no room for this closure between the two lids; choose another one.")
@@ -100,6 +103,12 @@ def _stacked(drawing, p, result):
     p = replace(p, cells=p.cells.within(shell, side=thin_wall(shell.nozzle), bottom=p.floor, floor=p.floor))
     lay = Layout(p.cells, result.warnings)
     fixings = [Fixing(hole, p) for hole in drawing.holes]
+    least = round_up(max((f.beneath + BESIDE_HEAD for f in fixings if f.beneath), default=0.0), 10)
+    if p.below < least - 1e-6:
+        what = "screws and nuts" if p.route == NUT_BELOW else "screw heads"
+        result.note_least("Board to bottom", p.below, least, f"for the {what} below the board")
+        p = replace(p, below=least)
+        fixings = [Fixing(hole, p) for hole in drawing.holes]
     result.cells, result.layout, result.fixings = p.cells, lay, fixings
 
     sizes = tray_place.Sizes(p)
@@ -157,9 +166,15 @@ def _in_shape(drawing, p, sizes, lay, result):
     That is so around a rectangular board, or if the batteries do not fit inside the shape of the board."""
     fixings, given = result.fixings, drawing.outline is not None
     beside = sizes.beside
-    if p.in_one and not given:
+    if not given:
         board = board_shape.shape_of(drawing.board)
-        beside += tray_shape.MAX_SAG if board and board.curved else 0.0
+        beside += tray_shape.MAX_SAG if p.in_one and board and board.curved else 0.0
+        beside = max(beside, beside_board(sizes.clear, beyond_edge(drawing.board, fixings)))
+    else:
+        for f in fixings:
+            missing = f.widest + sizes.clear - board_shape.to_wire(f.hole, drawing.outline)
+            what = "smaller spacers or " if f.outer > f.head / 2 else ""
+            need(missing <= 1e-6, f"What is around the screw at {f.hole} does not fit beside the wall. Use {what}an outline that is {round_up(missing, 10):.1f} mm larger there.")
     try:
         hollow = board_shape.room_around(drawing, p, beside)
         if not hollow:
@@ -310,7 +325,6 @@ def _advise(p, board, place, result):
     notes = [
         _raised_note(p, place, result.raised),
         *length_notes(p, result.fixings),
-        beneath_note(p, result.fixings),
         *edge_notes(p, board, result.fixings, result.room),
         _tab_note(p, result),
     ]

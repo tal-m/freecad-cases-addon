@@ -23,7 +23,7 @@ from ..basics.solids import UP, V, CaseError, block, finished, from_middle, need
 from ..closures import enclosure
 from . import battery_case, battery_inside
 from .battery_layout import Layout
-from .board_parts import BESIDE_BOARD, beneath_note, contents, edge_notes, hardware, length_notes, post, post_holes, space_for_posts
+from .board_parts import beside_board, beyond_edge, contents, edge_notes, hardware, length_notes, post, post_holes, space_for_posts
 from .board_shape import filled, nearest_place, room_around
 from .boards import LYING, ONE_LID, POSTS, SIDES, BoardResult, Drawing, Fixing
 from .heights import base_and_lid
@@ -100,7 +100,7 @@ def build(drawing, p, result):
     result.contacts = battery_inside.needed(made.cells, made.lay)
     result.contents = contents(p, drawing.board, battery_inside.contents(made.cells, made.lay), result.fixings, result)
     result.hardware = hardware(result.fixings, *needs)
-    notes = [*length_notes(p, result.fixings), beneath_note(p, result.fixings), *edge_notes(p, drawing.board, result.fixings, made.compartment)]
+    notes = [*length_notes(p, result.fixings), *edge_notes(p, drawing.board, result.fixings, made.compartment)]
     result.warnings += [note for note in notes if note]
     return p
 
@@ -126,7 +126,7 @@ class _Beside:
     def __init__(self, p, spot, drawing, fixings):
         self.p, self.spot, self.drawing, self.fixings, self.shell = p, spot, drawing, fixings, p.shell
         self.cells = p.cells
-        self.board = self.room = rect_around(drawing.board).around(p.shell.clearance + BESIDE_BOARD)
+        self.board = self.room = rect_around(drawing.board).around(beside_board(p.shell.clearance, beyond_edge(drawing.board, fixings)))
 
     def _leave_free(self, *more):
         """Tell the posts of the lid what is inside, besides the board."""

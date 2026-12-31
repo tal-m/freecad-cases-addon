@@ -179,7 +179,8 @@ def check(name, spec):
         lid_screws_fit(r, p, expect)
     b = r.base.BoundBox
     expect(b.XLength > r.size[0] - 1e-4 and b.YLength > r.size[1] - 1e-4, "case is smaller than its size")
-    expect(not any("The case" in w for w in r.warnings), "note about a size that nobody asked for")
+    enough = all(size <= wanted + 1e-4 for size, wanted in zip(r.size, (p.length_total, p.width_total)) if wanted)
+    expect(any("The case" in w for w in r.warnings) != enough, "a note about the size only if it is not as asked for")
     if name.endswith("wanted"):
         expect(abs(r.size[0] - 130) < 1e-4 and abs(r.size[1] - 80) < 1e-4, f"not the wanted size {r.size}")
     if name.endswith("_height"):

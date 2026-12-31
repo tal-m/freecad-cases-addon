@@ -10,9 +10,11 @@ from . import assembly, joints, naming, parameters
 from .case import Proxy, all_of, in_words, is_a, keep_notes, without_number
 from .geometry.basics.solids import DOWN, UP, is_upright, need, placeholder
 from .geometry.on_walls.cutouts import HALF_TURN
+from .geometry.on_walls.walls import is_within
 from .parameters import HIDDEN, READ_ONLY
 from .picking import whole
 
+IN_FRONT = 1.0  # of a wall, where it is more than the gap between a base and a cover around it
 SIDES = ("Base", "Lid")  # that can have them
 BRACKET, SEAL = LOOSE_PARTS = ["Bracket", "Seal"]  # that they can have, each with a shape
 
@@ -151,11 +153,13 @@ def _add_loose(source, part, label):
 # --------------------------------------------------------------------------
 
 
-def outward(obj, frame):
-    """The placement of something flat on a wall, turned over if it looks into the case, as on an inside face."""
+def outward(obj, frame, at):
+    """The placement of something flat on a wall, turned over if it looks into the case, as on an inside face.  at: a point on the wall
+
+    What is in front of a wall in a notch of the case's outline is still outside."""
     out, up = frame.Rotation.multVec(UP), up_of(obj)
     if is_upright(out):
-        outside = out.dot(frame.Base - getattr(obj.Case, obj.Side + "Shape").BoundBox.Center) > 0
+        outside = not is_within(obj.Case.BaseShape, at + out * IN_FRONT)
     else:
         outside = out.z * up.z < 0
     return frame if outside else frame * HALF_TURN

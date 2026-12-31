@@ -73,7 +73,7 @@ class _Search:
 
     def _rank(self, place):
         """As that of the Place, but preferably parallel to the case or board as a whole."""
-        slanted = place.rotation % 90 > 0.01 and place.rotation % 90 not in self.main
+        slanted = not any(math.isclose(place.rotation % 90, known, abs_tol=0.01) for known in (0.0, 90.0, *self.main))
         off = np.hypot(*(self.middle + (place.x, place.y) - self.centres).T)
         return place.needed + SLANTED * slanted, round(float(off.min()), 3), round(float(off[0]), 3), place.rotation
 

@@ -12,9 +12,10 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 import FreeCAD as App
+import Part
 
 from ..basics.places import Sampled, outward
-from ..basics.solids import UP, V, need, need_split, placed, turned, upside_down, wall_prism, wall_rod
+from ..basics.solids import UP, V, need, need_split, placed, polygon, turned, upside_down, wall_prism, wall_rod
 from . import pivots
 from .shell import gasket_room
 
@@ -174,10 +175,18 @@ def build(p, result, hooks):
 # --------------------------------------------------------------------------
 
 
+def _ledge(p):
+    """(how far the ledges for hooks stand out, how high their edge is).
+
+    Below a gasket, which needs all of the room beside the wall, at least two lines hold them to the wall."""
+    out = 5 * p.nozzle
+    return out, max(3 * p.nozzle, p.gasket + p.clearance + 2 * p.nozzle - out)
+
+
 def _hook_profiles(p, sag):
     """(ledge, hook, block): the lid's hook tucks under a ledge on the base."""
     n, c = p.nozzle, p.clearance
-    ledge, reach, thick, edge = 5 * n, 4 * n, 4 * n, 3 * n
+    (ledge, edge), reach, thick = _ledge(p), 4 * n, 4 * n
     embed = sag + 0.4
     outer = ledge + c + thick
     toe = ledge - reach
@@ -207,21 +216,25 @@ def _hook_profiles(p, sag):
 def _hang(p, result, hooks):
     """A Hinge of hooks."""
     half = hooks[0].width / 2
-    ledge, hook, block = (wall_prism(q, -half, half) for q in _hook_profiles(p, max(t.sag for t in hooks)))
+    profiles = _hook_profiles(p, max(t.sag for t in hooks))
+    ledge, hook, block = (wall_prism(q, -half, half) for q in profiles)
     block = upside_down(block)
     if p.gasket > 0:
         ledge = ledge.cut(gasket_room(p, half + 1))
-    _hook_motion(p, result, hooks[0])
+    _hook_motion(p, result, hooks[0], profiles[1])
     return Hinge([placed(ledge, t, p.parting) for t in hooks], [placed(q, t, p.parting) for t in hooks for q in (block, hook)])
 
 
-def _hook_motion(p, result, hook):
+def _hook_motion(p, result, hook, outside):
+    """outside: profile of the hooks"""
     # The lid turns about a line outside and below the hooks' toes: from there the toes leave
     # along the ledge's 45 degree face and nothing on the lid moves down onto the base.
     out, depth = 5 * p.nozzle, axis_depth(p)
     at = hook.placement
     result.lid_motion = App.Placement(at.multVec(V(0, -out, p.parting - depth)), at.Rotation * ALONG_X)
-    result.lid_angle = _widest(p, p.parting - depth, 110.0)
+    # The hooks swing down behind it, with the lower outside corner of each first.
+    behind, low = max((x - out, z + depth) for x, z in outside if z < 0)
+    result.lid_angle = min(_widest(p, p.parting - depth, 110.0), _above_table(behind, low, p.parting - depth - p.bed))
 
 
 def _widest(p, axis, most):
@@ -230,9 +243,17 @@ def _widest(p, axis, most):
     return min(most, math.degrees(math.acos(max(-1.0, -max(table, 0.0) / above))))
 
 
+def _above_table(behind, above, table):
+    """The angle at which something this far behind and above the axis comes down to the table, which is this far below the axis."""
+    reach = math.hypot(behind, above)
+    if reach <= table:
+        return 180.0
+    return math.degrees(math.asin(max(-1.0, table / reach)) + math.atan2(above, behind))
+
+
 def axis_depth(p):
     """How far the axis of the hooks is below the parting plane."""
-    return 11 * p.nozzle + p.clearance / 2
+    return _ledge(p)[1] + 8 * p.nozzle + p.clearance / 2
 
 
 # --------------------------------------------------------------------------
@@ -401,10 +422,22 @@ def _slots(p, result, hooks):
     out, z = tongue.axis(c)
     at = hooks[0].placement
     result.lid_motion = App.Placement(at.multVec(V(0, -out, p.parting + z)), at.Rotation * ALONG_X)
-    result.lid_angle = 90.0  # the lid then lies just above the blocks
+    result.lid_angle = _until_touching(p, block, z, out)
 
     everywhere = lambda profile, reach: [placed(wall_prism(profile, -reach, reach), t, p.parting) for t in hooks]
     return Hinge(everywhere(block, wide), everywhere(tongue.profile(c, embed), half), everywhere(tongue.slot(c), space))
+
+
+def _until_touching(p, block, z, out):
+    """The angle, of at most 90 degrees, at which a lid's back wall comes down on the blocks behind it.  block: their profile; z, out: of the axis"""
+    flat = lambda profile: Part.Face(polygon([V(x, y) for x, y in profile]))
+    still, wall = flat(block), flat([(-p.side, 0), (0, 0), (0, p.roof - p.parting), (-p.side, p.roof - p.parting)])
+    for angle in range(90, 0, -5):  # at 90 it usually lies just above them
+        now = wall.copy()
+        now.rotate(V(out, z), UP, -angle)
+        if now.common(still).Area < 0.01:
+            return float(angle)
+    return 0.0
 
 
 def opened(result, shape, angle):

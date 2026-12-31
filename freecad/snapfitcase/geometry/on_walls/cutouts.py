@@ -196,6 +196,7 @@ class Cutter:
             pieces = sorted(shape.Solids, key=lambda solid: solid.Volume)[:-1]
             loose = p.posts and result.added and any(touch(piece, result.added) for piece in pieces)
             need(not loose, "The way for the pane cuts a mounting post off. Use a smaller ledge or window, or higher posts.")
+            need(p.style != PLUG, "The slot and its plug cut this part into several pieces. Move the slot away from hinges and latches.")
             self.warn("An opening cuts this part into several pieces.")
         result.shape = shape
         return result
@@ -216,14 +217,17 @@ class Cutter:
 
     def skin(self, face, wall):
         p = self.p
-        skin = p.skin or (p.nozzle if self.upright else 2 * p.layer)
+        least = p.nozzle if self.upright else p.layer
+        skin = max(p.skin, least) if p.skin else (p.nozzle if self.upright else 2 * p.layer)
+        if skin > p.skin + 0.005 and p.skin:
+            self.warn(f"The skin cannot be {p.skin:g} mm; {least:g} mm is the least that prints, {'one line' if self.upright else 'one layer'}.")
         need(skin < wall - 1e-6, f"The wall is only {wall:.2f} mm thick, so a skin of {skin:.2f} mm changes nothing.")
         self.cuts.append(self.pocket(face, skin, wall + EPS))
 
     def grill(self, face, wall):
         p = self.p
         need(p.gap > 0, "The gaps of a grill must be more than zero.")
-        bar = p.bar or thin_wall(p.nozzle)
+        bar = max(p.bar, p.nozzle) if p.bar else thin_wall(p.nozzle)
         if bar < 2 * p.nozzle - 1e-6:
             self.warn(f"Bars of {bar:g} mm are weak; {2 * p.nozzle:g} mm or more would be better.")
         # Bars in a side wall stand upright, to print well, and elsewhere they run the short way.
@@ -615,6 +619,7 @@ class Cutter:
 
     def look_around(self):
         """At the wall itself, and other parts."""
+        p = self.p
         for face in self.faces:
             if not is_solid(self.body, solid_between(face, 0.3 * self.wall, 0.7 * self.wall)):
                 self.warn("Part of an opening is not on a flat, closed wall, or overlaps another opening.")
@@ -630,9 +635,11 @@ class Cutter:
             self.adds = [a.common(room) for a in self.adds]
             hit = [name for name, other in self.others if any(touch(other, a) for a in self.adds)]
             text = f" runs into the {' and the '.join(hit)}."
-            need(not (hit and self.holes and self.p.posts), f"{POST}, or the wall made thicker for it,{text} Move the circles, or make room there.")
-            if hit:
-                self.warn(("The plug's holder" if self.p.style == PLUG else STANDING[self.p.circles]) + text)
+            need(not (hit and self.holes and p.posts), f"{POST}, or the wall made thicker for it,{text} Move the circles, or make room there.")
+            if hit and p.style == PLUG:
+                self.plug_hits("The plug's holder" + text, hit)
+            elif hit:
+                self.warn(STANDING[p.circles] + text)
             for what, shape in self.free:
                 if touch(self.body, shape) or shape.cut(room).Volume > 0.02:
                     text = f"{what} runs into a wall or something else of this part. Move the circles away from it."
@@ -641,7 +648,16 @@ class Cutter:
         for what, shape in self.free:
             hit = [name for name, other in self.others if touch(other, shape)]
             if hit and what != POST:  # which is one of the adds
-                self.warn(f"{what} runs into the {' and the '.join(hit)}.")
+                text = f"{what} runs into the {' and the '.join(hit)}."
+                if p.style == PLUG:
+                    self.plug_hits(text, hit)
+                else:
+                    self.warn(text)
+
+    def plug_hits(self, text, hit):
+        """The base and the lid cannot make room, what is inside may."""
+        need(not {"base", "lid"} & set(hit), f"{text} Move the slot, or choose another closure.")
+        self.warn(text)
 
     def spot(self, i, wire):
         """The box around an opening or post, to name its faces after it."""

@@ -11,6 +11,7 @@ from ..basics.outline import Rect
 from ..basics.snaps import length_for, strain
 from ..basics.solids import CaseError, thin_wall
 from ..closures import enclosure, hinges, rim_slots
+from .board_parts import beside_board
 from .boards import Holder, Spot, Wall
 
 STEP = 0.25  # of the search
@@ -183,7 +184,7 @@ class _Search:
                     else:
                         beside, zone = self._to_turn(k, max(self.board[k], lying[k]))
                     for_board, for_batteries = self._for_plugs(k)
-                    beside, zone = max(beside, for_board), max(zone, for_batteries)
+                    beside, zone = max(beside, for_board, self._for_spacers(k)), max(zone, for_batteries)
                     board.append(self.board[k] + 2 * beside)
                     tray.append(lying[k] + 2 * zone)
                     size.append(max(board[k], tray[k]))
@@ -198,10 +199,18 @@ class _Search:
         p, room = self.p, lambda high: self.sizes.to_turn(self.p, depth, high)
         beside = 0.0
         for f in self.fixings:
-            inside = self.board[k] / 2 - abs((f.hole.x, f.hole.y)[k] - self.centre[k])  # from the board's edge
+            inside = self._from_edge(f, k)
             parts = [(f.outer, p.under), (max(f.boss, f.pocket + 0.2 + p.shell.nozzle), p.under + max(p.floor, f.top))]
             beside = max(beside, *(room(high) + radius - inside for radius, high in parts)) if self.sizes.free else 0.0
         return beside, room(p.under + p.floor + self.lay.walls)
+
+    def _for_spacers(self, k):
+        """Room beside the board along X or Y, also for what is around its screws."""
+        return beside_board(self.sizes.clear, [f.widest - self._from_edge(f, k) for f in self.fixings])
+
+    def _from_edge(self, f, k):
+        """How far a screw is from the board's edge along X or Y."""
+        return self.board[k] / 2 - abs((f.hole.x, f.hole.y)[k] - self.centre[k])
 
     def _for_plugs(self, k):
         """Room for the plugs of openings beside the board and the batteries, along X or Y."""
@@ -216,10 +225,10 @@ class _Search:
                 beside = max(beside, deep)
             ends = sorted((v.x, v.y)[1 - k] for v in (q.outer, q.inner))
             for f in self.fixings:
-                at, along = (f.hole.x, f.hole.y)[k], (f.hole.x, f.hole.y)[1 - k]
+                along = (f.hole.x, f.hole.y)[1 - k]
                 radius = max(f.boss, f.outer) + self.sizes.clear
                 if q.overlaps(0.0, p.under + max(p.floor, f.top)) and ends[0] - radius < along < ends[1] + radius:
-                    beside = max(beside, deep + radius - (self.board[k] / 2 - abs(at - self.centre[k])))
+                    beside = max(beside, deep + radius - self._from_edge(f, k))
         return beside, zone
 
     def _pairs(self, wide, high):

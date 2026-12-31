@@ -44,7 +44,6 @@ def build(drawing, p, result):
         lay = Layout(p.cells, result.warnings)
         room, shell = _around(lay, p)
         result.inside, shell = enclosure.sized(room, shell, p.length_total, p.width_total)
-        _note_size(p, enclosure.outside(room, shell), result)
         place = App.Placement()
     if not (shell.screws and result.shape):
         shell = replace(shell, contents=[lay.inside.turned(place)])
@@ -84,11 +83,6 @@ def _leave_right(shell):
     if shell.hooks or shell.drawer:
         return (shell.hinge_angle if shell.hooks else shell.exit_angle) == 0
     return shell.slide and shell.exit_angle == 180
-
-
-def _note_size(p, least, result):
-    for name, wanted, limit in (("length", p.length_total, least.wide), ("width", p.width_total, least.high)):
-        result.note_least(f"The case {name}", wanted, limit, "for the batteries, contacts and walls")
 
 
 class _Case:

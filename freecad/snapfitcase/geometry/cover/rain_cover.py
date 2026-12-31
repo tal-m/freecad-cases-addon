@@ -567,5 +567,5 @@ def _with_slots(shape, mesh, result, p):
         near = [s for s in slots if solid.BoundBox.intersect(s.BoundBox) and solid.common(s).Volume > 1e-3]
         if near:
             cut += solid.cut(near).Solids
-    need(cut, "The snaps do not reach a solid part.")
+    need(cut, "The snaps do not reach a solid part, so no slots can be cut for them. Turn off cutting slots, or choose snaps under the bottom.")
     return Part.makeCompound(cut)

@@ -36,8 +36,11 @@ BATTERIES = {
 NUBS = {"AAAA": 0.7, "AAA": 0.8, "AA": 1.0, "A": 1.0, "C": 1.5, "D": 1.5, "N": 0.5, "A23": 0.5, "A27": 0.5, "CR2": 0.6, "CR123A": 0.6}
 
 
-def contact_defaults(d):
-    """Contacts for a battery of this diameter: measured ones for AAA and AA, scaled for others."""
+FLAT_DIMPLE = 1.9  # least height of the dimples for batteries without a nub, to reach past the plastic that holds the contacts
+
+
+def contact_defaults(d, nub):
+    """Contacts for a battery of this diameter, whose nub stands out so far: measured ones for AAA and AA, scaled for others."""
     half = lambda v: round(2 * v) / 2
     big, small = max(0.0, d - 14.5), min(1.0, d / 10.5)
     # AAA 8 x 9 mm and 21 x 9 mm, AA 10 x 9 mm and 24 x 9 mm
@@ -51,7 +54,7 @@ def contact_defaults(d):
         double=half(double),
         thickness=1.0,
         metal=0.3,
-        dimple=round(1.6 + 0.025 * (d - 10.5), 1),
+        dimple=max(round(1.6 + 0.025 * (d - 10.5), 1), 0.0 if nub else FLAT_DIMPLE),
         dimple_base=round(5 + 0.25 * (d - 10.5), 1),
         dimple_top=round(2.5 + 0.25 * (d - 10.5), 1),
         spring_width=round(5.2 * small + 0.35 * big, 1),

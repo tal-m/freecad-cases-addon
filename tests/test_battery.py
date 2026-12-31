@@ -24,7 +24,7 @@ V = App.Vector
 def params(kind="AA", **kw):
     d, length = b.BATTERIES[kind]
     d = kw.pop("diameter", d)
-    k = b.contact_defaults(d)
+    k = b.contact_defaults(d, b.NUBS.get(kind, 0.0))
     pitch = kw.pop("pitch", d + 1.3)
     p = dict(
         diameter=d, length=length, pitch=pitch, plate_width=k["width"], double_width=k["double"] + pitch - d - 1.3,

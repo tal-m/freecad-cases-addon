@@ -12,7 +12,7 @@ import Part
 
 from ..basics.outline import Outline, Rect
 from ..basics.snaps import groove_depth, note_bending, ridge_and_groove, tab_length, tail_beyond
-from ..basics.solids import UP, V, block, thin_wall, x_prism, y_prism, z_prism
+from ..basics.solids import UP, V, block, need, round_up, thin_wall, x_prism, y_prism, z_prism
 from . import hinges, lid_screws
 from .shell import Params, Result
 
@@ -108,6 +108,8 @@ def _end_snap(box, base, lid, thick, top, x, middle, half):
     and its ridge drops into a groove there."""
     p, s, split = box.p, box.shell, box.p.total_height
     e, slit = p.engagement, 2 * p.nozzle
+    least = 2 * (e + p.clearance) + p.nozzle  # with half a line at both sides of the groove
+    need(box.wall >= least - 1e-6, f"Side wall thickness must be at least {round_up(least):.2f} mm for a snap with this engagement.")
     end = s.x1 + box.wall
     length = tab_length(thick, e, 0.5 * (end - s.x0))
     note_bending(box.result, thick, e, length)

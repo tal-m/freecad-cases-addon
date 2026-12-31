@@ -272,6 +272,11 @@ class _Screw:
         beside = min(x - inside.x0, inside.x1 - x) < min(y - inside.y0, inside.y1 - y)
         return hexagon(x, y, radius, z0, z1, math.pi / 6 if beside else 0.0)
 
+    @property
+    def widest(self):
+        """Radius of what is around it between the bottom and the tray: a spacer, or the head below the board."""
+        return max(self.outer, 0.0 if self.down else self.head / 2)
+
     def drawn(self):
         """The screw, to look at."""
         up = UP * (-1 if self.down else 1)

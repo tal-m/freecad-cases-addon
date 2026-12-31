@@ -5,15 +5,14 @@ Each spring hangs from a bracket on the lid.  Its teeth catch in the front wall 
 at both sides of a notch; through the notch comes a pad to push the spring in with.
 """
 
-import math
-
-import numpy as np
+import FreeCAD as App
 
 from ..basics.notes import STIFF, Note
 from ..basics.snaps import length_for, percent, risk, strain, tooth
-from ..basics.solids import V, block, need_split, placed, wall_prism
-from .hinges import swing
+from ..basics.solids import UP, V, block, need_split, placed, wall_prism
 from .shell import gasket_room, join, ridge, ridge_groove, ridge_profile
+
+FACE = -4.0  # about where the housing's front wall is, from the base's wall
 
 
 class Sizes:
@@ -43,7 +42,7 @@ def build(outline, p, result, blanks, side, hinge):
         p, result, s.width + around, s.width, (-s.width / 2 - around, s.width / 2 + around, 12.0), "spring catches", "narrower tabs"
     )
     result.tabs = places
-    result.bend, aside = _bending(p, s, result.lid_motion.Base, side, places)
+    result.bend, aside = _bending(p, s, result.lid_motion, places)
     result.strain = strain(s.leg, result.bend, s.length)
     danger = risk(result.strain)
     if danger:
@@ -61,18 +60,26 @@ def build(outline, p, result, blanks, side, hinge):
     result.without_clip()
 
 
-def _bending(p, s, axis, side, places):
-    """(how far the springs bend, the part of a movement of the lid that is along their wall)
+def _bending(p, s, motion, places):
+    """(how far the springs bend, how far they move along their wall) until the turning lid has pulled them out
 
-    While the lid turns, the springs do not leave straight up."""
+    They do not leave straight up.  On a slanted wall they also move sideways, and one end of a tooth digs in deeper than the other."""
     bend, aside = s.catch, 0.0
+    low, half = p.parting - s.length, s.width / 2
+    flared = lambda z: FACE - s.depth * max(0.0, 1 + (z - p.parting) / (s.length - s.depth))
+    teeth = [V(x, y, z) for x in (-half, half) for y, z in ((FACE - s.catch, low), (FACE + p.clearance, low - s.depth))]
+    pad = V(0, FACE + p.clearance - s.pad_out, low - s.tail)  # its lower end leaves last
     for t in places:
-        tangent = t.placement.Rotation.multVec(V(1, 0, 0))
-        aside = max(aside, math.sqrt(max(0.0, 1 - side.facing_away(np.array((tangent.x, tangent.y))) ** 2)))
-        face = side.along(t.placement.Base) - 4.0
-        points = [(face - s.catch, p.parting - s.length), (face + p.clearance, p.parting - s.length - s.depth)]
-        flared = lambda z: face - s.depth * max(0.0, 1 + (z - p.parting) / (s.length - s.depth))
-        bend = max(bend, swing((side.along(axis), axis.z), points, flared, p.parting, True))
+        wall = App.Placement(V(t.placement.Base.x, t.placement.Base.y, 0), t.placement.Rotation)
+        axis = wall.inverse() * motion
+        for angle in range(1, 70):
+            opened = axis * App.Placement(V(), App.Rotation(UP, angle)) * axis.inverse()
+            for point in (*teeth, pad):
+                at = opened.multVec(point)
+                if at.z < p.parting:
+                    aside = max(aside, abs(at.x - point.x))
+                    if point is not pad:
+                        bend = max(bend, flared(at.z) - at.y)
     return bend, aside
 
 
@@ -82,7 +89,7 @@ class _Parts:
     def __init__(self, p, s, bend, aside, sag):
         self.p, self.s = p, s
         self.half, self.pad = s.width / 2, max(4.0, 0.4 * s.width) / 2
-        self.beside = 0.5 + bend * aside  # play along the wall
+        self.beside = 0.5 + aside  # play along the wall
         self.whole = self.half + self.beside + s.cheek
         self.face = p.clearance + s.leg + 1.4 * bend + 0.4  # inner side of the housing's front wall
         self.outer = self.face + s.front

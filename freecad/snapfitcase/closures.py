@@ -93,7 +93,7 @@ CLOSING = [
     Parameter(
         "FlipLatches", HINGE, False, "Turn latches over",
         "Latches are opened at their lower end; turned over, at their upper end. A draw latch then has its lever on the lid, "
-        "which must be about 20 mm high for that",
+        "which must be about 19 mm high for that",
     ),
     Parameter(
         "ScrewDiameter", HINGE, 2.0, "Latch and hinge screw diameter",
@@ -118,7 +118,7 @@ CLOSING = [
         "Screw length: without the head for a socket cap, with it for a countersunk screw. Heads are sunk into a deep lid; longer screws less",
     ),
     Parameter("LidScrewHead", LID_SCREWS, HEADS, "Screw head", "Countersunk heads need a thinner lid; socket caps are sunk into a round recess"),
-    Parameter("LidScrewInto", LID_SCREWS, FASTENERS, "Screw into", "Inserts go into the base from above, nuts from below"),
+    Parameter("LidScrewInto", LID_SCREWS, FASTENERS, "Screw into", "Inserts go into the base from above, nuts from the side, or from below under a sliding lid"),
     *insert_sizes(LID_SCREWS, "Lid"),
 ]
 # Only for latches, or a hinge on screws

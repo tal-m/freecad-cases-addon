@@ -146,14 +146,16 @@ def catches(rim, axis):
     pad = parting - p.gasket - min(2.0 if p.slots_inside else 3.0, 0.22 * parting)
     sill = pad - 0.3  # the wall's edge below the pad
     edge = sill - max(1.0, 3 * p.layer) - catch  # of the tooth
-    room, least = edge - 0.3, depth + 2 * leg
+    # Between the legs the V has to be at least as steep as 45 degrees on both sides.
+    steep = max((spring_gap(p) + 1.6 * leg - (parting - edge)) / 1.25, (depth + 0.3 + 1.6 * leg) / 0.75)
+    room, least = edge - 0.3, max(depth + 2 * leg, 1.02 * steep)
     need_split(least - room, p.split_height, "a spring catch with this engagement")
     softness = CANTILEVER / 2  # both legs of the V bend
     length = max(least, min(room, 1.2 * length_for(leg, catch, factor=softness)))
     tip = edge - length
     lean = 0.25 * length  # of the outer leg, so that its end clears the wall when the lid turns
     swing = hinges.swing(axis, [(front - catch, edge), (front + c + lean, tip)], front, sill, True)
-    note_bending(rim.result, leg, max(catch, swing), length, softness)
+    note_bending(rim.result, leg, max(catch, swing), length, softness, what="spring catches")
 
     # Profiles are from the wall's inner surface, so what is behind it is negative.
     outer, inner = -c, -c - leg  # sides of the outer leg
