@@ -14,8 +14,8 @@ import FreeCAD as App
 import Part
 
 from . import parameters
-from .geometry.outline import rect_around
-from .geometry.solids import need
+from .geometry.basics.outline import rect_around
+from .geometry.basics.solids import need
 from .openings import PARAMETERS
 
 BUILT_IN = os.path.join(os.path.dirname(__file__), "components.FCStd")

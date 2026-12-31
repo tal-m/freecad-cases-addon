@@ -2,28 +2,21 @@
 """Export for printing.  Run with freecadcmd; PART=closures,styles,boards,loose,covers,files; FIRST and EVERY pick some of the cases"""
 
 import os
-import sys
 import tempfile
-import traceback
 import zipfile
 from xml.etree import ElementTree
 
 import FreeCAD as App
 import Part
+from helpers import expect, run_parts
 
-from freecad.snapfitcase import closures, joints, openings, printing, rain_cover, sketch_case, wall_features
-from freecad.snapfitcase.geometry import boards, cutouts
-from freecad.snapfitcase.geometry.solids import DOWN, UP
+from freecad.snapfitcase import arrange, closures, openings, printing, rain_cover, sketch_case, wall_features
+from freecad.snapfitcase.geometry.basics.solids import DOWN, UP
+from freecad.snapfitcase.geometry.contents import boards
+from freecad.snapfitcase.geometry.on_walls import cutouts
 
 V = App.Vector
 NS = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}"
-failures = 0
-
-
-def expect(ok, text):
-    global failures
-    failures += not ok
-    print("ok  " if ok else "FAIL", text, flush=True)
 
 
 def some(items):
@@ -66,7 +59,7 @@ def new_case(name, holes=False, **values):
     case = sketch_case.create(doc, outline(doc, 110, 60, holes))
     for key, value in values.items():
         setattr(case, key, value)
-    joints.update(doc)
+    arrange.update(doc)
     return doc, case
 
 
@@ -149,7 +142,7 @@ def loose():
         cut = openings.create(drawn(doc.Base, face, shapes))
         for key, value in values.items():
             setattr(cut, key, value)
-        joints.update(doc)
+        arrange.update(doc)
         expect(cut.isValid(), f"{face}: {cut.getStatusString()}")
     found, _notes = printing.pieces(case)
     expect([sum(n.startswith(k) for n in names(found)) for k in ("Bracket", "Clamp", "Plug", "Antenna jig")] == [2, 1, 1, 1], f"{names(found)}")
@@ -159,7 +152,7 @@ def loose():
     expect(read(path)[0] == {"Plug": 1, "Antenna seal": 1}, "and in the file for soft parts")
     well_laid(found, "loose parts")
     wall_features.loose_parts(doc)[0].Source.CirclesAre = cutouts.POSTS
-    joints.update(doc)
+    arrange.update(doc)
     expect(sum(n.startswith("Bracket") for n in names(printing.pieces(case)[0])) == 1, "a bracket out of use is left out")
 
 
@@ -239,7 +232,7 @@ def files():
 
     # What is selected
     second = sketch_case.create_for_batteries(doc)
-    joints.update(doc)
+    arrange.update(doc)
     pick = lambda *q: printing.printables(doc, q)
     expect(pick() == [case, second], "all without a selection")
     expect(pick(case) == pick(doc.Base) == pick(doc.Lid.Tip) == pick(case.getParentGeoFeatureGroup()) == [case], "the case of what is selected")
@@ -253,12 +246,4 @@ def files():
         expect("error" in str(exc), f"refuses: {exc}")
 
 
-try:
-    for name in os.environ.get("PART", "closures,styles,boards,loose,covers,files").split(","):
-        {"closures": by_closure, "styles": styles, "boards": by_layout, "loose": loose, "covers": covers, "files": files}[name]()
-except Exception:
-    failures += 1
-    traceback.print_exc()
-print("ALL OK" if not failures else f"{failures} FAILED")
-sys.stdout.flush()
-os._exit(bool(failures))
+run_parts({"closures": by_closure, "styles": styles, "boards": by_layout, "loose": loose, "covers": covers, "files": files})

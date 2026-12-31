@@ -5,11 +5,10 @@ from dataclasses import dataclass
 
 import FreeCAD as App
 
-from .case import Case, in_words
+from .case import in_words
 from .parameters import HIDDEN, number, put
 
 LATCH_ANGLE = 100.0  # how far a latch turns before it meets the lid
-ROUNDS = 5  # a change may need others: an opening moves a rib, and then has room for its plug
 REVOLUTE, SLIDER = "Revolute", "Slider"
 CLIP_NAMES = ("Clip", "Latch")
 
@@ -201,20 +200,3 @@ def _label(case, found, name):
         else:
             turns, label = case.Proxy.hinged(case, part), in_words(part)
         put(joint, "Label", f"{label} {'hinge' if turns else 'slide'}")
-
-
-def arrange_all(doc):
-    """arrange() every case in the document, and what belongs to what is on their walls; whether anything changed."""
-    from . import openings, wall_features  # which need this module
-
-    cases = [o for o in doc.Objects if isinstance(getattr(o, "Proxy", None), Case)]  # first, as arrange() removes objects
-    return any([*[arrange(case) for case in cases], wall_features.arrange_loose(doc), wall_features.arrange_rooms(doc), openings.arrange_covers(doc)])
-
-
-def update(doc):
-    """Recompute and arrange everything."""
-    doc.recompute()
-    for _round in range(ROUNDS):
-        if not arrange_all(doc):
-            break
-        doc.recompute()

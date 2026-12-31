@@ -7,11 +7,12 @@ import Part
 from . import assembly, naming, parameters, source
 from .assembly import Drawn, PartFeature
 from .case import Printable, keep_notes, size_text
-from .geometry import rain_cover
-from .geometry.rain_cover import COVERAGES, FITS, FRICTION, FROM_BOTTOM, FROM_TOP, PERCENT, SNAP
-from .geometry.screws import counted
-from .geometry.solids import UP, V, CaseError, need
+from .geometry.basics.screws import counted
+from .geometry.basics.solids import UP, V, CaseError, need
+from .geometry.cover import rain_cover
+from .geometry.cover.rain_cover import COVERAGES, FITS, FRICTION, FROM_BOTTOM, FROM_TOP, PERCENT, SNAP
 from .parameters import HIDDEN, PRINTING, READ_ONLY, WALLS, Parameter
+from .picking import element
 
 COVER, FIT, HAT, LIP = "Cover", "Fit", "Rain hat", "Rain lip"  # groups
 _WALLS = {p.name: p.but(group=COVER) for p in WALLS}
@@ -139,9 +140,6 @@ class RainCover(Printable):
             "SnapHoods": obj.RainLip and fit == SNAP,
         }
 
-    def enabled(self, obj):
-        return {}
-
     def summary(self, obj):
         snaps = f", {counted(obj.Snaps, 'snap')}" if obj.Snaps else ""
         slots = "Print the hidden \"Parts with slots for the snaps\" instead of the originals. " if obj.CutShape.Solids else ""
@@ -167,7 +165,7 @@ def direction(obj):
 def _along(owner, subs):
     """The direction of a line, wherever it is in the document."""
     shape = source.in_place(owner)
-    edges = [shape.getElement(subs[0].split(".")[-1])] if subs else shape.Edges
+    edges = [shape.getElement(element(subs[0]))] if subs else shape.Edges
     if not edges or edges[0].ShapeType != "Edge" or edges[0].Curve.TypeId != "Part::GeomLine":
         raise CaseError("The direction must be a straight edge, or a sketch that starts with a line.")
     along = edges[0].tangentAt(edges[0].FirstParameter).normalize()
@@ -180,30 +178,7 @@ def direction_text(obj):
     if not obj.Direction or not obj.Direction[0]:
         return "Vertical"
     owner, subs = obj.Direction
-    return " of ".join([*(s.split(".")[-1] for s in subs[:1] if s), owner.Label])
-
-
-def picked_line(selection):
-    """(object, [edge]) for the first straight edge or whole sketch in a selection, or None."""
-    for item in selection:
-        for name, sub in zip(item.SubElementNames, item.SubObjects):
-            if sub.ShapeType == "Edge" and sub.Curve.TypeId == "Part::GeomLine":
-                return item.Object, [name]
-        if not item.SubElementNames and item.Object.isDerivedFrom("Sketcher::SketchObject"):
-            return item.Object, [""]
-    return None
-
-
-def whole(obj):
-    """The Body, if a feature inside it was picked."""
-    group = obj.getParentGeoFeatureGroup()
-    return group if group is not None and group.TypeId == "PartDesign::Body" else obj
-
-
-def can_cover(obj):
-    """Whether this may be a part or an assembly."""
-    solid = obj.isDerivedFrom("App::GeoFeature") or obj.isDerivedFrom("App::Link")
-    return solid and not obj.isDerivedFrom("Sketcher::SketchObject")
+    return " of ".join([*(element(s) for s in subs[:1] if s), owner.Label])
 
 
 def create(doc, entity, line=None):
@@ -220,16 +195,11 @@ def create(doc, entity, line=None):
         cover.Direction = line
     assembly.dress(cover, "ViewProviderCover")
     group.addObject(cover)
-    body = doc.addObject("PartDesign::Body", "Cover")
-    group.addObject(body)
-    feature = body.newObject("PartDesign::FeaturePython", "CoverShell")
-    CoverFeature(feature, cover, "Cover")
-    body.Tip = feature
+    assembly.new_body(group, "Cover", "Cover", lambda feature: CoverFeature(feature, cover, "Cover"), "ViewProviderPart", "Lid")
     cut = doc.addObject("Part::FeaturePython", "PartsWithSlots")
     Drawn(cut, cover, "Cut")
     cut.Label = "Parts with slots for the snaps"
     group.addObject(cut)
-    for obj, provider, colour in ((feature, "ViewProviderPart", "Lid"), (body, None, "Lid"), (cut, "ViewProviderPart", "Clip")):
-        assembly.dress(obj, provider, colour)
+    assembly.dress(cut, "ViewProviderPart", "Clip")
     cut.Visibility = False  # it is in the same place as the originals
     return cover

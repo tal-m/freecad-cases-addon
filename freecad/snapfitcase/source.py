@@ -3,12 +3,13 @@
 
 import hashlib
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import FreeCAD as App
 import Part
 
-from .geometry.solids import UP, V, CaseError
+from .geometry.basics.solids import UP, V, need
+from .picking import element
 
 
 @dataclass
@@ -17,7 +18,6 @@ class Source:
     outer: Part.Wire
     inner: list  # wires inside it
     edges: list  # [(name, edge)]
-    warnings: list = field(default_factory=list)
 
     def move(self, placement):
         """Move all shapes, but not the frame."""
@@ -27,8 +27,7 @@ class Source:
     def move_into(self, frame):
         """As seen in another frame, flat onto its plane."""
         change = frame.inverse() * self.frame
-        if abs(change.Rotation.multVec(UP).z) < 1 - 1e-7:
-            raise CaseError("The outline and the board must be drawn on parallel planes.")
+        need(abs(change.Rotation.multVec(UP).z) >= 1 - 1e-7, "The outline and the board must be drawn on parallel planes.")
         change.Base.z = 0
         self.move(change)
         self.frame = frame
@@ -41,15 +40,13 @@ class Source:
 
 def read(link, reverse):
     """The Source for a property with an object and its picked sub-elements."""
-    if not link or not link[0]:
-        raise CaseError("No source shape is set.")
+    need(link and link[0], "No source shape is set.")
     obj = link[0]
     is_sketch = obj.isDerivedFrom("Sketcher::SketchObject")
     subs = [] if is_sketch else [s for s in link[1] if s]  # a sketch is always used whole
     shape = in_place(obj)
-    if shape.isNull():
-        raise CaseError(f"{obj.Label} has no shape.")
-    picked = [shape.getElement(s.split(".")[-1]) for s in subs] or [shape]
+    need(not shape.isNull(), f"{obj.Label} has no shape.")
+    picked = [shape.getElement(element(s)) for s in subs] or [shape]
     faces = [f for s in picked for f in s.Faces]
     frame, wires = _from_face(faces) if faces else _from_edges([e for s in picked for e in s.Edges])
     if is_sketch:
@@ -79,22 +76,18 @@ def _plane_frame(position, normal):
 
 def _from_face(faces):
     """(frame, wires)"""
-    if len(faces) > 1:
-        raise CaseError("Select a single flat face, or a sketch.")
+    need(len(faces) == 1, "Select a single flat face, or a sketch.")
     face = faces[0]
-    if face.findPlane() is None:
-        raise CaseError("The selected face is not flat.")
+    need(face.findPlane() is not None, "The selected face is not flat.")
     u0, u1, v0, v1 = face.ParameterRange
     return _plane_frame(face.CenterOfMass, face.normalAt((u0 + u1) / 2, (v0 + v1) / 2)), face.Wires
 
 
 def _from_edges(edges):
     """(frame, wires)"""
-    if not edges:
-        raise CaseError("The source has no edges.")
+    need(edges, "The source has no edges.")
     plane = Part.makeCompound(edges).findPlane()
-    if plane is None:
-        raise CaseError("The source outline is not flat.")
+    need(plane is not None, "The source outline is not flat.")
     normal = V(plane.Axis)
     if max(tuple(normal), key=abs) < 0:
         normal = normal * -1
@@ -103,14 +96,12 @@ def _from_edges(edges):
 
 def _nested(wires):
     """Copies, the outer one first."""
-    if any(not wire.isClosed() for wire in wires):
-        raise CaseError("The source outline is not closed.")
+    need(all(wire.isClosed() for wire in wires), "The source outline is not closed.")
     wires = sorted((wire.copy() for wire in wires), key=lambda wire: Part.Face(wire).Area, reverse=True)
     outer = Part.Face(wires[0])
     for wire in wires[1:]:
         hole = Part.Face(wire)
-        if outer.common(hole).Area < 0.999 * hole.Area:
-            raise CaseError("The source has several separate outlines; use one.")
+        need(outer.common(hole).Area >= 0.999 * hole.Area, "The source has several separate outlines; use one.")
     return wires
 
 

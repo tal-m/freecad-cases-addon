@@ -1,25 +1,14 @@
 # SPDX-License-Identifier: MIT
 """Rain covers over all kinds of shapes.  Run with freecadcmd; ENTITIES=box,sphere to limit"""
 
-import os
-import sys
-import traceback
-
 import FreeCAD as App
 import Part
+from helpers import expect, run_parts
 
-from freecad.snapfitcase.geometry import rain_cover as rc
-from freecad.snapfitcase.geometry.solids import CaseError
+from freecad.snapfitcase.geometry.basics.solids import CaseError
+from freecad.snapfitcase.geometry.cover import rain_cover as rc
 
 V = App.Vector
-failures = 0
-
-
-def expect(ok, text):
-    global failures
-    failures += not ok
-    print("ok  " if ok else "FAIL", text)
-    sys.stdout.flush()
 
 
 def rotated(shape, axis, angle):
@@ -143,12 +132,4 @@ def limits():
     expect(any("slot" in w for w in r.warnings), f"thin wall: {r.warnings}")
 
 
-try:
-    for name in os.environ.get("ENTITIES", ",".join([*ENTITIES, "limits"])).split(","):
-        limits() if name == "limits" else one(name, ENTITIES[name])
-except Exception:
-    failures += 1
-    traceback.print_exc()
-print("ALL OK" if not failures else f"{failures} FAILED")
-sys.stdout.flush()
-os._exit(bool(failures))
+run_parts({**{name: lambda name=name: one(name, ENTITIES[name]) for name in ENTITIES}, "limits": limits}, "ENTITIES")

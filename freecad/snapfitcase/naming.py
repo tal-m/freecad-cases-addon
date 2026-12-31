@@ -1,15 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Names for faces, edges and corners that stay the same when parameters change.
-
-FreeCAD keeps a sketch on a face by the face's mapped name, if the shape has one; "Face7" is only
-its number in this version of the shape.  Without help the names of a computed shape are just those
-numbers, which shift with every slot or hole.  So each part gets names by what its faces are:
-
-- walls after the side they are on, or the line of the outline they come from: Outer_g1, Front
-- level faces by their use: Bottom, Floor, Rim, Top, Underside, Ceiling
-- small ones by the hook, tab or contact they belong to and where they point: Hook1_out_down
-- edges and corners after the faces that meet there.
-"""
+"""The names of the faces, edges and corners of each kind of part: its element map, see names.py."""
 
 import math
 from collections import defaultdict
@@ -17,170 +7,11 @@ from collections import defaultdict
 import FreeCAD as App
 import Part
 
-from .geometry.battery_layout import ENDS
-from .geometry.boards import SIDES
-from .geometry.outline import Rect
-from .geometry.solids import UP, V
-
-HERE = App.Placement()
-NEAR = 1e-3
-PARALLEL = 1 - 1e-9  # the least dot product of two directions that are the same
-
-
-class Face:
-    """What naming needs to know of a face."""
-
-    def __init__(self, index, face):
-        self.index = index
-        self.area = face.Area
-        self.at = face.CenterOfMass
-        surface = face.Surface
-        self.kind = surface.TypeId.split("::Geom")[-1]
-        u0, u1, v0, v1 = face.ParameterRange
-        self.normal = face.normalAt((u0 + u1) / 2, (v0 + v1) / 2)
-        self.axis = surface.Axis if hasattr(surface, "Axis") else None
-        self.centre = surface.Center if hasattr(surface, "Center") else None
-        self.radius = getattr(surface, "Radius", 0.0)
-        self.convex = True
-        if self.kind == "Plane":
-            self.offset = self.at.dot(self.normal)
-        elif self.kind == "Cylinder":
-            away = face.valueAt((u0 + u1) / 2, (v0 + v1) / 2) - self.centre
-            self.convex = away.dot(self.normal) > 0
-
-    def faces(self, direction):
-        """A flat face that looks this way."""
-        return self.kind == "Plane" and self.normal.dot(direction) > PARALLEL
-
-    def upright(self):
-        """A wall: plane or cylinder along Z."""
-        if self.kind == "Plane":
-            return abs(self.normal.z) < 1e-6
-        return self.kind == "Cylinder" and abs(self.axis.z) > PARALLEL
-
-
-class Anchor:
-    """A feature whose faces are named after it: a box in its own frame, without the hollow (a Rect) if given."""
-
-    def __init__(self, name, placement, low, high, hollow=None):
-        self.name, self.placement, self.low, self.high = name, placement, V(*low), V(*high)
-        self.inverse, self.hollow = placement.inverse(), hollow
-
-    def holds(self, point):
-        r = self.hollow
-        if r and r.x0 <= point.x <= r.x1 and r.y0 <= point.y <= r.y1:
-            return False
-        q = self.inverse.multVec(point)
-        return all(a - NEAR <= x <= b + NEAR for a, x, b in zip(self.low, q, self.high))
-
-
-def _order(faces):
-    """By position, in a way that rounding errors cannot change."""
-    return sorted(faces, key=lambda f: (round(f.at.x, 2), round(f.at.y, 2), round(f.at.z, 2), round(f.area, 2)))
-
-
-def _largest_first(faces):
-    """The largest, or the first by position among equals; then the others by position."""
-    rest = _order(faces)
-    limit = 0.98 * max(f.area for f in rest)
-    first = next(f for f in rest if f.area >= limit)
-    return [first] + [f for f in rest if f is not first]
-
-
-def _planes(faces):
-    """Groups of faces in the same plane and with the same direction, the largest group first."""
-    groups = []
-    for f in faces:
-        for g in groups:
-            if abs(g[0].offset - f.offset) < NEAR and f.faces(g[0].normal):
-                g.append(f)
-                break
-        else:
-            groups.append([f])
-    return sorted(groups, key=lambda g: (-round(sum(f.area for f in g), 1), round(g[0].offset, 2)))
-
-
-def _at(level):
-    """A test for heights."""
-    return lambda z: abs(z - level) < NEAR
-
-
-class Names:
-    def __init__(self, shape):
-        self.shape = shape
-        self.faces = [Face(i, f) for i, f in enumerate(shape.Faces, 1)]
-        self.names = {}  # index: name
-
-    def free(self, test):
-        return [f for f in self.faces if f.index not in self.names and test(f)]
-
-    def give(self, name, faces):
-        self._number(name, _largest_first(faces) if faces else [])
-
-    def _number(self, name, faces):
-        for i, f in enumerate(faces):
-            self.names[f.index] = name if i == 0 else f"{name}_{i + 1}"
-
-    def plane(self, name, direction, test):
-        """Of the planes that look this way and pass the test, the one with the largest area."""
-        found = _planes(self.free(lambda f: f.faces(direction) and test(f)))
-        self.give(name, found[0] if found else [])
-
-    def level(self, name, up, test):
-        """The same for level ones that look up (1) or down (-1), with a test of their height."""
-        self.plane(name, UP * up, lambda f: test(f.at.z))
-
-    def details(self, anchors, inside):
-        """Everything else, by the anchor it is at, or else by its side of the hollow, a Rect."""
-        groups = defaultdict(list)
-        for f in self.free(lambda f: True):
-            anchor = next((a for a in anchors if a.holds(f.at)), None)
-            if anchor:
-                name = anchor.name
-                point = anchor.placement.Rotation.inverted().multVec
-                words = ("right", "left"), ("in", "out"), ("up", "down")
-            else:
-                beyond = f.at.x < inside.x0, f.at.x > inside.x1, f.at.y < inside.y0, f.at.y > inside.y1
-                name = "".join(side for side, on in zip(SIDES, beyond) if on) or "Middle"
-                point, words = lambda v: v, (("right", "left"), ("back", "front"), ("up", "down"))
-            if f.kind == "Plane":
-                code = [w[v < 0] for v, w in zip(point(f.normal), words) if abs(v) > 0.2]
-            else:
-                code = [f.kind.lower(), "outer" if f.convex else "inner"]
-                if f.axis:
-                    code.append("xyz"[max(range(3), key=lambda i: abs(tuple(point(f.axis))[i]))])
-            groups["_".join([name] + code)].append(f)
-        for name, faces in groups.items():
-            self._number(name, _order(faces))
-
-    def map(self):
-        """{name: "Face1"} for all faces, edges and vertices."""
-        result, used = {}, set()
-
-        def put(name, element):
-            while name in used:
-                name += "x"
-            used.add(name)
-            result[name] = element
-
-        for f in self.faces:
-            put(self.names[f.index], f"Face{f.index}")
-        touching = {"Edge": defaultdict(set), "Vertex": defaultdict(set)}
-        for i, face in enumerate(self.shape.Faces, 1):
-            for kind, parts in (("Edge", face.Edges), ("Vertex", face.Vertexes)):
-                for q in parts:
-                    touching[kind][q.hashCode()].add(self.names[i])
-        for kind, parts, letter in (("Edge", self.shape.Edges, "E"), ("Vertex", self.shape.Vertexes, "V")):
-            groups = defaultdict(list)
-            for i, q in enumerate(parts, 1):
-                at = q.Point if kind == "Vertex" else q.CenterOfMass
-                spot = round(at.x, 2), round(at.y, 2), round(at.z, 2)
-                groups["__".join([letter] + sorted(touching[kind][q.hashCode()]))].append((spot, i))
-            for name, found in groups.items():
-                for k, (_spot, i) in enumerate(sorted(found)):
-                    put(name if k == 0 else f"{name}__{k + 1}", f"{kind}{i}")
-        return result
-
+from .geometry.basics.outline import Rect
+from .geometry.basics.solids import UP, V
+from .geometry.contents.battery_layout import ENDS
+from .geometry.contents.boards import SIDES
+from .names import HERE, NEAR, PARALLEL, Anchor, Face, Names, at, largest_first
 
 # --------------------------------------------------------------------------
 # Cases around an outline
@@ -264,7 +95,7 @@ def _moved_walls(names, pieces, everywhere):
             level = V(-piece.out.y, piece.out.x)
             found = names.free(lambda f: f.kind == "Plane" and f.normal.dot(piece.out) > 0.5 and abs(f.normal.dot(level)) < 1e-6 and beyond(f))
             if found:
-                names.give(name, _largest_first(found)[:1])
+                names.give(name, largest_first(found)[:1])
 
 
 def _edges(names, pieces, trimmed):
@@ -278,10 +109,10 @@ def _edges(names, pieces, trimmed):
             names.give(name, faces)
 
 
-def _along_walls(kind, tabs, turn, wide, hollow=None):
+def _along_walls(kind, tabs, wide):
     """Anchors at tabs or hooks: X along the wall, Y into it."""
     return [
-        Anchor(f"{kind}{i}", turn * t.placement, (-t.width / 2 - wide, -30, -999), (t.width / 2 + wide, 6, 999), hollow)
+        Anchor(f"{kind}{i}", t.placement, (-t.width / 2 - wide, -30, -999), (t.width / 2 + wide, 6, 999))
         for i, t in enumerate(tabs, 1)
     ]
 
@@ -297,24 +128,24 @@ def for_enclosure(result, p, outline, sources, more=()):
 
     sources: [(name, edge)] that it comes from; more: anchors of other features inside"""
     kind = "Latch" if p.hooks and not p.spring else "Catch" if p.hooks else "Clip" if p.clips else "Tab"
-    fasteners = _posts(result.tabs) if p.screws or p.hinge_screws else _along_walls(kind, result.tabs, HERE, 12)
-    anchors = list(more) + fasteners + _along_walls("Hook", result.hooks, HERE, 4)
+    fasteners = _posts(result.tabs) if p.screws or p.hinge_screws else _along_walls(kind, result.tabs, 12)
+    anchors = list(more) + fasteners + _along_walls("Hook", result.hooks, 4)
     box = outline.face.BoundBox
     pieces, outer = _pieces(outline, sources), _pieces(result.skin, sources)
     maps = {"clip": alone(result.clip)}
     for part in ("base", "lid", "gasket"):
         q = Names(getattr(result, part))
         if part == "lid":
-            q.level("Top", 1, _at(q.shape.BoundBox.ZMax))
-            q.level("Ceiling", -1, _at(p.total_height))
-            q.level("Underside", -1, _at(p.parting))
+            q.level("Top", 1, at(q.shape.BoundBox.ZMax))
+            q.level("Ceiling", -1, at(p.total_height))
+            q.level("Underside", -1, at(p.parting))
             if p.cover:
-                q.level("Bottom", -1, _at(q.shape.BoundBox.ZMin))
+                q.level("Bottom", -1, at(q.shape.BoundBox.ZMin))
         else:
-            q.level("Bottom", -1, _at(q.shape.BoundBox.ZMin))
+            q.level("Bottom", -1, at(q.shape.BoundBox.ZMin))
         if part == "base":
-            q.level("Floor", 1, _at(0))
-            q.level("Rim", 1, _at(p.split_height))
+            q.level("Floor", 1, at(0))
+            q.level("Rim", 1, at(p.split_height))
         _walls(q, outer, "Outer", part == "lid" and result.lid_wall or p.side, result.skin)
         unused = part == "lid" and p.lidless  # a small cube then stands in; name its sides all the same
         if p.sideways or unused:
@@ -336,14 +167,14 @@ def for_cover(result, p):
     """The element map for rain_cover.build()'s result.  Walls are named after the direction they face, in degrees."""
     q, hull, far = Names(result.cover), result.hull, 1e4
     roof = hull.top + p.top
-    q.level("Top", 1, _at(q.shape.BoundBox.ZMax))
-    q.level("Ceiling", -1, _at(hull.top))
-    q.level("Bottom", -1, _at(result.edge))
+    q.level("Top", 1, at(q.shape.BoundBox.ZMax))
+    q.level("Ceiling", -1, at(hull.top))
+    q.level("Bottom", -1, at(result.edge))
     for angle in hull.angles:
         out = App.Rotation(UP, angle).multVec(V(1, 0, 0))
         q.plane(f"Outer_{angle:.0f}", out, lambda f: f.at.z < roof)
         q.plane(f"Inner_{angle:.0f}", out * -1, lambda f: f.at.z < roof)
-    anchors = _along_walls("Snap", [s.tab for s in result.snaps], HERE, 3.5 if p.hoods else 1.1) + _along_walls("Rib", result.ribs, HERE, 0.1)
+    anchors = _along_walls("Snap", [s.tab for s in result.snaps], 3.5 if p.hoods else 1.1) + _along_walls("Rib", result.ribs, 0.1)
     if p.hat:
         anchors.insert(0, Anchor("Hat", HERE, (-far, -far, roof), (far, far, far)))
     box = q.shape.BoundBox
@@ -430,9 +261,9 @@ def _beside(result):
 def _for_tray(result, p, fingers):
     """As seen from the case; its batteries and contacts have their own frame."""
     q, lay, lev, inside = Names(result.tray), result.layout, result.levels, result.inside
-    q.level("Bottom", -1, _at(lev.tray))
-    q.level("Plate", 1, _at(lev.tray + p.floor))
-    q.level("Floor", 1, _at(lev.floor + max(0.0, lay.lift)))
+    q.level("Bottom", -1, at(lev.tray))
+    q.level("Plate", 1, at(lev.tray + p.floor))
+    q.level("Floor", 1, at(lev.floor + max(0.0, lay.lift)))
     q.level("Rim", 1, lambda z: z > lev.floor + lay.seat)
     edges = [("Edge", inside.around(-p.shell.clearance))]
     if not result.rotation % 90:

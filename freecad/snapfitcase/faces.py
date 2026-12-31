@@ -4,7 +4,7 @@
 import FreeCAD as App
 
 from .case import Proxy
-from .geometry.solids import V
+from .geometry.basics.solids import V
 
 PLACES = {"Bottom": "Base", "Front": "Base", "Back": "Base", "Left": "Base", "Right": "Base", "Top": "Lid"}
 

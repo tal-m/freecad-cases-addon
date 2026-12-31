@@ -13,8 +13,8 @@ import traceback
 import FreeCAD as App
 import FreeCADGui as Gui
 import Part
-from freecad.snapfitcase import closures, joints, sketch_case
-from freecad.snapfitcase.geometry import boards
+from freecad.snapfitcase import arrange, closures, sketch_case
+from freecad.snapfitcase.geometry.contents import boards
 from PySide import QtCore, QtGui, QtWidgets
 
 V = App.Vector
@@ -150,7 +150,7 @@ def run():
 
     if KIND in (closures.CLIPS, closures.LATCHES):
         carrier = doc.Lid if KIND == closures.LATCHES else doc.Base
-        home = case.ClipPlacement
+        home = case.ClipPlacements[0]
         s = doc.Clip.Shape.copy()
         s.Placement = case.Frame.inverse().multiply(doc.Clip.Placement)
         box = s.BoundBox
@@ -220,9 +220,9 @@ def below():
     case = new_board()
     doc = case.Document
     case.Closure = closures.LATCHES
-    joints.update(doc)
+    arrange.update(doc)
     wait(500)
-    axis = case.Frame * case.ClipPlacement * case.ClipMotion
+    axis = case.Frame * case.ClipPlacements[0] * case.ClipMotion
     latch, home = doc.Clip.Shape.copy(), doc.Clip.Placement
     box = latch.BoundBox
     local = latch.copy()

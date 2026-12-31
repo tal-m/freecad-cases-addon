@@ -2,27 +2,20 @@
 """Every closure with everything that can be in a case from a sketch.  Run: freecadcmd tests/test_combined.py  (WHAT=, CLOSURES= limit)."""
 
 import math
-import os
-import sys
 import time
-import traceback
 from dataclasses import replace
-
-HERE = "/root/.local/share/FreeCAD/v26-3/Mod/SnapFitCase" if "__file__" not in globals() else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path[:0] = [HERE, os.path.join(HERE, "tests")]
-for name in ("HELPERS", "BATTERY_HELPERS", "BOARD_HELPERS"):  # the other tests' functions, without running them
-    os.environ[name] = "1"
 
 import FreeCAD as App
 import Part
+from helpers import chosen, common, moved, overhang, poly, run_checks, started
 from test_battery import params
 from test_board import board, drawn, shell
-from test_geometry import common, moved, overhang, poly
 
 from freecad.snapfitcase import naming
-from freecad.snapfitcase.geometry import boards, enclosure, sketch_case
-from freecad.snapfitcase.geometry.outline import Outline
-from freecad.snapfitcase.geometry.solids import CaseError
+from freecad.snapfitcase.geometry.basics.outline import Outline
+from freecad.snapfitcase.geometry.basics.solids import CaseError
+from freecad.snapfitcase.geometry.closures import enclosure
+from freecad.snapfitcase.geometry.contents import boards, sketch_case
 
 V = App.Vector
 UP = V(0, 0, 1)
@@ -201,17 +194,5 @@ def check(what, closure):
     return not bad
 
 
-def main():
-    good = True
-    for what in os.environ.get("WHAT", ",".join(WHAT)).split(","):
-        for closure in os.environ.get("CLOSURES", ",".join(CLOSURES)).split(","):
-            try:
-                good &= check(what, closure)
-            except Exception:
-                good = False
-                print(f"CRASH {what}/{closure}\n{traceback.format_exc()}")
-            sys.stdout.flush()
-    print("ALL OK" if good else "SOME FAILED")
-
-
-main()
+if started(__file__):
+    run_checks((f"{what}/{closure}", lambda what=what, closure=closure: check(what, closure)) for what in chosen("WHAT", WHAT) for closure in chosen("CLOSURES", CLOSURES))

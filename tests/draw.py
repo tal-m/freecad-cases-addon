@@ -2,10 +2,9 @@
 """What the tests of several kinds of cases check about draw latches."""
 
 import FreeCAD as App
-from test_geometry import common, moved, overhang
+from helpers import common, moved, overhang
 
-V = App.Vector
-UP = V(0, 0, 1)
+V, UP = App.Vector, App.Vector(0, 0, 1)
 
 
 def draw_latch_works(r, p, expect, down=0.0):

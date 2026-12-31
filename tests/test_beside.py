@@ -1,25 +1,17 @@
 # SPDX-License-Identifier: MIT
 """Checks of cases with the batteries beside the board.  Run: freecadcmd tests/test_beside.py  (VARIANTS=a,b limits)."""
 
-import math
-import os
-import sys
 import time
-import traceback
 from dataclasses import replace
-
-HERE = "/root/.local/share/FreeCAD/v26-3/Mod/SnapFitCase" if "__file__" not in globals() else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path[:0] = [HERE, os.path.join(HERE, "tests")]
-os.environ["HELPERS"] = os.environ["BATTERY_HELPERS"] = os.environ["BOARD_HELPERS"] = "1"
 
 import FreeCAD as App
 import Part
+from helpers import chosen, common, moved, overhang, run_checks, started
 from test_battery import CLOSURES, params
 from test_board import CATCH, FLUSH, HOOKS, INSIDE, N06, SCREWS, SPRING, board, drawn, inside_snaps, inside_springs, lid_screws_fit, nut_goes_in, shell, sunk_roof
-from test_geometry import common, moved, overhang
 
-from freecad.snapfitcase.geometry import boards, enclosure, sketch_case
-from freecad.snapfitcase.geometry.solids import CaseError
+from freecad.snapfitcase.geometry.closures import enclosure
+from freecad.snapfitcase.geometry.contents import boards, sketch_case
 
 V, UP = App.Vector, App.Vector(0, 0, 1)
 ONE, TWO = dict(layout=boards.ONE_LID), dict(layout=boards.TWO_LIDS)
@@ -208,20 +200,5 @@ def check(name, spec):
     return not bad
 
 
-def main():
-    good = True
-    for name in os.environ.get("VARIANTS", ",".join(VARIANTS)).split(","):
-        try:
-            good &= check(name, VARIANTS[name])
-        except CaseError as exc:
-            good = False
-            print(f"REFUSED {name}: {exc}")
-        except Exception:
-            good = False
-            print(f"CRASH {name}")
-            traceback.print_exc(file=sys.stdout)
-        sys.stdout.flush()
-    print("ALL OK" if good else "SOME FAILED")
-
-
-main()
+if started(__file__):
+    run_checks((name, lambda name=name: check(name, VARIANTS[name])) for name in chosen("VARIANTS", VARIANTS))

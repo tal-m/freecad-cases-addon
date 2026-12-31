@@ -2,8 +2,8 @@
 """The batteries in a case and their contacts: the parameters, and the usual sizes behind them."""
 
 from . import parameters
-from .case import Case, size_text
-from .geometry.batteries import BATTERIES, NUBS, contact_defaults
+from .case import Case, is_loading, size_text
+from .geometry.contents.batteries import BATTERIES, NUBS, contact_defaults
 from .parameters import READ_ONLY, Parameter
 
 CUSTOM = "Custom"
@@ -77,12 +77,13 @@ WIRES = [
     Parameter("WireDiameter", "Contacts", 1.6, "Wire diameter", "Outside diameter of the wires"),
     Parameter("WireHole", "Contacts", 3.6, "Wire hole (0 = none)", "Diameter of the hole for the wires in the case's wall; zero for none"),
 ]
-CELL_FORMULAS = {
+FORMULAS = {
     "DividerHeight": "BatteryDiameter * 0.35",
     "BatterySpacing": "BatteryDiameter + 1.3 mm",
     "SpringFitted": "SpringCompressed + (SpringLength - SpringCompressed) * 0.4",
     "WireHole": "WireDiameter * 2 + 0.4 mm",
-    **parameters.FORMULAS,
+    "SnapEngagement": "NozzleDiameter",
+    "NutClearance": "FitClearance",
 }
 
 
@@ -104,12 +105,6 @@ def usual_sizes(kind):
     }
 
 
-def is_loading(obj):
-    """Also during undo and redo, which bring back the other values themselves."""
-    doc = obj.Document
-    return "Restore" in obj.State or doc.Restoring or doc.Transacting
-
-
 class CellCase(Case):
     """A case with these CELLS."""
 
@@ -122,9 +117,7 @@ class CellCase(Case):
 
     def fill_in(self, obj, sizes):
         """Fill in the usual sizes for something newly chosen."""
-        if "ContentsShape" not in obj.PropertiesList:
-            return  # still being created
-        if is_loading(obj):
+        if "ContentsShape" not in obj.PropertiesList or is_loading(obj):  # still being created, or read
             return
         for name, value in sizes.items():
             if not parameters.has_formula(obj, name):

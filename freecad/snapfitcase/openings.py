@@ -4,23 +4,22 @@
 Circles can become posts, loops for wires, a strain relief, or an antenna jig.  What is screwed on, or a soft plug, is a part of
 its own, and so is the seal below a jig."""
 
-import math
-
 import FreeCAD as App
-import Part
 
-from . import naming, parameters, rain_cover, source
-from .geometry import antenna, coils, cutouts
-from .geometry.cutouts import ANTENNA, BEVELLED, CIRCLES, GRILL, HOLD, JIG_HOLDS, LOOPS, PATTERNS, PLUG, POSTS, RELIEF, SKIN, SNAPPED, STYLES, WAYS, WINDOW
-from .geometry.solids import FAR, UP, CaseError, need
-from .parameters import ANGLE, HIDDEN, INSERT, INSERTS, NUMBER, READ_ONLY, USUAL_INSERT, Parameter
-from .wall_features import BRACKET, SEAL, WallFeature, add_to, others, outward, shell_of
+from . import parameters, source
+from .geometry.basics.solids import need
+from .geometry.on_walls import antenna_jig, antenna_tuning, cutouts
+from .geometry.on_walls.cutouts import (
+    ANTENNA, BEVELLED, CIRCLES, GRILL, HOLD, JIG_HOLDS, LOOPS, PLUG, POSTS, RELIEF, SKIN, SNAPPED, STYLES, WAYS, WINDOW,
+)
+from .geometry.on_walls.grill import PATTERNS
+from .names import Anchor
+from .parameters import ANGLE, HIDDEN, INSERTS, NUMBER, READ_ONLY, Parameter, insert_sizes
+from .wall_features import BRACKET, SEAL, WallFeature, add_to, others, outward, shell_of, up_of
 
 LOOSE = {HOLD: "Bracket", RELIEF: "Clamp", PLUG: "Plug", ANTENNA: "Antenna jig"}  # names of the part, by what the circles are or the style
 SEAL_NAME = "Antenna seal"
-FASTENERS = [INSERTS, "Self-tapping screws"]
-SELF_TAPPING = FASTENERS[1]
-SAME_SHARE, SAME_DISTANCE = 0.003, 0.5  # of a cover around an antenna
+POST_FASTENERS = [INSERTS, "Self-tapping screws"]
 OWN_COIL = {"CoilCopper": "copper", "CoilDiameter": "inside", "CoilPitch": "pitch", "CoilLength": "length"}  # and what they are in an Antenna
 PARAMETERS = [
     Parameter(
@@ -129,8 +128,8 @@ PARAMETERS = [
         "Nominal diameter of the screws, e.g. 2 for M2; 0 for the smallest whose head does not slip through a hole like the circle, "
         "or M2 for a strain relief or an antenna jig",
     ),
-    Parameter("PostFastener", "Circles", FASTENERS, "Screw into", "What the screws hold on to in the posts or the wall", setting="FastenWith"),
-    *(p.but(name="Post" + p.name, group="Circles", **USUAL_INSERT[p.name]) for p in INSERT),
+    Parameter("PostFastener", "Circles", POST_FASTENERS, "Screw into", "What the screws hold on to in the posts or the wall", setting="FastenWith"),
+    *insert_sizes("Circles", "Post"),
 ]
 
 
@@ -145,7 +144,7 @@ class Openings(WallFeature):
         add = obj.addProperty
         add("App::PropertyLink", "Sketch", "Opening", "Closed shapes on an outside face")
         add("App::PropertyVectorList", "CoilAxis", "Internal", "Start and end of the antenna's coil", HIDDEN)
-        add("App::PropertyVector", "Cover", "Internal", "Share and distance of the rain cover around the antenna, see arrange_covers()", HIDDEN)
+        add("App::PropertyVector", "Cover", "Internal", "Share and distance of the rain cover around the antenna, see arrange.py", HIDDEN)
         add("App::PropertyString", "Coil", "Result", "The antenna's coil", READ_ONLY)
         obj.Sketch = sketch
 
@@ -166,12 +165,11 @@ class Openings(WallFeature):
             **(_antenna(obj) if obj.CirclesAre == ANTENNA else {}),
             turn=obj.JigAngle.Value,
         )
-        up = UP if obj.Side == "Base" else UP * -1
-        cutter = cutouts.Cutter(shape, wires, outward(obj, obj.Sketch.Placement), up, params, others(obj))
+        cutter = cutouts.Cutter(shape, wires, outward(obj, obj.Sketch.Placement), up_of(obj), params, others(obj))
         self.keep_room(obj, cutter.rooms())  # even if there is something in the way, as that may then move
         result = cutter.run()
         names = _wire_names(obj.Sketch, wires)
-        spots = [naming.Anchor(f"{obj.Name}_{names[i]}", *place) for i, *place in result.spots]
+        spots = [Anchor(f"{obj.Name}_{names[i]}", *place) for i, *place in result.spots]
         self.store(obj, result, spots, {BRACKET: result.bracket, SEAL: result.seal}, result.top)
         obj.Coil = result.coil
         parameters.put(obj, "CoilAxis", result.axis)
@@ -221,50 +219,17 @@ class Openings(WallFeature):
         return " ".join(needs)
 
 
-def arrange_covers(doc):
-    """Tell each antenna about the rain cover around it, which changes its frequency; whether that has changed.
-
-    The cover depends on the case with the antenna, so the antenna cannot look at it itself."""
-    changed = False
-    covers = [o for o in doc.Objects if isinstance(getattr(o, "Proxy", None), rain_cover.RainCover) and o.Entity and o.isValid()]
-    for obj in [o for o in doc.Objects if isinstance(getattr(o, "Proxy", None), Openings) and o.CirclesAre == ANTENNA and o.CoilAxis]:
-        around = [q for q in covers if obj.Case in q.Entity.OutListRecursive]
-        share, distance = _around([obj.Case.Frame.multVec(q) for q in obj.CoilAxis], around)
-        if abs(share - obj.Cover.x) > SAME_SHARE or abs(distance - obj.Cover.y) > SAME_DISTANCE:
-            obj.Cover = App.Vector(share, distance)
-            changed = True
-    return changed
-
-
-def _around(axis, covers):
-    """(share, distance) of the walls of rain covers around the axis of a coil, see coils.Cover."""
-    start, end = axis
-    turn = App.Rotation(UP, end - start)
-    share, distances, lines = 0.0, [], [(height, 22.5 * i) for height in (0.1, 0.5, 0.9) for i in range(16)]
-    for cover in covers:
-        shape = cover.CoverShape.copy()
-        shape.Placement = cover.Frame * shape.Placement
-        for height, angle in lines:
-            at = start + (end - start) * height
-            out = turn.multVec(App.Rotation(UP, angle).multVec(App.Vector(1, 0, 0)))
-            for edge in shape.common(Part.makeLine(at, at + out * FAR)).Edges:
-                near, far = sorted((q.Point - at).Length for q in edge.Vertexes)
-                if near > 0.1:
-                    share += math.log(far / near) / len(lines)
-                    distances.append(near)
-    return share, sum(distances) / len(distances) if distances else 0.0
-
-
 def _antenna(obj):
     """What the Params need for an antenna."""
     need(obj.CoilWire > 0, "The antenna's wire diameter must be more than zero.")
-    own = parameters.values(obj, **{field: name for name, field in OWN_COIL.items()}) if obj.OwnCoil else {}
-    more = {"lead": obj.CoilLead.Value} if obj.OwnCoil else {}
-    end = {"end": obj.CoilEnd.Value} if obj.OwnCoil else {}
-    cover = coils.Cover(share=obj.Cover.x, distance=obj.Cover.y)
+    own, end, lead = {}, {}, {}
+    if obj.OwnCoil:
+        own = parameters.values(obj, **{field: name for name, field in OWN_COIL.items()})
+        end, lead = {"end": obj.CoilEnd.Value}, {"lead": obj.CoilLead.Value}
+    cover = antenna_tuning.Cover(share=obj.Cover.x, distance=obj.Cover.y)
     return dict(
-        antenna=coils.Antenna(frequency=obj.AntennaFrequency, wire=obj.CoilWire.Value, cover=cover, **own), board=obj.Case.Proxy.board(obj.Case),
-        coil=antenna.Coil(seal=obj.JigSeal, threaded=obj.JigThread, snaps=obj.JigHeldBy == SNAPPED, **end), **more,
+        antenna=antenna_tuning.Antenna(frequency=obj.AntennaFrequency, wire=obj.CoilWire.Value, cover=cover, **own), board=obj.Case.Proxy.board(obj.Case),
+        coil=antenna_jig.Coil(seal=obj.JigSeal, threaded=obj.JigThread, snaps=obj.JigHeldBy == SNAPPED, **end), **lead,
     )
 
 
@@ -291,6 +256,5 @@ def shell_under(sketch):
 def create(sketch):
     """Cut a sketch's shapes out of the base or lid it is in.  The document still needs a recompute."""
     shell = shell_under(sketch)
-    if not shell:
-        raise CaseError("Select a sketch that is inside the Base or Lid body of a case.")
+    need(shell, "Select a sketch that is inside the Base or Lid body of a case.")
     return add_to(sketch.getParentGeoFeatureGroup(), "Openings", lambda obj: Openings(obj, shell.Case, shell.Part, sketch), "ViewProviderOpenings", sketch)

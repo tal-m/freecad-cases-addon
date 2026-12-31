@@ -5,15 +5,11 @@ from dataclasses import replace
 
 from . import parameters
 from .case import Case
-from .geometry import enclosure
-from .geometry.screws import counted, usual_insert
-from .geometry.shell import OUTSIDE, PLACES, Params
-from .geometry.solids import UP
-from .parameters import (
-    DRAW, FASTENERS, FLAT, FLIP_LATCHES, GRIP, HOOKS, INSERT, LATCH_STYLE, LIP_PARAMETERS, NUTS, PINS, READ_ONLY,
-    SCREW_DIAMETER, SCREW_HEAD, SCREW_LENGTH, SLOTS,
-    SLOTTED, SNAP_ENGAGEMENT, SOCKET, TABS, USUAL_INSERT, Parameter,
-)
+from .geometry.basics.screws import counted, usual_insert
+from .geometry.basics.solids import UP
+from .geometry.closures import enclosure
+from .geometry.closures.shell import OUTSIDE, PLACES, Params
+from .parameters import FASTENERS, LIP_PARAMETERS, NUTS, READ_ONLY, Parameter, insert_sizes
 
 SNAP, CLIPS, LATCHES, SPRINGS, SCREWS = "Snap tabs", "Separate clips", "Hooks and latches", "Hinge and spring catch", "Screws"
 INSIDE = INSIDE_SNAP, INSIDE_SPRING = "Hinge and inside snap", "Hinge and inside spring catch"
@@ -23,8 +19,9 @@ COVER = "Cover over the box"
 LIDLESS = OPEN, CURVED = "No lid", "No lid, curved sides"
 CLOSURES = [SNAP, CLIPS, LATCHES, SPRINGS, *INSIDE, OUTSIDE_SNAP, HINGE_SCREWS, *SLIDING, COVER, SCREWS, *LIDLESS]
 UNSPLIT = (COVER, *LIDLESS, *SLIDING)  # the base is as high as the inside
-SLOTS_INSIDE = "Slots inside"
-HINGE_STYLES = [HOOKS, SLOTS, PINS, SLOTS_INSIDE]
+HOOKS, SLOTS, PINS, SLOTS_INSIDE = HINGE_STYLES = ["Hooks", "Slots", "Screws", "Slots inside"]
+FLAT, PULL_LIP, DRAW = LATCH_STYLES = ["Flat", "Pull lip", "Draw latch"]
+COUNTERSUNK, SOCKET = HEADS = ["Countersunk (Phillips)", "Socket cap (hex)"]
 HINGED = (LATCHES, SPRINGS, *INSIDE, OUTSIDE_SNAP, HINGE_SCREWS)
 SCREWED = (SCREWS, HINGE_SCREWS, SLIDE_SCREW)
 PLACED = (SCREWS, HINGE_SCREWS)  # those whose screws have a choice of places
@@ -35,6 +32,7 @@ FASTENED_BY = {
 BOTTOM, SIDE = BARE_SIDES = ["Bottom", "Side"]
 
 HINGE, LID_SCREWS = "Hinge and latches", "Lid screws"  # groups
+SCREW_SIZE = "Nominal screw diameter, e.g. 2 for M2 or 3 for M3."
 CLOSING = [
     Parameter(
         "Closure", "Closure", CLOSURES, "Type",
@@ -49,14 +47,18 @@ CLOSING = [
         "ExitSide", "Closure", 0, "Exit side (0 = narrowest)",
         "Side by which the lid slides off, or the box comes out: 0 is the narrowest suitable side, 1 the next, and so on",
     ),
-    GRIP,
+    Parameter(
+        "GripLip", "Closure", 2.5, "Grip lip (0 = none)",
+        "How far the base sticks out below a cover that lifts off, to hold on to while opening it. Only if less than 5 mm of the base is left bare",
+    ),
     Parameter(
         "FastenerCount", "Closure", 0, "Number of fasteners (0 = automatic)",
         "Of the tabs, snaps, clips, latches, spring catches or screws that hold the lid; not of the hinges. "
         "Automatic: one latch or spring catch, two screws opposite a hinge, at least four around a lid, and snaps by their spacing",
     ),
-    *TABS,
-    SNAP_ENGAGEMENT,
+    Parameter("TabWidth", "Closure", 12.0, "Tab, clip or hook width", "Width of each tab, clip or hook"),
+    Parameter("TabSpacing", "Closure", 40.0, "Approximate spacing", "Approximate distance between tabs, clips or hooks"),
+    Parameter("SnapEngagement", "Closure", 0.4, "Snap engagement", "How far the snap or latch must flex to close. More holds harder"),
     Parameter(
         "HingeSide", HINGE, 0, "Hinge side (0 = longest)", "Side with the hinge: 0 is the longest suitable side, 1 the next, and so on"
     ),
@@ -72,12 +74,30 @@ CLOSING = [
         "With slots inside: the lid's back is level with that of the base, with a gap at each slot for the lid to turn. "
         "Otherwise the base is higher along the whole back, and the lid stands in front of that",
     ),
-    *(p.but(group=HINGE) for p in SLOTTED),
-    LATCH_STYLE.but(group=HINGE),
-    FLIP_LATCHES.but(group=HINGE),
-    SCREW_DIAMETER.but(
-        group=HINGE, label="Latch and hinge screw diameter",
-        tip=SCREW_DIAMETER.tip + " Each latch takes two screws and nuts, a draw latch only one, as does each hinge on screws",
+    Parameter(
+        "CurvedTabs", HINGE, False, "Curved hinge tabs",
+        "The tabs and the slots' floors are bent around the line that the lid turns about, to lead the lid along it. "
+        "The curve is slight: one layer high with a 0.6 mm nozzle and 0.3 mm layers",
+    ),
+    Parameter(
+        "OpenSlots", HINGE, False, "Slots go through the wall",
+        "The back wall is about as much thinner as three or four lines are wide, and small openings show at the back. "
+        "Each tab is split into narrow ones, so that the bridges over the slots are at most 5 mm long",
+    ),
+    Parameter(
+        "LatchStyle", HINGE, LATCH_STYLES, "Latch style",
+        "Flat: level with its mounts, opened with a finger behind its end. Pull lip: a lip that sticks out. "
+        "Draw latch: a lever pulls a ring into a pocket on the lid, which presses a gasket harder and stays shut until the lever is lifted. "
+        "It takes one screw, and about 30 mm of the wall. Lever and ring are printed in one piece",
+    ),
+    Parameter(
+        "FlipLatches", HINGE, False, "Turn latches over",
+        "Latches are opened at their lower end; turned over, at their upper end. A draw latch then has its lever on the lid, "
+        "which must be about 20 mm high for that",
+    ),
+    Parameter(
+        "ScrewDiameter", HINGE, 2.0, "Latch and hinge screw diameter",
+        SCREW_SIZE + " Each latch takes two screws and nuts, a draw latch only one, as does each hinge on screws",
     ),
     Parameter("ScrewLength", HINGE, 12.0, "Latch and hinge screw length", "Screw length without the head. It sets the width of the latches and hinges"),
     Parameter(
@@ -92,11 +112,14 @@ CLOSING = [
         "With a gasket this is the same as outside. "
         "Inside: nothing sticks out, and the case is larger instead",
     ),
-    SCREW_DIAMETER.but(name="LidScrewDiameter", group=LID_SCREWS),
-    SCREW_LENGTH.but(name="LidScrewLength", group=LID_SCREWS, tip=SCREW_LENGTH.tip + ". Heads are sunk into a deep lid; longer screws less"),
-    SCREW_HEAD.but(name="LidScrewHead", group=LID_SCREWS),
+    Parameter("LidScrewDiameter", LID_SCREWS, 2.0, "Screw diameter", SCREW_SIZE),
+    Parameter(
+        "LidScrewLength", LID_SCREWS, 6.0, "Screw length",
+        "Screw length: without the head for a socket cap, with it for a countersunk screw. Heads are sunk into a deep lid; longer screws less",
+    ),
+    Parameter("LidScrewHead", LID_SCREWS, HEADS, "Screw head", "Countersunk heads need a thinner lid; socket caps are sunk into a round recess"),
     Parameter("LidScrewInto", LID_SCREWS, FASTENERS, "Screw into", "Inserts go into the base from above, nuts from below"),
-    *(p.but(name="Lid" + p.name, group=LID_SCREWS, **USUAL_INSERT[p.name]) for p in INSERT),
+    *insert_sizes(LID_SCREWS, "Lid"),
 ]
 # Only for latches, or a hinge on screws
 PIVOT_PARAMETERS = ("ScrewDiameter", "ScrewLength", "NutClearance", "TeardropHoles")

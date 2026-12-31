@@ -506,7 +506,7 @@ def defaults():
 
 def cut_open():
     from freecad.snapfitcase import sketch_case
-    from freecad.snapfitcase.geometry import cutouts
+    from freecad.snapfitcase.geometry.on_walls import cutouts
 
     Gui.getMainWindow().resize(1300, 1150)
     doc = App.newDocument("GuiOpenings")
@@ -713,7 +713,7 @@ def ready_made():
 def holders():
     """Hold a component on a wall that is selected in the 3D view"""
     from freecad.snapfitcase import sketch_case
-    from freecad.snapfitcase.geometry import boards
+    from freecad.snapfitcase.geometry.contents import boards
 
     Gui.getMainWindow().resize(1300, 1150)
     doc = App.newDocument("GuiHolder")
@@ -842,7 +842,7 @@ def rain_covers():
 
 def export():
     """The dialog, and what it writes"""
-    from freecad.snapfitcase import joints, sketch_case, views
+    from freecad.snapfitcase import arrange, sketch_case, views
 
     folder = tempfile.mkdtemp()
     Gui.activateWorkbench("CaseWorkbench")
@@ -850,7 +850,7 @@ def export():
     active = lambda: Gui.Command.get("CasePrint_Export").isActive()
     expect(not active(), "nothing to export yet")
     case = sketch_case.create_for_batteries(doc)
-    joints.update(doc)
+    arrange.update(doc)
     wait(300)
     expect(active(), "something to export")
     asked, told = [], []
@@ -873,7 +873,7 @@ def export():
         run_it()
         expect("1 x Base" in told[-1] and os.path.getmtime(path) > stamp, "and replaces it")
         case.GasketThickness = 2
-        joints.update(doc)
+        arrange.update(doc)
         answer[0], count = [path, os.path.join(folder, "soft.3mf"), ""], len(asked)
         run_it()
         expect(asked[count:][1:] == [os.path.join(folder, "box-TPU.3mf")] and os.path.getsize(os.path.join(folder, "soft.3mf")) > 1000 and "1 x Gasket" in told[-1], f"asks for a file for soft parts {asked[count:]} {told[-1:]}")
@@ -882,7 +882,7 @@ def export():
         run_it()
         expect(told[-1].startswith("no: ") and "error" in told[-1], told[-1])
         case.SideWallThickness = 2
-        joints.update(doc)
+        arrange.update(doc)
         count, answer[0] = len(told), [""]
         run_it()
         expect(len(told) == count, "Cancel")

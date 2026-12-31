@@ -2,27 +2,21 @@
 """Geometry checks.  Run: freecadcmd tests/test_geometry.py  (CASES=a,b limits outlines)."""
 
 import math
-import os
-import sys
 import time
-import traceback
 from dataclasses import replace
 
 import FreeCAD as App
 import Part
+from helpers import bridges, chosen, common, holding, moved, overhang, poly, run_checks, slices, started
 
-from freecad.snapfitcase.geometry import enclosure, latches, pivots, screws
-from freecad.snapfitcase.geometry.outline import Outline
-from freecad.snapfitcase.geometry.screws import nut_size, socket_head
-from freecad.snapfitcase.geometry.shell import Params, fitted
-from freecad.snapfitcase.geometry.solids import CaseError, placed, wall_prism
+from freecad.snapfitcase.geometry.basics import screws
+from freecad.snapfitcase.geometry.basics.outline import Outline
+from freecad.snapfitcase.geometry.basics.screws import nut_size, socket_head
+from freecad.snapfitcase.geometry.basics.solids import placed, wall_prism
+from freecad.snapfitcase.geometry.closures import enclosure, latches, pivots
+from freecad.snapfitcase.geometry.closures.shell import Params, fitted
 
 V = App.Vector
-
-
-def poly(*pts):
-    pts = [V(x, y, 0) for x, y in pts]
-    return Part.makePolygon(pts + pts[:1])
 
 
 def rounded(a, b, r):
@@ -246,15 +240,6 @@ def screwed(name, r, p, expect):
     expect(r.hardware.startswith(f"{len(r.tabs)} screws M{p.screw:g} x {p.lid_screw_length:g} mm"), r.hardware)
 
 
-def slices(shape, along, positions):
-    result = []
-    for x in positions:
-        wires = shape.slice(along, x)
-        faces = Part.makeFace(wires, "Part::FaceMakerBullseye") if wires else None
-        result.append(faces)
-    return result
-
-
 def swings(r, p):
     """Raise the front of the lid in steps; at each angle some small shift must be free.
 
@@ -298,18 +283,6 @@ def swings(r, p):
     return "" if shift < 6 else "lid needs too large a shift"
 
 
-def bridges(shape, up, bed):
-    """Flat ceilings short enough to print as bridges (over screw holes and nut pockets)."""
-    found = []
-    for f in shape.Faces:
-        b = f.BoundBox
-        if f.Surface.TypeId == "Part::GeomPlane" and b.ZLength < 1e-6 and f.normalAt(0, 0).dot(up) < -0.99:
-            e = sorted(q.Length for q in f.Edges)
-            if e[0] < 4.2 and f.Area < 25 and abs(b.ZMin - bed) > 0.01:
-                found.append(f.Area)
-    return found
-
-
 def enclosed(wire, p):
     """The finished Result around a wire, higher if the closure needs that."""
     if p.full_height:
@@ -318,44 +291,6 @@ def enclosed(wire, p):
     result, _low = fitted(lambda q: enclosure.build(Outline(wire), q), p, grow)
     enclosure.trim(result)
     return result
-
-
-def overhang(shape, up):
-    """Area of faces steeper than 45 degrees that are not on the bed.
-
-    3 degrees of slack, because flat facets on a 45 degree cone are not exactly 45.
-    """
-    pts, tris = shape.tessellate(0.02)
-    bed = min(p.dot(up) for p in pts)
-    bad = 0.0
-    for a, b, c in tris:
-        a, b, c = pts[a], pts[b], pts[c]
-        n = (b - a).cross(c - a)
-        if n.Length < 1e-9:
-            continue
-        if n.dot(up) / n.Length < -math.cos(math.radians(42)) and max(a.dot(up), b.dot(up), c.dot(up)) > bed + 0.01:
-            bad += n.Length / 2
-    return bad
-
-
-def moved(s, v):
-    s = s.copy()
-    s.translate(v)
-    return s
-
-
-def common(a, b):
-    return a.common(b).Volume
-
-
-def holding(a, b):
-    """The overlap of parts that should hold each other.
-
-    FreeCAD sometimes finds none at all between parts that clearly overlap.  Then it looks again with b
-    shifted a little, both ways, so that parts that only touch do not count.
-    """
-    nudge = V(0.003, 0.002, 0.004)
-    return common(a, b) or min(common(a, moved(b, nudge)), common(a, moved(b, nudge * -1)))
 
 
 def springs(r, p, expect):
@@ -558,23 +493,8 @@ TOO_SMALL = {
 }
 
 
-def main():
-    names = os.environ.get("CASES", ",".join(OUTLINES)).split(",")
-    chosen = os.environ.get("VARIANTS", ",".join(VARIANTS)).split(",")
-    ok = True
-    for n in names:
-        for vn, v in ((k, VARIANTS[k]) for k in chosen):
-            try:
-                ok &= check(f"{n}/{vn}", OUTLINES[n](), v)
-            except CaseError as e:
-                print(f"REFUSED {n}/{vn}: {e}")
-                ok &= (n, vn) in TOO_SMALL
-            except Exception:
-                ok = False
-                print(f"CRASH {n}/{vn}\n{traceback.format_exc()}")
-            sys.stdout.flush()
-    print("ALL OK" if ok else "SOME FAILED")
-
-
-if "HELPERS" not in os.environ:  # test_battery.py uses the functions above
-    main()
+if started(__file__):
+    run_checks(
+        [(f"{n}/{v}", lambda n=n, v=v: check(f"{n}/{v}", OUTLINES[n](), VARIANTS[v])) for n in chosen("CASES", OUTLINES) for v in chosen("VARIANTS", VARIANTS)],
+        may_refuse=[f"{n}/{v}" for n, v in TOO_SMALL],
+    )

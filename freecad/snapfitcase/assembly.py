@@ -43,8 +43,13 @@ class PartFeature(_Part):
 
     def execute(self, obj):
         super().execute(obj)
-        _follow_use(obj, obj.getParentGeoFeatureGroup())
-        joints.close(obj.Case, obj.Part)
+        case, body = obj.Case, obj.getParentGeoFeatureGroup()
+        name = case.Proxy.clip_name(case) if obj.Part == "Clip" else None
+        # The same body holds clips or latches; keep its name right unless the user renamed it.
+        if name and body is not None and body.Label in joints.CLIP_NAMES and body.Label != name:
+            body.Label = name
+        follow_use(obj, body, case.Proxy.uses(case, obj.Part))
+        joints.close(case, obj.Part)
 
 
 class Drawn(_Part):
@@ -55,16 +60,9 @@ class Drawn(_Part):
         obj.Placement = obj.Case.Frame
 
 
-def _follow_use(obj, body):
-    """Show or hide a part when it starts or stops being used, and only then,
+def follow_use(obj, body, used):
+    """Show or hide the Body of an object with InUse when it starts or stops being used, and only then,
     so that hiding a part by hand is respected."""
-    proxy = obj.Case.Proxy
-    used = proxy.uses(obj.Case, obj.Part)
-    if obj.Part == "Clip" and used and body is not None:
-        # The same body holds clips or latches; keep its name right unless the user renamed it.
-        name = proxy.clip_name(obj.Case)
-        if body.Label in joints.CLIP_NAMES and body.Label != name:
-            body.Label = name
     if used != obj.InUse:
         obj.InUse = used
         if App.GuiUp and body is not None and body.ViewObject:
@@ -80,6 +78,18 @@ def dress(obj, provider, colour=None):
             getattr(views, provider)(obj.ViewObject)
         if colour:
             obj.ViewObject.ShapeAppearance = App.Material(DiffuseColor=COLOURS[colour])
+
+
+def new_body(group, name, label, make, provider, colour):
+    """A Body in an assembly or group, whose first feature gets its proxy by make(feature)."""
+    body = group.Document.addObject("PartDesign::Body", name)
+    group.addObject(body)
+    feature = body.newObject("PartDesign::FeaturePython", name + "Shell")
+    make(feature)
+    body.Tip, body.Label = feature, label
+    dress(feature, provider, colour)
+    dress(body, None, colour)
+    return body
 
 
 def new_case(doc, proxy, name, provider):
@@ -100,17 +110,10 @@ def assemble(case, name):
     group = assembly.newObject("Assembly::JointGroup", "Joints")
     assembly.addObject(case)
 
-    bodies = {}
-    for part in case.Proxy.PARTS:
-        body = bodies[part] = doc.addObject("PartDesign::Body", part)
-        body.Label = in_words(part)
-        assembly.addObject(body)
-        feature = body.newObject("PartDesign::FeaturePython", part + "Shell")
-        PartFeature(feature, case, part)
-        body.Tip = feature
-        dress(feature, "ViewProviderPart", part)
-        dress(body, None, part)
-
+    bodies = {
+        part: new_body(assembly, part, in_words(part), lambda feature, part=part: PartFeature(feature, case, part), "ViewProviderPart", part)
+        for part in case.Proxy.PARTS
+    }
     joints.add_ground(group, bodies["Base"])
     for part in ("Gasket", "Tray"):
         if part in bodies:

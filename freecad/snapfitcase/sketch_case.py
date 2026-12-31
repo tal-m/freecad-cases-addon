@@ -9,22 +9,21 @@ import FreeCAD as App
 import Part
 
 from . import assembly, faces, joints, naming, parameters, preferences, source
-from .battery_cells import CELL_FORMULAS, CELLS, CHANNELS, CONNECTIONS, THROUGH_FLOOR, UNWIRED, WIRES, CellCase, cells, is_loading
+from .battery_cells import CELLS, CHANNELS, CONNECTIONS, FORMULAS, THROUGH_FLOOR, UNWIRED, WIRES, CellCase, cells
+from .case import is_loading
 from .closures import (
-    CLIPS, CLOSING, CLOSURES, COVER, CURVED, HINGE, HINGED, LATCHES, LIDLESS, OPEN, PIVOT_PARAMETERS, PLACED, SCREWED, SIDE, SLIDING, SNAP,
-    ShellCase, kind, shell, unsuitable,
+    CLIPS, CLOSING, CLOSURES, COVER, CURVED, DRAW, HINGE, HINGED, LATCHES, LIDLESS, OPEN, PINS, PIVOT_PARAMETERS, PLACED, SCREWED, SIDE, SLIDING,
+    SNAP, ShellCase, kind, shell, unsuitable,
 )
 from .closures import SCREWS as LID_SCREWED
-from .geometry import board_shape, sketch_case
-from .geometry.batteries import BatteryParams
-from .geometry.boards import ALONE, LAYOUTS, LYING, NUT_BELOW, ONE_LID, ROUTES, STACKED, TWO_LIDS, UNIT, Blocked, BoardParams, Drawing, Hole
-from .geometry.cutouts import is_circle
-from .geometry.outline import Outline
-from .geometry.shell import INSIDE, OUTSIDE
-from .geometry.solids import V, CaseError
-from .parameters import (
-    DISTANCE, DRAW, FASTENERS, HIDDEN, INSERT, INSERTS, NUT_CLEARANCE, NUTS, PINS, PRINTING, READ_ONLY, USUAL_INSERT, WALLS, Parameter,
-)
+from .geometry.basics.outline import Outline
+from .geometry.basics.solids import V, CaseError
+from .geometry.closures.shell import INSIDE, OUTSIDE
+from .geometry.contents import board_shape, sketch_case
+from .geometry.contents.batteries import BatteryParams
+from .geometry.contents.boards import ALONE, LAYOUTS, LYING, NUT_BELOW, ONE_LID, ROUTES, STACKED, TWO_LIDS, UNIT, Blocked, BoardParams, Drawing, Hole
+from .geometry.on_walls.cutouts import is_circle
+from .parameters import DISTANCE, FASTENERS, HIDDEN, INSERTS, NUTS, NUT_CLEARANCE, PRINTING, READ_ONLY, WALLS, Parameter, insert_sizes
 
 GROUP = "Sketches"
 SNAPS, SCREWS = HOLDING = ["Snaps", "Screws"]
@@ -93,7 +92,7 @@ BOARD = [
         "BoardScrewLength", "Board", 0.0, "Screw length (0 = automatic)",
         "Length of the board's screws without the head; 0 for the shortest common one that fits",
     ),
-    *(p.but(group="Board", **USUAL_INSERT[p.name]) for p in INSERT),
+    *insert_sizes("Board"),
     Parameter("SpacerDiameter", "Board", 0.0, "Spacer diameter (0 = automatic)", "Outside diameter of the spacers; 0 to choose one"),
 ]
 TRAY = [
@@ -178,9 +177,9 @@ class SketchCase(CellCase, ShellCase):
         *WALLS,
         *CLOSING,
         *PRINTING,
-        NUT_CLEARANCE.but(group="Printing", tip=NUT_CLEARANCE.tip.replace("the nuts", "nuts")),
+        NUT_CLEARANCE,
     ]
-    FORMULAS = CELL_FORMULAS
+    FORMULAS = FORMULAS
     ACTUAL = {
         "CaseLength": "ActualLength", "CaseWidth": "ActualWidth", "CaseHeight": "ActualHeight", "SplitHeight": "ActualSplitHeight",
         "InsideHeight": "ActualInsideHeight",
@@ -199,7 +198,7 @@ class SketchCase(CellCase, ShellCase):
         add("App::PropertyPlacement", "Frame", "Case", "Where the case stands. With a sketch it follows from that")
         for name in (face + "Plane" for face in faces.PLACES):
             add("App::PropertyPlacement", name, "Internal", "", HIDDEN)
-        add("App::PropertyVectorList", "KeepClear", "Internal", "Where the openings need room at the walls, see wall_features.arrange_rooms()", HIDDEN)
+        add("App::PropertyVectorList", "KeepClear", "Internal", "Where the openings need room at the walls, see arrange.py", HIDDEN)
         add("App::PropertyStringList", "Unsuitable", "Internal", "Choices that the shape of the case has no sides for", HIDDEN)
 
     def unsuitable(self, obj):
@@ -418,7 +417,7 @@ def _hole(wire, edges):
 
 
 def create(doc, obj, subs=()):
-    """Create a case from a sketch, or a face or closed edges.  The document still needs joints.update(doc) or a recompute.
+    """Create a case from a sketch, or a face or closed edges.  The document still needs arrange.update(doc) or a recompute.
 
     With circles in it, it is a board; otherwise it is the outline of an empty case."""
     case = assembly.new_case(doc, SketchCase, "SketchCase", "ViewProviderCase")

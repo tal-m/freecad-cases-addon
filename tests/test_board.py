@@ -2,26 +2,19 @@
 """Checks of cases with a board and batteries.  Run: freecadcmd tests/test_board.py  (VARIANTS=a,b limits)."""
 
 import math
-import os
-import sys
 import time
-import traceback
 from dataclasses import replace
-
-HERE = "/root/.local/share/FreeCAD/v26-3/Mod/SnapFitCase" if "__file__" not in globals() else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path[:0] = [HERE, os.path.join(HERE, "tests")]
-os.environ["HELPERS"] = os.environ["BATTERY_HELPERS"] = "1"
 
 import FreeCAD as App
 import Part
 from draw import draw_latch_works
+from helpers import chosen, common, holding, moved, overhang, run_checks, started
 from test_battery import params
-from test_geometry import common, holding, moved, overhang
 
-from freecad.snapfitcase.geometry import enclosure, sketch_case
-from freecad.snapfitcase.geometry import boards as bo
-from freecad.snapfitcase.geometry.shell import Params
-from freecad.snapfitcase.geometry.solids import CaseError
+from freecad.snapfitcase.geometry.closures import enclosure
+from freecad.snapfitcase.geometry.closures.shell import Params
+from freecad.snapfitcase.geometry.contents import sketch_case
+from freecad.snapfitcase.geometry.contents import boards as bo
 
 V = App.Vector
 UP = V(0, 0, 1)
@@ -243,7 +236,7 @@ def latch_works(r, p, expect):
 def inside_snaps(r, p, expect):
     """They hold the lid, bend within limits, and nothing stands out but the lip and the hinge."""
     turn = r.lid_motion
-    ajar = lambda angle: moved_by(r.lid, turn * App.Placement(V(), App.Rotation(UP, angle)) * turn.inverse())
+    ajar = lambda angle: moved(r.lid, turn * App.Placement(V(), App.Rotation(UP, angle)) * turn.inverse())
     expect(common(r.lid, r.base) < 0.02, "the closed lid overlaps the base")
     expect(common(ajar(1.5), r.base) > 0.2, "the snaps do not hold")
     for angle in (12, 20, 40, 80):
@@ -258,7 +251,7 @@ def inside_snaps(r, p, expect):
 def inside_springs(r, p, expect):
     """They hold the lid until they are pushed in, and only their teeth touch the base when it opens."""
     turn = r.lid_motion
-    ajar = lambda angle: moved_by(r.lid, turn * App.Placement(V(), App.Rotation(UP, angle)) * turn.inverse())
+    ajar = lambda angle: moved(r.lid, turn * App.Placement(V(), App.Rotation(UP, angle)) * turn.inverse())
     expect(common(r.lid, r.base) < 0.02, "the closed lid overlaps the base")
     expect(max(common(ajar(angle), r.base) for angle in (0.5, 1, 1.5, 2.5, 3.5)) > 0.2, "the spring does not hold")
     for angle in (1.5, 3, 5, 8):
@@ -298,12 +291,6 @@ def lid_screws_fit(r, p, expect):
     if p.shell.screw_place == "Inside":
         expect(max(outside) < 1e-4, f"posts stand out: {outside}")
     return outside
-
-
-def moved_by(shape, placement):
-    q = shape.copy()
-    q.Placement = placement * q.Placement
-    return q
 
 
 def check(name, spec):
@@ -484,21 +471,5 @@ def check(name, spec):
     return not bad
 
 
-def main():
-    good = True
-    for name in os.environ.get("VARIANTS", ",".join(VARIANTS)).split(","):
-        try:
-            good &= check(name, VARIANTS[name])
-        except CaseError as exc:
-            good = False
-            print(f"REFUSED {name}: {exc}")
-        except Exception:
-            good = False
-            print(f"CRASH {name}")
-            traceback.print_exc(file=sys.stdout)
-        sys.stdout.flush()
-    print("ALL OK" if good else "SOME FAILED")
-
-
-if "BOARD_HELPERS" not in os.environ:  # test_beside.py uses the functions above
-    main()
+if started(__file__):
+    run_checks((name, lambda name=name: check(name, VARIANTS[name])) for name in chosen("VARIANTS", VARIANTS))

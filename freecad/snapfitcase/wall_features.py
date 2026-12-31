@@ -7,21 +7,18 @@ import FreeCAD as App
 import Part
 
 from . import assembly, joints, naming, parameters
-from .case import Proxy, in_words, keep_notes
-from .geometry.cutouts import HALF_TURN
-from .geometry.solids import UP, need, placeholder
+from .case import Proxy, all_of, in_words, is_a, keep_notes, without_number
+from .geometry.basics.solids import DOWN, UP, is_upright, need, placeholder
+from .geometry.on_walls.cutouts import HALF_TURN
 from .parameters import HIDDEN, READ_ONLY
+from .picking import whole
 
 SIDES = ("Base", "Lid")  # that can have them
 BRACKET, SEAL = LOOSE_PARTS = ["Bracket", "Seal"]  # that they can have, each with a shape
-SAME_ROOM = 0.02
 
 
 class WallFeature(Proxy):
     """A feature in the Body of a base or lid."""
-
-    TITLE = ""
-    PARAMETERS = []
 
     def __init__(self, obj, case, side):
         super().__init__(obj)
@@ -38,7 +35,7 @@ class WallFeature(Proxy):
         obj.Case, obj.Side = case, side
 
     def keep_room(self, obj, rooms):
-        """rooms: [(corner, corner, way out)], see arrange_rooms()"""
+        """rooms: [(corner, corner, way out)], see arrange.py"""
         parameters.put(obj, "Room", [q for room in rooms for q in room])
 
     def store(self, obj, result, spots, loose, top=None):
@@ -60,22 +57,9 @@ class WallFeature(Proxy):
         """Whether a loose part is to be printed in TPU."""
         return False
 
-    # For the panel
-
-    def shown(self, obj):
-        return {}
-
-    def enabled(self, obj):
-        return {}
-
-
-def is_on_wall(obj):
-    return isinstance(getattr(obj, "Proxy", None), WallFeature)
-
-
 def up_of(obj):
     """The direction that is up when the part with this feature is printed."""
-    return UP if obj.Side == "Base" else UP * -1
+    return UP if obj.Side == "Base" else DOWN
 
 
 # --------------------------------------------------------------------------
@@ -94,7 +78,7 @@ class Follower(Proxy):
     def execute(self, obj):
         need(obj.Source, "What this belongs to is gone.")
         obj.Shape = self.shape(obj).copy()
-        parameters.put(carrier(obj), "Placement", obj.Source.Case.Frame)
+        parameters.put(whole(obj), "Placement", obj.Source.Case.Frame)
 
     def shape(self, obj):
         raise NotImplementedError
@@ -118,42 +102,32 @@ class LoosePart(Follower):
         source, body = obj.Source, obj.getParentGeoFeatureGroup()
         name = source.Proxy.loose_names(source).get(obj.Part)
         if name and name != obj.UsualName:
-            if not obj.UsualName or body.Label.rstrip("0123456789") == obj.UsualName:  # not renamed by the user
+            if not obj.UsualName or without_number(body.Label) == obj.UsualName:  # not renamed by the user
                 body.Label = name
             obj.UsualName = name
-        if (name is not None) != obj.InUse:
-            obj.InUse = name is not None
-            if App.GuiUp:
-                body.ViewObject.Visibility = obj.InUse
-
-
-def carrier(follower):
-    """What has the placement of a Follower: its Body, or itself."""
-    group = follower.getParentGeoFeatureGroup()
-    return group if group is not None and group.TypeId == "PartDesign::Body" else follower
+        assembly.follow_use(obj, body, name is not None)
 
 
 def loose_parts(doc):
     """The features with a LoosePart."""
-    return [o for o in doc.Objects if isinstance(getattr(o, "Proxy", None), LoosePart)]
+    return all_of(doc, LoosePart)
 
 
 def arrange_loose(doc):
     """Bodies for the loose parts that have none yet, and none for what is gone; whether anything changed.
 
     A recompute cannot do this, see joints.arrange()."""
-    features = [o for o in doc.Objects if isinstance(getattr(o, "Proxy", None), Follower)]
-    gone = [o for o in features if o.Source is None]
+    gone = [o for o in all_of(doc, Follower) if o.Source is None]
     for feature in gone:
-        whole = carrier(feature)
-        for joint in [o for o in whole.InList if "Reference2" in o.PropertiesList]:
+        top = whole(feature)
+        for joint in [o for o in top.InList if "Reference2" in o.PropertiesList]:
             doc.removeObject(joint.Name)
-        if whole != feature:
-            whole.removeObjectsFromDocument()
-        doc.removeObject(whole.Name)
+        if top != feature:
+            top.removeObjectsFromDocument()
+        doc.removeObject(top.Name)
     have = {(o.Source, o.Part) for o in loose_parts(doc) if o not in gone}
     missing = [
-        (o, part, name) for o in doc.Objects if is_on_wall(o) and o.isValid()
+        (o, part, name) for o in all_of(doc, WallFeature) if o.isValid()
         for part, name in o.Proxy.loose_names(o).items() if (o, part) not in have
     ]
     added = [_add_loose(*q) for q in missing]
@@ -166,31 +140,10 @@ def _add_loose(source, part, label):
     found = joints.structure(case)
     if found is None:
         return False
-    body = case.Document.addObject("PartDesign::Body", name)
-    found.assembly.addObject(body)
-    feature = body.newObject("PartDesign::FeaturePython", name + "Shell")
-    LoosePart(feature, source, part)
-    body.Tip, body.Label = feature, label
     colour = "Gasket" if source.Proxy.is_soft(source, part) else "Clip"
-    assembly.dress(feature, "ViewProviderLoose", colour)
-    assembly.dress(body, None, colour)
+    body = assembly.new_body(found.assembly, name, label, lambda feature: LoosePart(feature, source, part), "ViewProviderLoose", colour)
     joints.add_fixed(found.group, label, found.bodies[source.Side], body)
     return True
-
-
-def arrange_rooms(doc):
-    """Tell each case with a tray where openings and holders are, so that nothing that holds the tray is there; whether that has changed.
-
-    These depend on the case, so it cannot look at them itself."""
-    changed = False
-    for case in [o for o in doc.Objects if "KeepClear" in o.PropertiesList]:
-        rooms = [o.Room for o in doc.Objects if is_on_wall(o) and o.Case == case]
-        wanted = [q for room in rooms for q in room] if case.Proxy.uses(case, "Tray") else []
-        known = case.KeepClear
-        if len(wanted) != len(known) or any((a - b).Length > SAME_ROOM for a, b in zip(wanted, known)):
-            case.KeepClear = wanted
-            changed = True
-    return changed
 
 
 # --------------------------------------------------------------------------
@@ -201,10 +154,10 @@ def arrange_rooms(doc):
 def outward(obj, frame):
     """The placement of something flat on a wall, turned over if it looks into the case, as on an inside face."""
     out, up = frame.Rotation.multVec(UP), up_of(obj)
-    if abs(out.z) > 0.7:
-        outside = out.z * up.z < 0
-    else:
+    if is_upright(out):
         outside = out.dot(frame.Base - getattr(obj.Case, obj.Side + "Shape").BoundBox.Center) > 0
+    else:
+        outside = out.z * up.z < 0
     return frame if outside else frame * HALF_TURN
 
 
@@ -227,7 +180,7 @@ def others(obj):
 def shell_of(body):
     """The PartFeature of a Base or Lid, or None."""
     for o in getattr(body, "Group", ()):
-        if isinstance(getattr(o, "Proxy", None), assembly.PartFeature) and o.Part in SIDES:
+        if is_a(o, assembly.PartFeature) and o.Part in SIDES:
             return o
     return None
 

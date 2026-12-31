@@ -7,17 +7,14 @@ import FreeCAD as App
 import FreeCADGui as Gui
 from PySide import QtCore, QtWidgets
 
-from . import component_holder, joints, library, presets, rain_cover
-from .geometry.solids import CaseError
+from . import arrange, component_holder, library, presets, rain_cover
+from .case import is_a, without_number
+from .geometry.basics.solids import CaseError
 from .openings import Openings
 from .parameters import ANGLE, DISTANCE, NUMBER, has_formula, number
+from .picking import depends_on, picked_line
 from .preferences import PATH
 from .rain_cover import RainCover
-
-
-def depends_on(obj, case):
-    """Whether something is part of a case or cover, which cannot be made from itself."""
-    return obj == case or case in obj.OutListRecursive
 
 
 def connect(widget, signal, action):
@@ -124,7 +121,7 @@ class CasePanel:
         self.inputs, self.groups = {}, {}
         self.rows, self.actual = {}, {}  # what is in the form for a parameter; labels with the actual sizes
         self.sketches = {}  # labels with what is picked
-        for name in getattr(obj.Proxy, "SKETCHES", {}):
+        for name in obj.Proxy.SKETCHES:
             self.add_sketch(name)
         for p in obj.Proxy.PARAMETERS:
             self.inputs[p.name] = widget = self.field(p)
@@ -210,7 +207,7 @@ class CasePanel:
 
     def with_actual(self, name, widget):
         """The field, with a label for the actual size beside it if the case has one."""
-        if name not in getattr(self.case.Proxy, "ACTUAL", {}):
+        if name not in self.case.Proxy.ACTUAL:
             return widget
         row = QtWidgets.QWidget()
         layout = QtWidgets.QHBoxLayout(row)
@@ -289,7 +286,7 @@ class CasePanel:
             widget.blockSignals(False)
 
     def recompute(self):
-        joints.update(self.doc)
+        arrange.update(self.doc)
         self.show_changes()
         self.enable()
         self.report()
@@ -389,7 +386,7 @@ class OpeningsPanel(CasePanel):
             return
         old = self.sketch.Preset
         presets.apply(self.case, name)
-        if self.case.Label.rstrip("0123456789") == old:  # not renamed by the user
+        if without_number(self.case.Label) == old:  # not renamed by the user
             self.case.Label = name
         for key, widget in self.inputs.items():
             if isinstance(widget, QtWidgets.QComboBox):
@@ -431,7 +428,7 @@ class CoverPanel(CasePanel):
         self.direction.setText(rain_cover.direction_text(obj))
 
     def use_line(self):
-        line = rain_cover.picked_line(Gui.Selection.getSelectionEx())
+        line = picked_line(Gui.Selection.getSelectionEx())
         if line and not depends_on(line[0], self.case):
             self.turn(line)
         else:
@@ -472,7 +469,7 @@ PANELS = {Openings: OpeningsPanel, RainCover: CoverPanel, component_holder.Compo
 
 def show(obj):
     """Open the panel for a case, cover or feature on a wall, in the document's current transaction."""
-    panel = next((panel for kind, panel in PANELS.items() if isinstance(obj.Proxy, kind)), CasePanel)
+    panel = next((panel for kind, panel in PANELS.items() if is_a(obj, kind)), CasePanel)
     Gui.Control.showDialog(panel(obj))
 
 

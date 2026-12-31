@@ -1,24 +1,16 @@
 # SPDX-License-Identifier: MIT
 """Checks of cases with only a board.  Run: freecadcmd tests/test_alone.py  (VARIANTS=a,b and MOUNTS=base,lid limit)."""
 
-import os
-import sys
 import time
-import traceback
 from dataclasses import replace
 
-HERE = "/root/.local/share/FreeCAD/v26-3/Mod/SnapFitCase" if "__file__" not in globals() else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path[:0] = [HERE, os.path.join(HERE, "tests")]
-os.environ["HELPERS"] = os.environ["BATTERY_HELPERS"] = os.environ["BOARD_HELPERS"] = "1"
-
 import FreeCAD as App
-import Part
+from helpers import chosen, common, moved, overhang, run_checks, started
 from test_battery import params
 from test_board import CATCH, ELL, FLUSH, HEXAGON, HOOKS, INSIDE, N06, SCREWS, SPRING, board, drawn, inside_snaps, inside_springs, lid_screws_fit, nut_goes_in, round_board, shell, sunk_roof
-from test_geometry import common, moved, overhang
 
-from freecad.snapfitcase.geometry import boards, enclosure, sketch_case
-from freecad.snapfitcase.geometry.solids import CaseError
+from freecad.snapfitcase.geometry.closures import enclosure
+from freecad.snapfitcase.geometry.contents import boards, sketch_case
 
 V, UP = App.Vector, App.Vector(0, 0, 1)
 USUAL, WANTED = board(70, 50, 3.5), dict(length_total=100, width_total=80, height_total=45)
@@ -127,21 +119,5 @@ def check(name, on_lid):
     return not bad
 
 
-def main():
-    good = True
-    for name in os.environ.get("VARIANTS", ",".join(VARIANTS)).split(","):
-        for mount in os.environ.get("MOUNTS", "base,lid").split(","):
-            try:
-                good &= check(name, mount == "lid")
-            except CaseError as exc:
-                good = False
-                print(f"REFUSED {name} {mount}: {exc}")
-            except Exception:
-                good = False
-                print(f"CRASH {name} {mount}")
-                traceback.print_exc(file=sys.stdout)
-            sys.stdout.flush()
-    print("ALL OK" if good else "SOME FAILED")
-
-
-main()
+if started(__file__):
+    run_checks((f"{name} {mount}", lambda name=name, mount=mount: check(name, mount == "lid")) for name in chosen("VARIANTS", VARIANTS) for mount in chosen("MOUNTS", ("base", "lid")))

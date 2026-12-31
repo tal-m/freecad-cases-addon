@@ -7,8 +7,8 @@ from PySide import QtCore
 
 import FreeCAD as App
 
-from . import joints, panels
-from .case import Case
+from . import arrange, panels
+from .case import Case, all_of
 
 ICONS = os.path.join(os.path.dirname(__file__), "icons")
 
@@ -104,12 +104,12 @@ class Arranger:
     def run(self, name):
         self.waiting.discard(name)
         doc = App.listDocuments().get(name)
-        if doc is None or doc.Recomputing or not any(isinstance(getattr(o, "Proxy", None), Case) for o in doc.Objects):
+        if doc is None or doc.Recomputing or not all_of(doc, Case):
             return
         own = not doc.HasPendingTransaction
         if own:
             doc.openTransaction("Update clips and latches")
-        changed = joints.arrange_all(doc)
+        changed = arrange.arrange_all(doc)
         if changed:
             doc.recompute()
         if own:

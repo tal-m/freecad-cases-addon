@@ -6,9 +6,9 @@ from PySide import QtWidgets
 
 from . import preferences
 from .closures import CLOSING, HINGE, LID_SCREWS
-from .geometry.notes import KINDS
+from .geometry.basics.notes import KINDS
 from .panels import make_field
-from .parameters import NUT_CLEARANCE, PRINTING, WALLS, changed, number
+from .parameters import NUT_CLEARANCE, PRINTING, WALLS, number
 from .sketch_case import BOARD, TRAY
 
 TITLE = "Case Workbench"
@@ -16,12 +16,13 @@ _BY_NAME = {p.name: p for p in (*WALLS, *PRINTING, *CLOSING, *BOARD, *TRAY)}
 
 
 def _pick(group, *names, **changes):
-    return [p.but(group=group) for p in changed([_BY_NAME[name] for name in names], **changes)]
+    """Parameters of cases, with other texts or defaults: name=dict(tip="...")"""
+    return [_BY_NAME[name].but(group=group, **changes.get(name, {})) for name in names]
 
 
 SETTINGS = [
     *_pick("Printing", "NozzleDiameter", "LayerHeight", "FitClearance"),
-    NUT_CLEARANCE.but(group="Printing", default=0.0, label="Nut clearance (0 = fit clearance)"),
+    NUT_CLEARANCE.but(default=0.0, label="Nut clearance (0 = fit clearance)"),
     *_pick(
         "Walls and gasket", "SideWallThickness", "CornerRadius", "BaseEdge", "BaseEdgeSize", "LidEdge", "LidEdgeSize",
         "BottomThickness", "TopThickness", "GasketThickness", "LipHeight", "LipWidth",

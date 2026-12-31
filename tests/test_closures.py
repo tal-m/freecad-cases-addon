@@ -3,25 +3,20 @@
 
 Run with freecadcmd; CASES=rect,ell VARIANTS=slide,drawer to limit"""
 
-import math
-import os
-import sys
 import time
-import traceback
 
 import FreeCAD as App
 import Part
 
-os.environ["HELPERS"] = "1"
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from draw import draw_latch_works
-from test_geometry import BASE, OUTLINES, common, enclosed, holding, moved, overhang, pinned, poly
+from helpers import chosen, common, holding, in_motion, moved, overhang, poly, run_checks, started, turn
+from test_geometry import BASE, OUTLINES, enclosed, pinned
 
-from freecad.snapfitcase.geometry import enclosure
-from freecad.snapfitcase.geometry.outline import Outline
-from freecad.snapfitcase.geometry.screws import nut_size
-from freecad.snapfitcase.geometry.shell import Params
-from freecad.snapfitcase.geometry.solids import CaseError
+from freecad.snapfitcase.geometry.basics.outline import Outline
+from freecad.snapfitcase.geometry.basics.screws import nut_size
+from freecad.snapfitcase.geometry.basics.solids import CaseError
+from freecad.snapfitcase.geometry.closures import enclosure
+from freecad.snapfitcase.geometry.closures.shell import Params
 
 V = App.Vector
 UP = V(0, 0, 1)
@@ -121,16 +116,6 @@ VARIANTS = {
 }
 
 
-def by(shape, motion, step):
-    shape = shape.copy()
-    shape.Placement = motion * step * motion.inverse() * shape.Placement
-    return shape
-
-
-def turn(angle):
-    return App.Placement(V(), App.Rotation(UP, angle))
-
-
 def slide(d):
     return App.Placement(V(0, 0, d), App.Rotation())
 
@@ -157,19 +142,19 @@ def hinged(r, p, wire, expect):
     front = min(v.Point.dot(out) for v in r.base.Vertexes)
     expect(90 <= r.lid_angle <= (180 if p.pins else 110), f"lid angle {r.lid_angle:.0f}")
     expect(holding(r.base, moved(r.lid, UP * 0.6)) > 0.1, "the hinge does not hold the lid")
-    expect(holding(r.base, by(r.lid, m, turn(-2))) > 0.3, "lid can turn past closed")
+    expect(holding(r.base, in_motion(r.lid, m, turn(-2))) > 0.3, "lid can turn past closed")
     if p.spring:  # not always at the foremost wall
         front = min(t.placement.Base.dot(out) for t in r.tabs)
     snaps = p.inside_snap or p.outside_snap or p.inside_spring or p.spring
     for a in (0.5, 1, 2, 4, 7, 11, 16, 22, 30, 45, 70, r.lid_angle):
-        hit = r.base.common(by(r.lid, m, turn(a)))
+        hit = r.base.common(in_motion(r.lid, m, turn(a)))
         if snaps and hit.Volume > 1e-3:  # only what snaps may touch, and by no more than it can bend
             expect(max(v.Point.dot(out) for v in hit.Vertexes) < front + p.side + 6, f"lid hits the base at {a} degrees")
             expect(deepest(hit, out) < r.bend * (1.2 if p.spring else 1) + 0.06, f"tabs bend {deepest(hit, out):.2f}, not {r.bend:.2f}, at {a} degrees")
         else:
             expect(hit.Volume < 0.02, f"lid hits the base at {a} degrees: {hit.Volume:.3f}")
     if snaps:
-        expect(max(common(r.base, by(r.lid, m, turn(a))) for a in (0.2, 0.5, 1, 2, 4)) > 0.05, "snap does not hold")
+        expect(max(common(r.base, in_motion(r.lid, m, turn(a))) for a in (0.2, 0.5, 1, 2, 4)) > 0.05, "snap does not hold")
         for d in (-1.0, 1.0):
             expect(common(r.base, moved(r.lid, out * d)) > 0.3, f"lid shifts {d:+.0f} mm off its hinge")
         if p.outside_snap and p.slots:  # above the snaps, stops hold it
@@ -345,18 +330,7 @@ def check(name, wire, variant):
     return not bad
 
 
-def main():
-    ok = True
-    for name in os.environ.get("CASES", ",".join(SHAPES)).split(","):
-        for variant in os.environ.get("VARIANTS", ",".join(VARIANTS)).split(","):
-            try:
-                ok &= check(f"{name}/{variant}", SHAPES[name](), VARIANTS[variant])
-            except Exception:
-                ok = False
-                print(f"CRASH {name}/{variant}\n{traceback.format_exc()}")
-            sys.stdout.flush()
-    print("ALL OK" if ok else "SOME FAILED")
-
-
-if "HELPERS_ONLY" not in os.environ:
-    main()
+if started(__file__):
+    run_checks(
+        (f"{n}/{v}", lambda n=n, v=v: check(f"{n}/{v}", SHAPES[n](), VARIANTS[v])) for n in chosen("CASES", SHAPES) for v in chosen("VARIANTS", VARIANTS)
+    )

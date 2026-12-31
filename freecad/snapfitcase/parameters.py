@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 import FreeCAD as App
 
 from . import preferences
-from .geometry.edges import CHAMFER, FILLET, Edge
+from .geometry.basics.edges import CHAMFER, FILLET, Edge
 
 DISTANCE = "App::PropertyDistance"  # a length that may be negative
 ANGLE = "App::PropertyAngle"  # in degrees
@@ -39,11 +39,6 @@ class Parameter:
 
     def but(self, **changes):
         return replace(self, **changes)
-
-
-def changed(parameters, **changes):
-    """The same parameters, with some of them changed: name=dict(tip="...")"""
-    return [p.but(**changes.get(p.name, {})) for p in parameters]
 
 
 def add(obj, parameters):
@@ -84,9 +79,6 @@ def put(obj, name, value):
 # --------------------------------------------------------------------------
 # Shared by several kinds of case
 # --------------------------------------------------------------------------
-
-HOOKS, SLOTS, PINS = "Hooks", "Slots", "Screws"
-FLAT, PULL_LIP, DRAW = LATCH_STYLES = ["Flat", "Pull lip", "Draw latch"]
 
 SHARP = "Sharp"
 EDGES = [SHARP, FILLET, CHAMFER]
@@ -131,10 +123,6 @@ def edge_sizes(obj):
     return {name + "Size": getattr(obj, name) != SHARP for name in ("BaseEdge", "LidEdge")}
 
 
-GRIP = Parameter(
-    "GripLip", "Closure", 2.5, "Grip lip (0 = none)",
-    "How far the base sticks out below a cover that lifts off, to hold on to while opening it. Only if less than 5 mm of the base is left bare",
-)
 LIP_PARAMETERS = "LipHeight", "LipWidth"
 PRINTING = [
     Parameter("NozzleDiameter", "Printing", 0.4, "Nozzle diameter", "Nozzle diameter"),
@@ -145,54 +133,15 @@ PRINTING = [
     ),
 ]
 NUT_CLEARANCE = Parameter(
-    "NutClearance", "Closure", 0.15, "Nut clearance",
-    "Gap per side around the nuts. Raise it if they are hard to push in, lower it if they fall out",
-)
-SNAP_ENGAGEMENT = Parameter(
-    "SnapEngagement", "Closure", 0.4, "Snap engagement", "How far the snap or latch must flex to close. More holds harder"
-)
-SCREW_DIAMETER = Parameter("ScrewDiameter", "Closure", 2.0, "Screw diameter", "Nominal screw diameter, e.g. 2 for M2 or 3 for M3.")
-LATCH_STYLE = Parameter(
-    "LatchStyle", "Closure", LATCH_STYLES, "Latch style",
-    "Flat: level with its mounts, opened with a finger behind its end. Pull lip: a lip that sticks out. "
-    "Draw latch: a lever pulls a ring into a pocket on the lid, which presses a gasket harder and stays shut until the lever is lifted. "
-    "It takes one screw, and about 30 mm of the wall. Lever and ring are printed in one piece",
-)
-FLIP_LATCHES = Parameter(
-    "FlipLatches", "Closure", False, "Turn latches over",
-    "Latches are opened at their lower end; turned over, at their upper end. A draw latch then has its lever on the lid, "
-    "which must be about 20 mm high for that",
-)
-# For hinge slots inside a wall
-SLOTTED = [
-    Parameter(
-        "CurvedTabs", "Closure", False, "Curved hinge tabs",
-        "The tabs and the slots' floors are bent around the line that the lid turns about, to lead the lid along it. "
-        "The curve is slight: one layer high with a 0.6 mm nozzle and 0.3 mm layers",
-    ),
-    Parameter(
-        "OpenSlots", "Closure", False, "Slots go through the wall",
-        "The back wall is about as much thinner as three or four lines are wide, and small openings show at the back. "
-        "Each tab is split into narrow ones, so that the bridges over the slots are at most 5 mm long",
-    ),
-]
-
-TABS = [
-    Parameter("TabWidth", "Closure", 12.0, "Tab, clip or hook width", "Width of each tab, clip or hook"),
-    Parameter("TabSpacing", "Closure", 40.0, "Approximate spacing", "Approximate distance between tabs, clips or hooks"),
-]
-INSERT = [
-    Parameter("InsertHole", "Closure", 2.7, "Insert hole diameter", "Hole for a heat-set insert; see its data sheet"),
-    Parameter("InsertLength", "Closure", 2.0, "Insert length", "Length of the heat-set inserts"),
-]
-USUAL_INSERT = dict(
-    InsertHole=dict(default=0.0, label="Insert hole (0 = usual)", tip="Hole for a heat-set insert; 0 for the usual one"),
-    InsertLength=dict(default=0.0, label="Insert length (0 = usual)", tip="Length of the heat-set inserts; 0 for the usual one"),
+    "NutClearance", "Printing", 0.15, "Nut clearance",
+    "Gap per side around nuts. Raise it if they are hard to push in, lower it if they fall out",
 )
 INSERTS, NUTS = FASTENERS = ["Heat-set inserts", "Nuts"]
-COUNTERSUNK, SOCKET = HEADS = ["Countersunk (Phillips)", "Socket cap (hex)"]
-SCREW_LENGTH = Parameter(
-    "ScrewLength", "Closure", 6.0, "Screw length", "Screw length: without the head for a socket cap, with it for a countersunk screw"
-)
-SCREW_HEAD = Parameter("ScrewHead", "Closure", HEADS, "Screw head", "Countersunk heads need a thinner lid; socket caps are sunk into a round recess")
-FORMULAS = {"SnapEngagement": "NozzleDiameter", "NutClearance": "FitClearance"}
+
+
+def insert_sizes(group, prefix=""):
+    """The parameters for heat-set inserts, whose names start with this."""
+    return [
+        Parameter(prefix + "InsertHole", group, 0.0, "Insert hole (0 = usual)", "Hole for a heat-set insert; 0 for the usual one"),
+        Parameter(prefix + "InsertLength", group, 0.0, "Insert length (0 = usual)", "Length of the heat-set inserts; 0 for the usual one"),
+    ]

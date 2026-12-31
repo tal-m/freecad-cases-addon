@@ -11,12 +11,34 @@ import re
 import FreeCAD as App
 
 from . import parameters, preferences
-from .geometry.solids import DOWN, UP
+from .geometry.basics.solids import DOWN, UP
 from .parameters import HIDDEN, READ_ONLY
 
 
+def is_a(obj, kind):
+    """Whether an object is one of ours, with a Proxy of this class."""
+    return isinstance(getattr(obj, "Proxy", None), kind)
+
+
+def all_of(doc, kind):
+    return [o for o in doc.Objects if is_a(o, kind)]
+
+
+def is_loading(obj):
+    """Also during undo and redo, which bring back the other values themselves."""
+    doc = obj.Document
+    return "Restore" in obj.State or doc.Restoring or doc.Transacting
+
+
 class Proxy:
-    """The Python side of a document object.  It has no state of its own to save."""
+    """The Python side of a document object.  It has no state of its own to save.
+
+    Those with PARAMETERS can be edited in a panel, which asks them the rest."""
+
+    TITLE = ""
+    PARAMETERS = []
+    SKETCHES = {}  # {property with something picked: (label, text while it is not set, tip)}
+    ACTUAL = {}  # {parameter for a size: property with what it became}
 
     def __init__(self, obj):
         obj.Proxy = self
@@ -27,9 +49,23 @@ class Proxy:
     def loads(self, state):
         return None
 
+    # For the panel
+
+    def shown(self, obj):
+        """{parameter or group: whether it is used}; those not listed are."""
+        return {}
+
+    def enabled(self, obj):
+        """{parameter: whether it has an effect}, for those that stay visible without one."""
+        return {}
+
     def unsuitable(self, obj):
-        """Items of any choice in the panel that cannot be chosen now."""
+        """Items of any choice that cannot be chosen now."""
         return ()
+
+    def summary(self, obj):
+        """What to tell about a valid object, besides its Notes."""
+        return ""
 
 
 class Printable(Proxy):
@@ -62,15 +98,11 @@ class Printable(Proxy):
 class Case(Printable):
     """The base class of the case objects."""
 
-    TITLE = ""
-    PARAMETERS = []
     START = {}  # values other than the defaults for a new one
     FORMULAS = {}  # for a new one: change or clear them like any other
     PARTS = ("Base", "Lid", "Gasket", "Clip")
     LIDS = ("Lid",)
     MORE_SHAPES = ()  # shown in the assembly, but no Bodies
-
-    ACTUAL = {}  # {parameter for a size: property with what it became}
 
     def __init__(self, obj):
         super().__init__(obj)
@@ -90,7 +122,7 @@ class Case(Printable):
         for name in self.ACTUAL.values():
             add("App::PropertyLength", name, "Result", "What the case has now", READ_ONLY)
         for kind, names in (
-            ("App::PropertyPlacement", ["ClipPlacement", "ClipMotion", *(lid + "Motion" for lid in self.LIDS)]),
+            ("App::PropertyPlacement", ["ClipMotion", *(lid + "Motion" for lid in self.LIDS)]),
             ("App::PropertyPlacementList", ("ClipPlacements",)),
             ("App::PropertyAngle", [lid + "Angle" for lid in self.LIDS]),
             ("Part::PropertyPartShape", [part + "Shape" for part in (*self.PARTS, *self.MORE_SHAPES)]),
@@ -111,7 +143,6 @@ class Case(Printable):
         for part in self.MORE_SHAPES:
             setattr(obj, part + "Shape", getattr(result, field_of(part)))
         obj.ClipPlacements = result.clip_placements
-        obj.ClipPlacement = result.clip_placements[0]
         for lid in self.LIDS:
             setattr(obj, lid + "Motion", getattr(result, field_of(lid) + "_motion"))
             setattr(obj, lid + "Angle", getattr(result, field_of(lid) + "_angle"))
@@ -144,20 +175,6 @@ class Case(Printable):
         """What holds the lid, in words, if that is worth telling."""
         return ""
 
-    # For the panel
-
-    def shown(self, obj):
-        """{parameter or group: whether it is used}; those not listed are."""
-        return {}
-
-    def enabled(self, obj):
-        """{parameter: whether it has an effect}, for those that stay visible without one."""
-        return {}
-
-    def summary(self, obj):
-        """What to tell about a valid case, besides its Notes."""
-        return ""
-
 
 def keep_notes(obj, warnings):
     """Put warnings in the Notes, except those that the user does not want, and report the new ones."""
@@ -177,6 +194,11 @@ def in_words(part):
 def field_of(part):
     """The name of a part in the results of geometry: battery_lid"""
     return in_words(part).lower().replace(" ", "_")
+
+
+def without_number(name):
+    """Without the number that FreeCAD adds to a name or label that is already taken."""
+    return name.rstrip("0123456789")
 
 
 def size_text(size):

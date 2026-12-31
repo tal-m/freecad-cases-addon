@@ -14,8 +14,8 @@ import MeshPart
 
 from . import wall_features
 from .assembly import PartFeature
-from .case import Printable
-from .geometry.solids import DOWN, V, need, turned
+from .case import Printable, all_of
+from .geometry.basics.solids import DOWN, V, need, turned
 
 GAP = 6.0  # between the parts on the printer's bed
 WIDTH = 200.0  # to put them side by side in; the slicer can arrange them again
@@ -34,7 +34,7 @@ class Piece:
 
 def printables(doc, picked=()):
     """The cases and covers that these objects belong to, or all in the document if there are none."""
-    every = [o for o in doc.Objects if isinstance(getattr(o, "Proxy", None), Printable)]
+    every = all_of(doc, Printable)
     chosen = set()
     for obj in picked:
         around = {obj, *obj.InListRecursive}
@@ -46,7 +46,7 @@ def pieces(case):
     """(the Pieces of a case or cover, notes about them)"""
     doc, proxy, found, notes = case.Document, case.Proxy, [], []
     need(case.isValid(), f"{case.Label} has an error, so there is nothing to print.")
-    features = {o.Part: o for o in doc.Objects if isinstance(getattr(o, "Proxy", None), PartFeature) and o.Case == case}
+    features = {o.Part: o for o in all_of(doc, PartFeature) if o.Case == case}
     for part in proxy.PARTS:
         feature = features.get(part)
         body = feature and feature.getParentGeoFeatureGroup()

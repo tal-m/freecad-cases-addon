@@ -2,26 +2,21 @@
 """Battery case checks.  Run: freecadcmd tests/test_battery.py  (CLOSURE=a,b and VARIANTS=a,b limit)."""
 
 import math
-import os
-import sys
 import time
-import traceback
 from dataclasses import fields, replace
-
-HERE = "/root/.local/share/FreeCAD/v26-3/Mod/SnapFitCase" if "__file__" not in globals() else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path[:0] = [HERE, os.path.join(HERE, "tests")]
-os.environ["HELPERS"] = "1"
 
 import FreeCAD as App
 import Part
 from draw import draw_latch_works
-from test_geometry import common, holding, moved, overhang, pinned
+from helpers import chosen, common, holding, in_motion, moved, overhang, run_checks, started, turn
+from test_geometry import pinned
 
-from freecad.snapfitcase.geometry import batteries as b
-from freecad.snapfitcase.geometry import battery_inside, boards, lid_screws, screws, sketch_case
-from freecad.snapfitcase.geometry.battery_layout import PLAY, ROOM
-from freecad.snapfitcase.geometry.shell import Params
-from freecad.snapfitcase.geometry.solids import CaseError
+from freecad.snapfitcase.geometry.basics import screws
+from freecad.snapfitcase.geometry.closures import lid_screws
+from freecad.snapfitcase.geometry.closures.shell import Params
+from freecad.snapfitcase.geometry.contents import battery_inside, boards, sketch_case
+from freecad.snapfitcase.geometry.contents import batteries as b
+from freecad.snapfitcase.geometry.contents.battery_layout import PLAY, ROOM
 
 V = App.Vector
 
@@ -145,16 +140,6 @@ VARIANTS = {
     "pull_n06": dict(kind="18650", count=2, drawer=True, exit_angle=0.0, dimple=2.0, **N06),
     "small": dict(count=2, length_total=20, width_total=20, height_total=5),
 }
-
-
-def by(shape, motion, step):
-    s = shape.copy()
-    s.Placement = motion.multiply(step).multiply(motion.inverse()).multiply(s.Placement)
-    return s
-
-
-def turn(a):
-    return App.Placement(V(), App.Rotation(V(0, 0, 1), a))
 
 
 class Both:
@@ -417,10 +402,10 @@ def check(name, wanted):
             r.base = held
             expect(f"x {shell.screw_length:g} mm" in r.hardware, "hinge screws: " + r.hardware)
         expect(holding(r.base, moved(r.lid, up * 0.6)) > 0.1, "hooks do not hold the lid")
-        expect(holding(r.base, by(r.lid, m, turn(-2))) > 0.3, "lid can turn past closed")
+        expect(holding(r.base, in_motion(r.lid, m, turn(-2))) > 0.3, "lid can turn past closed")
         snap = snapped or shell.spring
         for a in (0.5, 1, 2, 4, 7, 11, 16, 22, 30, 45, 70, r.lid_angle):
-            hit = r.base.common(by(r.lid, m, turn(a)))
+            hit = r.base.common(in_motion(r.lid, m, turn(a)))
             if snap and hit.Volume > 1e-6:
                 # Only the tabs may touch, and by no more than they can bend.
                 hit = local(hit)
@@ -429,10 +414,10 @@ def check(name, wanted):
                 expect(deep < r.bend * (1.2 if shell.spring else 1) + 0.06, f"tabs bend {deep:.2f} at {a} degrees")
             else:
                 expect(hit.Volume < 0.02, f"lid hits the base at {a} degrees: {hit.Volume:.3f}")
-            v = sum(common(by(r.lid, m, turn(a)), c) for c in rows)
+            v = sum(common(in_motion(r.lid, m, turn(a)), c) for c in rows)
             expect(v < 0.01, f"lid hits the batteries at {a} degrees: {v:.2f}")
         if snap:
-            hit = max(common(r.base, by(r.lid, m, turn(a))) for a in (0.2, 0.5, 1, 2, 4))
+            hit = max(common(r.base, in_motion(r.lid, m, turn(a))) for a in (0.2, 0.5, 1, 2, 4))
             expect(hit > 0.05, "snap does not hold")
         for d in (-1.0, 1.0) if snap else ():
             stuck = common(r.base, moved(r.lid, ahead * d))
@@ -467,7 +452,7 @@ def check(name, wanted):
         clip.Placement = place.multiply(clip.Placement)
         axis = place.multiply(r.clip_motion)
         for a in (0, 5, 45, 95):
-            v = common(by(clip, axis, turn(a)), r.base) + common(by(clip, axis, turn(a)), r.lid)
+            v = common(in_motion(clip, axis, turn(a)), r.base) + common(in_motion(clip, axis, turn(a)), r.lid)
             expect(v < 0.05, f"latch hits at {a} degrees: {v:.3f}")
         expect(clip.BoundBox.ZMin > r.base.BoundBox.ZMin - 0.01, "latch below the case")
     if screwed:
@@ -510,23 +495,8 @@ def check(name, wanted):
     return not bad
 
 
-def main():
-    ok = True
-    for closure in os.environ.get("CLOSURE", ",".join(CLOSURES)).split(","):
-        for vn in os.environ.get("VARIANTS", ",".join(VARIANTS)).split(","):
-            if vn.startswith("pull") and closure != "cover":
-                continue
-            try:
-                ok &= check(f"{closure}/{vn}", case(**{**CLOSURES[closure], **VARIANTS[vn]}))
-            except CaseError as e:
-                ok = False
-                print(f"REFUSED {closure}/{vn}: {e}")
-            except Exception:
-                ok = False
-                print(f"CRASH {closure}/{vn}\n{traceback.format_exc()}")
-            sys.stdout.flush()
-    print("ALL OK" if ok else "SOME FAILED")
-
-
-if "BATTERY_HELPERS" not in os.environ:  # test_board.py uses the functions above
-    main()
+if started(__file__):
+    run_checks(
+        (f"{c}/{v}", lambda c=c, v=v: check(f"{c}/{v}", case(**{**CLOSURES[c], **VARIANTS[v]})))
+        for c in chosen("CLOSURE", CLOSURES) for v in chosen("VARIANTS", VARIANTS) if c == "cover" or not v.startswith("pull")
+    )

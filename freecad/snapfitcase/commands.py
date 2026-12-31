@@ -8,7 +8,9 @@ import FreeCADGui as Gui
 from PySide import QtWidgets
 
 from . import component_holder, openings, panels, presets, printing, rain_cover, sketch_case
-from .geometry.solids import CaseError
+from .geometry.basics.solids import CaseError
+from .picking import is_thing, picked_line, whole
+from .supports import support
 from .views import icon
 
 
@@ -98,7 +100,7 @@ class CreatePreset(_Create):
     )
 
     def accepts(self, picked):
-        return len(picked) == 1 and len(picked[0].SubElementNames) <= 1 and presets.support(*self.face(picked)) is not None
+        return len(picked) == 1 and len(picked[0].SubElementNames) <= 1 and support(*self.face(picked)) is not None
 
     def create(self, doc, picked):
         return presets.create(*self.face(picked))
@@ -134,12 +136,12 @@ class CreateRainCover(_Create):
     )
 
     def accepts(self, picked):
-        return 1 <= len(picked) <= 2 and rain_cover.can_cover(picked[0].Object)
+        return 1 <= len(picked) <= 2 and is_thing(picked[0].Object)
 
     def create(self, doc, picked):
         # One edge alone may just be where the part was clicked.
         alone = len(picked) == 1 and len(picked[0].SubElementNames) < 2
-        return rain_cover.create(doc, rain_cover.whole(picked[0].Object), None if alone else rain_cover.picked_line(picked[::-1]))
+        return rain_cover.create(doc, whole(picked[0].Object), None if alone else picked_line(picked[::-1]))
 
 
 class ExportForPrinting:

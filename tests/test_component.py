@@ -1,28 +1,17 @@
 # SPDX-License-Identifier: MIT
-"""Holders for components on every wall.  Run with freecadcmd; WALLS=Bottom,Front,Back,Left,Right THINGS=screen,... and SPECIAL=0 or only to limit"""
+"""Holders for components on every wall.  Run with freecadcmd; WALLS=Bottom,Front,Back,Left,Right THINGS=screen,... and PART=walls or special to limit"""
 
 import os
-import traceback
 
 import FreeCAD as App
 import Part
+from helpers import expect, run_parts, steep, tub
 
-from freecad.snapfitcase.geometry import component as co
-from freecad.snapfitcase.geometry.solids import CaseError, block, cylinder
+from freecad.snapfitcase.geometry.basics.solids import CaseError, block, cylinder
+from freecad.snapfitcase.geometry.on_walls import component as co
 
 V, UP = App.Vector, App.Vector(0, 0, 1)
 L, W, H = 80.0, 60.0, 40.0
-failures = 0
-
-
-def expect(ok, text):
-    global failures
-    failures += not ok
-    print("ok  " if ok else "FAIL", text, flush=True)
-
-
-def tub(side, floor):
-    return Part.makeBox(L, W, H).cut(Part.makeBox(L - 2 * side, W - 2 * side, H, V(side, side, floor)))
 
 
 OUTWARD = {"Bottom": V(0, 0, -1), "Front": V(0, -1, 0), "Back": V(0, 1, 0), "Right": V(1, 0, 0), "Left": V(-1, 0, 0)}
@@ -70,25 +59,13 @@ def make(name, thing, body, at=None, move=(0, 0), turn=0, others=(), clear=(), c
     return co.build(body, UP, place, co.Params(**k), others)
 
 
-def steep(shape, floor):
-    """Area that hangs over at more than 45 degrees, above the bed."""
-    total = 0.0
-    for f in shape.Faces:
-        points, facets = f.tessellate(0.05)
-        for a, b, c in ((points[i] for i in t) for t in facets):
-            normal = (b - a).cross(c - a)
-            if normal.Length > 1e-9 and normal.z < -0.7090 * normal.Length and min(a.z, b.z, c.z) > floor + 0.02:
-                total += normal.Length / 2
-    return total
-
-
 def check(tag, r, name, floor, may_warn=False):
     shape, thing, inward = r.shape, r.component, OUTWARD[name] * -1
     moved = lambda v: thing.translated(v)
     hits = lambda v, what=None: moved(v).common(what or shape).Volume
     expect(shape.isValid() and len(shape.Solids) == 1 and (may_warn or not r.warnings), f"{tag}: {r.how}; {r.hardware} {r.warnings or ''}")
     expect(hits(V()) < 1e-3, f"{tag}: it fits {hits(V()):.4f}")
-    over = steep(r.added, floor if name == "Bottom" else 0)
+    over = steep(r.added, UP, floor if name == "Bottom" else 0)
     expect(over < 0.05, f"{tag}: the holder prints without supports {over:.2f}")
     expect(shape.cut(Part.makeBox(L, W, H)).Volume < 1e-3, f"{tag}: nothing sticks out")
     kept = [r.bracket] if r.bracket else [shape]
@@ -100,10 +77,10 @@ def check(tag, r, name, floor, may_warn=False):
         expect(min(slides) > 0.05, f"{tag}: nor slide {[round(q, 2) for q in slides]}")
 
 
-def main():
+def walls():
     walls = os.environ.get("WALLS", "Bottom,Front,Back,Left,Right").split(",")
     for (wall, floor), printer in (((2.0, 1.2), {}), ((2.4, 1.8), dict(nozzle=0.6, layer=0.3, clearance=0.2))):
-        body = tub(wall, floor)
+        body = tub(L, W, H, wall, floor)
         for name in walls:
             for thing in os.environ.get("THINGS", ",".join(THINGS)).split(","):
                 for held in co.HOLDS:
@@ -130,7 +107,7 @@ def refused(text, *args, **k):
 
 def special():
     """Openings, keeping clear, several snaps, placing, and what is in the way."""
-    body = tub(2, 1.2)
+    body = tub(L, W, H, 2, 1.2)
     box = lambda r: r.component.optimalBoundingBox(False)
     r = make("Front", "screen", body, opening=co.WINDOW)
     see = Part.makeBox(20, 5, 12, V(30, -1, box(r).Center.z - 6))
@@ -177,13 +154,13 @@ def special():
     check("standing", r, "Front", 1.2)
 
     # In a lid, which is printed upside down
-    lid = tub(2, 1.2).mirror(V(0, 0, H / 2), UP)
+    lid = tub(L, W, H, 2, 1.2).mirror(V(0, 0, H / 2), UP)
     shape, z = THINGS["buzzer"]
     shape = shape.translated(V(40, 30, 10))
     r = co.build(lid, UP * -1, co.locate(shape, front_of(shape, 19), [], lid, V(40, 30, H), UP), co.Params())
     expect(abs(box(r).ZMax - (H - 1.2)) < 1e-6 and not r.warnings and r.component.common(r.shape).Volume < 1e-3, f"in a lid {box(r)} {r.warnings}")
     r = co.build(lid, UP * -1, co.locate(shape, front_of(shape, 19), [], lid, V(40, 0, 20), V(0, -1, 0)), co.Params())
-    over = steep(r.added.mirror(V(), UP), -H)
+    over = steep(r.added.mirror(V(), UP), UP, -H)
     expect(over < 0.05 and not r.warnings, f"on a lid's side wall {over:.2f} {r.warnings}")
 
     # In the way
@@ -200,13 +177,4 @@ def special():
     refused("not flat", "Bottom", (cylinder(0, 0, 0, 9, 6), 9.0), body, curved=True)
 
 
-if __name__ in ("__main__", "test_component"):
-    try:
-        if os.environ.get("SPECIAL", "1") != "0":
-            special()
-        if os.environ.get("SPECIAL") != "only":
-            main()
-    except Exception:
-        failures += 1
-        traceback.print_exc()
-    print("ALL OK" if not failures else f"{failures} FAILED", flush=True)
+run_parts({"special": special, "walls": walls})

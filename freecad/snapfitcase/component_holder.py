@@ -5,15 +5,17 @@ The component is an object elsewhere in the document, which stays as it is; the 
 
 import FreeCAD as App
 
-from . import assembly, joints, parameters, presets, source
-from .geometry import component
-from .geometry.component import BRACKET as SCREWED
-from .geometry.component import HOLDS, OPENINGS, WINDOW
-from .geometry.solids import UP, CaseError, need, turned
-from .naming import Anchor
-from .openings import FASTENERS
-from .parameters import ANGLE, DISTANCE, HIDDEN, INSERT, INSERTS, READ_ONLY, USUAL_INSERT, Parameter
-from .rain_cover import can_cover, whole
+from . import assembly, joints, parameters, source
+from .case import is_a, is_loading
+from .geometry.basics.solids import UP, need, turned
+from .geometry.on_walls import component
+from .geometry.on_walls.component import HOLDS, OPENINGS, WINDOW
+from .geometry.on_walls.component import BRACKET as SCREWED
+from .names import Anchor
+from .openings import POST_FASTENERS
+from .parameters import ANGLE, DISTANCE, HIDDEN, INSERTS, READ_ONLY, Parameter, insert_sizes
+from .picking import depends_on, element, face_of, flat_face, is_thing, whole
+from .supports import plane_behind, support, wall_frame
 from .wall_features import BRACKET, Follower, WallFeature, add_to, others, outward, shell_of, up_of
 
 PLACE, HOLD, OPENING = "Place", "Held by", "Wall"  # groups
@@ -43,8 +45,8 @@ PARAMETERS = [
     Parameter("SnapsPerSide", HOLD, 0, "Snaps on each side (0 = automatic)", "Two on sides longer than 60 mm", least=0, most=9),
     Parameter("HoldShift", HOLD, 0.0, "Move them along the side", "Snaps or bracket start in the middle, or next to it where something sticks out", kind=DISTANCE, step=0.5),
     Parameter("HolderScrewDiameter", HOLD, 0.0, "Screw diameter (0 = M2)", "Nominal diameter of the bracket's screws"),
-    Parameter("HolderFastener", HOLD, FASTENERS, "Screw into", "What the screws hold on to in the posts", setting="FastenWith"),
-    *(p.but(name="Holder" + p.name, group=HOLD, **USUAL_INSERT[p.name]) for p in INSERT),
+    Parameter("HolderFastener", HOLD, POST_FASTENERS, "Screw into", "What the screws hold on to in the posts", setting="FastenWith"),
+    *insert_sizes(HOLD, "Holder"),
     Parameter(
         "WallOpening", OPENING, OPENINGS, "Opening",
         "For what reaches into the wall: a hole for anything in front of the selected face, such as a sensor's cap. "
@@ -71,7 +73,7 @@ class ComponentHolder(WallFeature):
         obj.Wall, obj.Faces = wall, faces
 
     def onChanged(self, obj, name):
-        if name in ("Faces", "WithGroup") and "Whole" in obj.PropertiesList and not obj.Document.Restoring:
+        if name in ("Faces", "WithGroup") and "Whole" in obj.PropertiesList and not is_loading(obj):
             parameters.put(obj, "Whole", whole_of(obj.Faces[0], obj.Case, obj.WithGroup) if obj.Faces else None)
 
     def execute(self, obj):
@@ -80,7 +82,7 @@ class ComponentHolder(WallFeature):
         local = obj.Case.Frame.inverse()
         thing, picked = in_frame(source.in_place(obj.Whole), local), in_frame(source.in_place(obj.Faces[0]), local)
         need(thing.Faces, f"{obj.Whole.Label} has no surface.")
-        faces = [picked.getElement(sub.split(".")[-1]) for sub in obj.Faces[1]]
+        faces = [picked.getElement(element(sub)) for sub in obj.Faces[1]]
         frame = outward(obj, wall_frame(obj.Wall))
         body = obj.BaseFeature.Shape
         place = component.locate(
@@ -132,7 +134,7 @@ def held_before(obj):
     """[(name, shape)] of the components in the holders that come before this one in its Body."""
     found = []
     while obj := getattr(obj, "BaseFeature", None):
-        if isinstance(getattr(obj, "Proxy", None), ComponentHolder):
+        if is_a(obj, ComponentHolder):
             found.append((obj.Whole.Label if obj.Whole else "other component", obj.ComponentShape))
     return found
 
@@ -142,15 +144,6 @@ def in_frame(shape, placement):
     there = placement * shape.Placement
     shape.Placement = App.Placement()
     return turned(shape, there)
-
-
-def wall_frame(link):
-    """A placement on a plane or flat face, with Z along its normal."""
-    obj, (sub, *_more) = link
-    if not sub:
-        return obj.Placement
-    face = obj.Shape.getElement(sub.split(".")[-1])
-    return App.Placement(face.CenterOfMass, App.Rotation(UP, face.normalAt(0, 0)))
 
 
 def whole_of(obj, case, with_group):
@@ -167,22 +160,11 @@ def whole_of(obj, case, with_group):
 # --------------------------------------------------------------------------
 
 
-def is_flat(obj, sub):
-    face = face_of(obj, sub)
-    return face is not None and face.Surface.TypeId == "Part::GeomPlane"
-
-
-def face_of(obj, sub):
-    """A selected face, or None."""
-    sub = sub.split(".")[-1]
-    return obj.Shape.getElement(sub) if sub.startswith("Face") and hasattr(obj, "Shape") else None
-
-
 def suitable(obj, subs, case=None):
     """Whether these are faces of a component, the first of them flat, that does not depend on a case."""
-    if not subs or not can_cover(obj) or shell_of(whole(obj)) is not None or not is_flat(obj, subs[0]):
+    if not subs or not is_thing(obj) or shell_of(whole(obj)) is not None or not flat_face(obj, subs[0]):
         return False
-    return all(face_of(obj, sub) for sub in subs) and not (case and (case == obj or case in obj.OutListRecursive))
+    return all(face_of(obj, sub) for sub in subs) and not (case and depends_on(obj, case))
 
 
 def sort_out(picked):
@@ -192,38 +174,23 @@ def sort_out(picked):
     for (wall, on_wall), (thing, faces) in (picked, picked[::-1]):
         if len(on_wall) > 1 or shell_of(whole(wall)) is None:
             continue
-        support = presets.support(wall, "".join(on_wall))
-        if support and suitable(thing, faces, shell_of(support.body).Case):
-            return support, thing, faces
+        there = support(wall, "".join(on_wall))
+        if there and suitable(thing, faces, shell_of(there.body).Case):
+            return there, thing, faces
     return None
 
 
 def create(picked):
     """Hold a component on a wall; see sort_out().  The document still needs a recompute."""
     found = sort_out(picked)
-    if not found:
-        raise CaseError("Select a flat face of a component, and a flat wall of a case's Base or Lid.")
-    support, thing, faces = found
-    shell, body = shell_of(support.body), support.body
-    wall = _plane_behind(support) or support.attachment
+    need(found, "Select a flat face of a component, and a flat wall of a case's Base or Lid.")
+    there, thing, faces = found
+    shell, body = shell_of(there.body), there.body
+    wall = plane_behind(there) or there.attachment
     obj = add_to(body, "ComponentHolder", lambda obj: ComponentHolder(obj, shell.Case, shell.Part, wall, (thing, list(faces))), "ViewProviderHolder")
     obj.Label = f"Holder for {obj.Whole.Label}"
     _show(obj, body)
     return obj
-
-
-def _plane_behind(support):
-    """The case's plane on the outside of the wall if its inside was selected: planes follow the case better than faces."""
-    if not support.attachment[1]:
-        return None
-    frame = wall_frame((support.attachment[0], [support.attachment[1]]))
-    normal, found = frame.Rotation.multVec(UP), []
-    for plane, _outline in presets.planes(support.body):
-        out = plane.Placement.Rotation.multVec(UP)
-        behind = out.dot(plane.Placement.Base - frame.Base)
-        if out.dot(normal) < -1 + 1e-6 and 0.1 < behind < 12:
-            found.append((behind, plane.Name, plane))
-    return (min(found)[2], "") if found else None
 
 
 def _show(obj, body):

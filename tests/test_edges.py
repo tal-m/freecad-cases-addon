@@ -2,29 +2,23 @@
 """Fillets and chamfers around cases, and posts at round corners.  Run: freecadcmd tests/test_edges.py  (PART=, ONLY= limit)."""
 
 import os
-import sys
 import time
-import traceback
 from dataclasses import replace
 
 import FreeCAD as App
-
-HERE = "/root/.local/share/FreeCAD/v26-3/Mod/SnapFitCase" if "__file__" not in globals() else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path[:0] = [HERE, os.path.join(HERE, "tests")]
-for name in ("HELPERS", "HELPERS_ONLY", "BATTERY_HELPERS", "BOARD_HELPERS"):  # the other tests' functions, without running them
-    os.environ[name] = "1"
-
+from helpers import chosen, common, overhang, poly, run_checks, slices, started
 import test_battery
 import test_board
 import test_closures
 import test_geometry
-from test_geometry import BASE, common, enclosed, overhang, poly
+from test_geometry import BASE, enclosed
 
 from freecad.snapfitcase import naming
-from freecad.snapfitcase.geometry import boards, screw_posts, sketch_case
-from freecad.snapfitcase.geometry.edges import CHAMFER, FILLET, Edge
-from freecad.snapfitcase.geometry.outline import Outline, Rect
-from freecad.snapfitcase.geometry.shell import Params
+from freecad.snapfitcase.geometry.basics.edges import CHAMFER, FILLET, Edge
+from freecad.snapfitcase.geometry.basics.outline import Outline, Rect
+from freecad.snapfitcase.geometry.closures import screw_posts
+from freecad.snapfitcase.geometry.closures.shell import Params
+from freecad.snapfitcase.geometry.contents import boards, sketch_case
 
 V = App.Vector
 UP = V(0, 0, 1)
@@ -33,7 +27,7 @@ RECT = lambda: poly((0, 0), (60, 0), (60, 40), (0, 40))
 
 
 def section(shape, z):
-    return sum(f.Area for f in test_geometry.slices(shape, UP, [z]) if f)
+    return sum(f.Area for f in slices(shape, UP, [z]) if f)
 
 
 def compare(plain, made, edge, long, where, expect, around=0.75):
@@ -217,19 +211,17 @@ def at_corners(wire, more, expect):
 PARTS = dict(outlines=outlines, cells=cells, boards=on_boards, limits=limits, posts=posts)
 
 
-def main():
-    ok, only, share = True, os.environ.get("ONLY", ""), os.environ.get("SHARE", "0/1").split("/")
-    jobs = [(part, *job) for part in os.environ.get("PART", ",".join(PARTS)).split(",") for job in PARTS[part]() if only in job[0]]
-    for part, name, run in jobs[int(share[0]) :: int(share[1])]:
-        bad, t0 = [], time.time()
-        try:
-            run(lambda fine, text: fine or bad.append(text))
-        except Exception:
-            bad.append(traceback.format_exc())
-        ok &= not bad
-        print(f"{'FAIL' if bad else 'ok  '} {part} {name} {time.time() - t0:.1f}s {'; '.join(bad)}")
-        sys.stdout.flush()
-    print("ALL OK" if ok else "FAILED")
+def check(name, run):
+    bad, t0 = [], time.time()
+    run(lambda fine, text: fine or bad.append(text))
+    print(f"{'FAIL' if bad else 'ok  '} {name} {time.time() - t0:.1f}s {'; '.join(bad)}")
+    return not bad
 
 
-main()
+def jobs():
+    only, (part, parts) = os.environ.get("ONLY", ""), map(int, os.environ.get("SHARE", "0/1").split("/"))
+    return [(f"{kind} {name}", run) for kind in chosen("PART", PARTS) for name, run in PARTS[kind]() if only in name][part::parts]
+
+
+if started(__file__):
+    run_checks((name, lambda name=name, run=run: check(name, run)) for name, run in jobs())
