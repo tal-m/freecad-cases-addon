@@ -29,6 +29,9 @@ from .snaps import tooth
 from .solids import FAR, UP, V, CaseError, cylinder, finished, fused, need, need_not_negative, need_positive, on_slope, placeholder, round_up, turned, without
 
 
+BEHIND = 2.0  # room behind an opening
+
+
 @dataclass
 class Levels:
     """Heights above the floor of the case."""
@@ -101,8 +104,8 @@ def _stacked(drawing, p, result):
     result.cells, result.layout, result.fixings = p.cells, lay, fixings
 
     sizes = tray_place.Sizes(p)
-    place, result.ribs, held = _in_shape(drawing, p, sizes, lay, result) or tray_place.choose(
-        p, sizes, lay, fixings, drawing.board.BoundBox, result
+    place, result.ribs, held = _in_shape(drawing, p, sizes, lay, result) or _around_openings(
+        lambda p: tray_place.choose(p, sizes, lay, fixings, drawing.board.BoundBox, result), p, result
     )
     if sizes.holder:
         result.holders = [sizes.holder.at(spot) for spot in held]
@@ -139,6 +142,9 @@ def _contents(p, sizes, board, result):
     taken = [board, lay.inside.around(p.cells.side).turned(result.turn)]
     for f in result.fixings:
         taken.append(Rect(f.hole.x, f.hole.x, f.hole.y, f.hole.y).around(max(f.boss, f.outer, f.post)))
+    for q in p.blocked:  # and openings, that screws must not be behind
+        corner = q.inner - q.out * max(0.0, p.shell.side + BEHIND - q.deep)
+        taken.append(Rect(*sorted((q.outer.x, corner.x)), *sorted((q.outer.y, corner.y))))
     for spot in [*result.ribs, *result.fingers, *(h.spot for h in result.holders)]:
         wall, half = spot.wall, spot.width / 2 + 0.6
         a, b = wall.point(spot.middle - half, 0, 0), wall.point(spot.middle + half, zone, 0)
@@ -159,7 +165,9 @@ def _in_shape(drawing, p, sizes, lay, result):
         hollow = board_shape.room_around(drawing, p, beside)
         if not hollow:
             return None
-        found = tray_shape.choose(p, sizes, lay, fixings, hollow, drawing.middle, result.warnings, drawing.board if given else None)
+        found = _around_openings(
+            lambda p: tray_shape.choose(p, sizes, lay, fixings, hollow, drawing.middle, result.warnings, drawing.board if given else None), p, result
+        )
     except CaseError:
         if given:
             raise
@@ -167,6 +175,23 @@ def _in_shape(drawing, p, sizes, lay, result):
         return None
     result.shape = hollow
     return found
+
+
+def _around_openings(choose, p, result):
+    """What choose() finds for the parameters, if there is no other way with something behind an opening."""
+    if p.blocked:
+        try:
+            return choose(p)
+        except CaseError:
+            p = replace(p, blocked=())
+            found = choose(p)
+            if found[1] or found[2]:
+                result.warnings.append(
+                    "The openings leave no other place for the ribs and snaps that hold the tray, so something is behind an opening. "
+                    "Move the opening, or make the case larger."
+                )
+            return found
+    return choose(p)
 
 
 def _note_position(p, place, result):

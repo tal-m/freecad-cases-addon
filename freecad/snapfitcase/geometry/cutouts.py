@@ -89,11 +89,11 @@ def build(shape, wires, frame, up, p, others=()):
 
     frame: the sketch's placement, with z out of the case; up: the part's direction when printed;
     others: (name, shape) of the parts around it"""
-    return _Work(shape, wires, frame, up, p, others).run()
+    return Cutter(shape, wires, frame, up, p, others).run()
 
 
-class _Work:
-    """One call of build().  All shapes but the first and the last are in the wall's frame."""
+class Cutter:
+    """Does the work of build().  All shapes but the first and the last are in the wall's frame."""
 
     def __init__(self, shape, wires, frame, up, p, others):
         self.shape, self.up, self.p, self.result = shape, up, p, Result()
@@ -136,6 +136,27 @@ class _Work:
     def warn(self, text):
         if text not in self.result.warnings:
             self.result.warnings.append(text)
+
+    def rooms(self):
+        """[(outer corner, inner corner, way out)] of the boxes that openings in a side wall need for themselves, in the part's frame."""
+        if not self.upright:
+            return []
+        p, there = self.p, self.inward * self.levelled
+        shapes = [self.flat(wire) for wire in self.wires]
+        if p.style == PLUG and self.faces:
+            rim = self.flat(self.body).YMax
+            boxes = [plug.room(self.flat(face), rim, self.wall, p.nozzle, p.layer) for face in self.faces]
+            shapes = [self.flat(circle.toShape()) for circle in self.holes]
+        else:
+            boxes = []
+        if p.circles in (HOLD, RELIEF) and shapes:  # with something between them
+            for other in shapes[1:]:
+                shapes[0].add(other)
+            shapes = shapes[:1]
+        more = 1.0 + {WINDOW: p.ledge + p.pane + 1, BEVELLED: self.wall}.get(p.style, 0) + (0 if p.circles == CUT or not self.holes else 4)
+        boxes += [(V(box.XMin - more, box.YMin - more, 0), V(box.XMax + more, box.YMax + more, 0)) for box in shapes]
+        out = there.Rotation.multVec(UP * -1)
+        return [(there.multVec(a), there.multVec(b), out) for a, b in boxes]
 
     def run(self):
         p, result = self.p, self.result
@@ -221,11 +242,11 @@ class _Work:
 
     def plug(self, face, wall):
         p = self.p
-        need(self.upright, "A slot with a soft plug has to be in a side wall. In the bottom or top a slot prints well without one.")
-        there, back = self.levelled, self.levelled.inverse()
+        make, there = (plug.build, self.levelled) if self.upright else (plug.build_flat, App.Placement())
+        back = there.inverse()
         need(p.play >= 0, "The clearance of a plug cannot be negative.")
         slot, way = (turned(Part.Face(_grow(face, by)), back) for by in (0, p.play))
-        made = plug.build(turned(self.body, back), slot, way, wall, p.nozzle, p.layer, p.play, p.slit)
+        made = make(turned(self.body, back), slot, way, wall, p.nozzle, p.layer, p.play, p.slit)
         self.adds.append(turned(made.holder, there))
         self.cuts += [turned(cut, there) for cut in made.cuts]
         self.gaps = [turned(made.notch, there)]

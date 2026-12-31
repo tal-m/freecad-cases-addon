@@ -44,6 +44,10 @@ class Sizes:
         elif self.hooked:
             self._bend_ribs(p, e)
 
+        # Between which heights there is something at the walls
+        self.rib_heights = -1.0, (self.hook + c + e if self.hooked else p.under)
+        self.held_heights = (0.0 if self.free else p.under - 15, p.under) if self.holder else (p.under, self.ridge + 1)
+
     def _note_split(self, p):
         """The wanted height of the base, and what limits it."""
         c, e, plate = self.clear, p.shell.engagement, p.under + p.floor
@@ -170,6 +174,8 @@ class _Search:
                         beside, zone = sizes.beside, sizes.zone
                     else:
                         beside, zone = self._to_turn(k, max(self.board[k], lying[k]))
+                    for_board, for_batteries = self._for_plugs(k)
+                    beside, zone = max(beside, for_board), max(zone, for_batteries)
                     board.append(self.board[k] + 2 * beside)
                     tray.append(lying[k] + 2 * zone)
                     size.append(max(board[k], tray[k]))
@@ -188,6 +194,25 @@ class _Search:
             parts = [(f.outer, p.under), (max(f.boss, f.pocket + 0.2 + p.shell.nozzle), p.under + max(p.floor, f.top))]
             beside = max(beside, *(room(high) + radius - inside for radius, high in parts)) if self.sizes.free else 0.0
         return beside, room(p.under + p.floor + self.lay.walls)
+
+    def _for_plugs(self, k):
+        """Room for the plugs of openings beside the board and the batteries, along X or Y."""
+        p, beside, zone = self.p, 0.0, 0.0
+        for q in p.blocked:
+            if q.deep <= 0 or abs((q.out.x, q.out.y)[k]) < 0.7:
+                continue
+            deep = q.deep - p.shell.side + self.sizes.clear
+            if q.overlaps(p.under, math.inf):
+                zone = max(zone, deep)
+            if q.overlaps(p.below, p.below + p.thickness):
+                beside = max(beside, deep)
+            ends = sorted((v.x, v.y)[1 - k] for v in (q.outer, q.inner))
+            for f in self.fixings:
+                at, along = (f.hole.x, f.hole.y)[k], (f.hole.x, f.hole.y)[1 - k]
+                radius = max(f.boss, f.outer) + self.sizes.clear
+                if q.overlaps(0.0, p.under + max(p.floor, f.top)) and ends[0] - radius < along < ends[1] + radius:
+                    beside = max(beside, deep + radius - (self.board[k] / 2 - abs(at - self.centre[k])))
+        return beside, zone
 
     def _pairs(self, wide, high):
         """The walls that can have the ribs.  Those that stand free must not be where a hinged lid swings in."""
@@ -301,11 +326,15 @@ def _ribs(p, sizes, side, wall, near):
     """One near each end of the wall, clear of the spacers, and hooks also of what is around the screws in the tray."""
     radius = lambda f: max(f.outer, f.boss) if sizes.hooked else f.outer
     spacers = [(s - radius(f) - 0.5, s + radius(f) + 0.5) for f, s, off in near if off < sizes.rib + radius(f) + 0.3]
+    openings = [q for blocked in p.blocked for q in blocked.along(wall, *sizes.rib_heights)]
+    spacers += openings
+    # Beside an opening only good ones, as there are other walls
+    widths = (8.0, 6.0) if openings else (8.0, 6.0, 4.0, 3.0)
     first = sizes.to_turn(p, wall.length, sizes.hook + 1 if sizes.hooked else p.under) + 2 if sizes.free else 0.0
     ribs = []
     for from_end in (False, True):
         taken = [(wall.length - b, wall.length - a) for a, b in spacers] if from_end else spacers
-        for size in (8.0, 6.0, 4.0, 3.0):
+        for size in widths:
             starts = [k for k in np.arange(first, wall.length / 2 - size - 1, 0.5) if all(b <= k or a >= k + size for a, b in taken)]
             if starts:
                 middle = float(starts[0]) + size / 2
@@ -321,6 +350,7 @@ def _held(p, sizes, side, wall, near, ribs):
     across = max(sizes.zone, sizes.beside)
     taken = [(r.middle - r.width / 2 - 1, r.middle + r.width / 2 + 1) for r in ribs]
     taken += [(s - f.boss - 0.5, s + f.boss + 0.5) for f, s, off in near if off < across + f.boss]
+    taken += [q for blocked in p.blocked for q in blocked.along(wall, *sizes.held_heights)]
     widths = [2 * sizes.holder.half] if sizes.holder else (min(p.shell.tab_width, 12.0), 8.0, 6.0, 5.0)
     count = 2 if wall.length > 40 and not sizes.holder else 1
     for width in widths:

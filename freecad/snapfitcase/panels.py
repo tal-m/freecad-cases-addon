@@ -280,9 +280,7 @@ class CasePanel:
             widget.blockSignals(False)
 
     def recompute(self):
-        self.doc.recompute()
-        if joints.arrange_all(self.doc):
-            self.doc.recompute()
+        joints.update(self.doc)
         self.show_changes()
         self.enable()
         self.report()

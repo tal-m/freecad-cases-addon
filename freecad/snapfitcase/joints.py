@@ -9,6 +9,7 @@ from .case import Case, in_words
 from .parameters import HIDDEN, number, put
 
 LATCH_ANGLE = 100.0  # how far a latch turns before it meets the lid
+ROUNDS = 5  # a change may need others: an opening moves a rib, and then has room for its plug
 REVOLUTE, SLIDER = "Revolute", "Slider"
 CLIP_NAMES = ("Clip", "Latch")
 
@@ -203,15 +204,17 @@ def _label(case, found, name):
 
 
 def arrange_all(doc):
-    """arrange() every case in the document, and what is screwed on in their openings; whether anything changed."""
+    """arrange() every case in the document, and what belongs to their openings; whether anything changed."""
     from . import openings  # which needs this module
 
     cases = [o for o in doc.Objects if isinstance(getattr(o, "Proxy", None), Case)]  # first, as arrange() removes objects
-    return any([*[arrange(case) for case in cases], openings.arrange_brackets(doc)])
+    return any([*[arrange(case) for case in cases], openings.arrange_brackets(doc), openings.arrange_rooms(doc)])
 
 
 def update(doc):
     """Recompute and arrange everything."""
     doc.recompute()
-    if arrange_all(doc):
+    for _round in range(ROUNDS):
+        if not arrange_all(doc):
+            break
         doc.recompute()

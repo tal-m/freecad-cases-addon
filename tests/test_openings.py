@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Openings and mounting posts in every wall.  Run with freecadcmd; PART=walls,grills,posts,lowest,behind,holders,plugs,limits"""
+"""Openings and mounting posts in every wall.  Run with freecadcmd; PART=walls,grills,posts,lowest,behind,holders,plugs,flat_plugs,limits"""
 
 import os
 import sys
@@ -321,7 +321,6 @@ def plugs():
         ("too close to the rim", ([rect(20, 1.6, 0, 19)],), {}),
         ("too deep into the case", ([rect(20, 1.6, 0, -16)],), {}),
         ("exactly one slot", ([rect(5, 1.6, -10, 5), rect(5, 1.6, 10, 5)],), {}),
-        ("has to be in a side wall", ([rect(20, 1.6)], frame("Bottom")), {}),
         ("in the way of the plug's flange", ([rect(20, 1.6, 23, 14)],), {}),
         ("cannot share", ([rect(20, 1.6, 0, 14), ring(1.6, -30, 0), ring(1.6, 30, 0)],), dict(circles=op.HOLD)),
         ("between the slot and the rim", ([rect(20, 1.6)], at, body.cut(Part.makeBox(5, 10, 5, V(L / 2, -2, H - 12)))), {}),
@@ -332,6 +331,25 @@ def plugs():
             expect(False, f"should refuse: {text}")
         except op.CaseError as exc:
             expect(text in str(exc), f"refuses: {exc}")
+
+
+def flat_plugs():
+    """Soft plugs in the bottom, which click into a ring"""
+    up, at = V(0, 0, 1), frame("Bottom")
+    ell = Part.makePolygon([V(*q) for q in ((-8, -6), (8, -6), (8, -3), (-4, -3), (-4, 6), (-8, 6), (-8, -6))])
+    for wall, nozzle, layer in ((1.2, 0.4, 0.2), (1.8, 0.6, 0.3)):
+        body = tub(2.0, wall)
+        for name, shape, slit in (("board", rect(20, 1.6), True), ("upright", rect(1.6, 16), False), ("cable", slot(), True), ("round", ring(3), True), ("L", ell, False)):
+            r = op.build(body, placed([shape], at), at, up, op.Params(style=op.PLUG, nozzle=nozzle, layer=layer, slit=slit, circles=op.CUT))
+            tag, case, plug = f"flat plug, {name}, {wall}", r.shape, r.bracket
+            expect(not r.warnings and case.isValid() and len(case.Solids) == 1 and plug.isValid() and len(plug.Solids) == 1, f"{tag}: one part each {r.warnings}")
+            expect(steep(case, up, 0) < 0.05, f"{tag}: the case has no overhang {steep(case, up, 0):.2f}")
+            bed = min(-v.Point.z for v in plug.Vertexes)
+            expect(steep(plug, up * -1, bed) < 0.05, f"{tag}: the plug has no overhang {steep(plug, up * -1, bed):.2f}")
+            expect(abs(plug.BoundBox.ZMin) < 1e-3 and case.common(plug).Volume < 1e-3, f"{tag}: level outside, and it fits without force")
+            hit = lambda d: (lambda q: (q.translate(up * d), case.common(q).Volume)[1])(plug.copy())
+            expect(hit(-0.5) > 10, f"{tag}: cannot be pulled out {hit(-0.5):.1f}")
+            expect(hit(0.1) < 1e-3 and 0.3 < hit(1.2) < 40 and hit(5) < 1e-3, f"{tag}: clicks in from inside {hit(1.2):.1f}")
 
 
 def limits():
@@ -409,8 +427,8 @@ def limits():
 
 
 try:
-    for name in os.environ.get("PART", "walls,grills,posts,lowest,behind,holders,plugs,limits").split(","):
-        {"walls": walls, "grills": grills, "posts": posts, "lowest": lowest, "behind": behind, "holders": holders, "plugs": plugs, "limits": limits}[name]()
+    for name in os.environ.get("PART", "walls,grills,posts,lowest,behind,holders,plugs,flat_plugs,limits").split(","):
+        {"walls": walls, "grills": grills, "posts": posts, "lowest": lowest, "behind": behind, "holders": holders, "plugs": plugs, "flat_plugs": flat_plugs, "limits": limits}[name]()
 except Exception:
     failures += 1
     traceback.print_exc()

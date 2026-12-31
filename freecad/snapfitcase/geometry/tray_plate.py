@@ -58,7 +58,8 @@ def build(p, sizes, lay, screws, result, whole, low, high):
         held += [(spot, max(DEEP, sizes.zone)) for spot in result.fingers]
         held += [(h.spot, h.off + h.half) for h in result.holders]
         arms = [_arm(middle, *_patch(spot, deep)) for spot, deep in held]
-        arms += _bumpers(p, result, middle, [spot for spot, _deep in held])
+        blocked = [q for q in p.blocked if q.overlaps(low, high)]
+        arms += _bumpers(p, result, middle, blocked, [spot for spot, _deep in held])
     plate = fused(z_prism(middle.tolist(), low, high), [z_prism(arm.tolist(), low, high) for arm in arms])
     return plate.common(whole(low, high))
 
@@ -111,7 +112,7 @@ def _first(core, start, way):
     return enters if enters < leaves else None
 
 
-def _bumpers(p, result, core, spots):
+def _bumpers(p, result, core, blocked, spots):
     """Arms toward the sides where nothing else keeps the tray from sliding."""
     edge, found = _boundary(result), []
     for out in ((1, 0), (-1, 0), (0, 1), (0, -1)):
@@ -119,7 +120,10 @@ def _bumpers(p, result, core, spots):
             continue
         out, along = np.array(out), np.array((-out[1], out[0]))
         far = (core @ out).max()
-        at = float(np.mean((core @ along)[core @ out > far - 1.0]))
+        side = (core @ along)[core @ out > far - 1.0]
+        at = _free_place(side, [np.array([(c.x, c.y) for c in (q.outer, q.inner)]) @ along for q in blocked if q.out.x * out[0] + q.out.y * out[1] > 0.7])
+        if at is None:
+            continue
         ahead = edge[(np.abs(edge @ along - at) < BUMPER / 2) & (edge @ out > far - 0.5)] @ out
         if not len(ahead) or ahead.min() - far < p.shell.clearance + TOUCHES:
             continue
@@ -127,6 +131,14 @@ def _bumpers(p, result, core, spots):
         patch = np.array([along * (at + s) + out * (wall + off) for s in (-BUMPER / 2, BUMPER / 2) for off in (-DEEP, 2.0)])
         found.append(_arm(core, patch, along * at + out * (wall - DEEP / 2), out))
     return found
+
+
+def _free_place(side, taken):
+    """The place for a bumper that is nearest to the middle of a side and clear of these ranges, or None."""
+    middle = float(np.mean(side))
+    room = lambda at: all(at + BUMPER / 2 < min(q) or at - BUMPER / 2 > max(q) for q in taken)
+    places = [middle, *np.arange(side.min() + BUMPER / 2, side.max() - BUMPER / 2, 0.5).tolist()]
+    return min(filter(room, places), key=lambda at: abs(at - middle), default=None)
 
 
 def _boundary(result):

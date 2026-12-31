@@ -15,7 +15,7 @@ from .screws import (
     socket_head,
 )
 from .shell import Params, Result
-from .solids import UP, V, need, placeholder, prism, round_down, round_up
+from .solids import UP, V, need, placeholder, prism, round_down, round_up, z_prism
 
 UNIT = "From the board into the tray"
 POSTS = "From the tray into the case"
@@ -101,6 +101,8 @@ class BoardParams:
 
     # Without batteries
     on_lid: bool = False  # the board is fixed to the lid instead of the base
+
+    blocked: tuple = ()  # Blocked places at the walls, where the openings are
 
     @property
     def beside(self):
@@ -372,6 +374,47 @@ class Holder(_Screw):
         point = spot.wall.point(spot.middle, self.off, 0)
         placed.hole = Hole(f"{spot.side}Holder", point.x, point.y, self.d)
         return placed
+
+
+@dataclass
+class Blocked:
+    """Where an opening, or the plug in it, leaves no room at a wall: a box between two corners."""
+
+    outer: V  # corner at the outside of the wall
+    inner: V  # the opposite one, inside the case if something is there
+    out: V  # of the wall
+
+    @property
+    def deep(self):
+        """From the outside of the wall."""
+        return (self.outer - self.inner).dot(self.out)
+
+    def overlaps(self, low, high):
+        """Whether it is between these heights."""
+        z = sorted((self.outer.z, self.inner.z))
+        return z[0] < high and z[1] > low
+
+    def along(self, wall, low, high, reach=None):
+        """[(start, end)] along a Wall if it is there between these heights, or [].  reach: how far away it may be, if that matters"""
+        there = self.out.dot(wall.out) > 0.7 and self.overlaps(low, high)
+        if not there or reach is not None and abs((self.outer - wall.corner).dot(wall.out)) > reach:
+            return []
+        return [tuple(sorted((q - wall.corner).dot(wall.along) for q in (self.outer, self.inner)))]
+
+    def grid(self):
+        """Points all over it, seen from above."""
+        level = UP.cross(self.out)
+        long = (self.inner - self.outer).dot(level)
+        return [self.outer + level * (long * i / 24) - self.out * (self.deep * k / 4) for i in range(25) for k in range(5)]
+
+    def solid(self, more):
+        """With this much around it, and also outside."""
+        level = UP.cross(self.out)
+        s = sorted(q.dot(level) for q in (self.outer, self.inner))
+        o = [self.inner.dot(self.out) - more, self.outer.dot(self.out) + 1]
+        z = sorted((self.outer.z, self.inner.z))
+        corners = [level * a + self.out * b for a, b in ((s[0] - more, o[0]), (s[1] + more, o[0]), (s[1] + more, o[1]), (s[0] - more, o[1]))]
+        return z_prism([(q.x, q.y) for q in corners], z[0] - more, z[1] + more)
 
 
 @dataclass

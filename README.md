@@ -508,7 +508,7 @@ or a wall. With three or more posts, this includes the board or display on them,
 
 ![Base, plug, gasket and lid; the closed case; and the channel for the plug](docs/slot-plug.png)
 
-A sensor board that sticks out of the case needs a long slot, which would print with a long bridge. With this style the wall
+In a **side wall**, a sensor board that sticks out of the case needs a long slot, which would print with a long bridge. With this style the wall
 gets a notch instead, open at the rim where base and lid meet, and a **plug** to print in TPU fills it. The slot in the plug is
 the shape you draw plus a small clearance, so draw the board's cross-section, one per sketch, on a side wall of the base or lid.
 
@@ -522,8 +522,12 @@ the shape you draw plus a small clearance, so draw the board's cross-section, on
   thin ridge along each of them presses on it, to keep water out. Draw the real thickness.
 - *Slit in the plug* opens it from the slot to the rim, to put it around a board whose ends are too large to go through.
 - Print the plug on its wide side. The case needs no supports.
-- It needs about 3 mm of room inside the wall, 6 mm below the slot (above, in the lid), and about 5 mm beside it. Keep it away from latches, snaps and
-  posts, and from the side with the hinge. Notes tell what is in the way.
+- It needs about 3 mm of room inside the wall, 6 mm below the slot (above, in the lid), and about 6 mm beside it. Keep it away from the lid's latches, snaps
+  and screws, and from the side with the hinge. Notes tell what is in the way.
+- The ribs and snaps that hold a battery tray move out of its way by themselves, if necessary to other walls, and so do those behind other openings.
+  The tray gets a notch for the plug. Without an outline the case may become a little larger for that.
+- In the **bottom or top** the slot can have any shape: round for a cable, for example. Push the plug in from the inside, until its flange clicks into the
+  ring there. It is level with the outside, needs about 7 mm around the slot and 4 mm of height inside, and *Slit in the plug* goes to its edge.
 - The plug does not hold the board: mount that inside. It keeps splashes out, but is not waterproof.
 
 ### Component library
@@ -714,7 +718,7 @@ own size: the radius, or the width and height of the chamfer. For the upright ed
     freecadcmd tests/test_combined.py    # WHAT=empty,tray CLOSURES=snaps,slide to limit
     freecadcmd tests/test_beside.py      # VARIANTS=one,two to limit
     freecadcmd tests/test_edges.py       # PART=outlines,cells,boards,limits,posts, ONLY=rect/snap or SHARE=0/4 to limit
-    freecadcmd tests/test_openings.py    # PART=walls,grills,posts,lowest,behind,holders,plugs,limits to limit
+    freecadcmd tests/test_openings.py    # PART=walls,grills,posts,lowest,behind,holders,plugs,flat_plugs,limits to limit
     freecadcmd tests/test_printing.py    # PART=closures,styles,boards,loose,covers,files, FIRST=0 EVERY=3 to limit
     freecadcmd tests/test_rain_cover.py  # ENTITIES=box,sphere to limit
     freecad tests/test_gui.py            # drives the real panel, then exits; PART=outline, sketches, batteries, closures, boards, openings, presets, covers, export or defaults

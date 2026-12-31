@@ -18,14 +18,15 @@ SIDES = ("Base", "Lid")  # that can have openings
 LOOSE = {HOLD: "Bracket", RELIEF: "Clamp", PLUG: "Plug"}  # names of the part, by what the circles are or the style
 FASTENERS = [INSERTS, "Self-tapping screws"]
 SELF_TAPPING = FASTENERS[1]
+SAME_ROOM = 0.02
 PARAMETERS = [
     Parameter(
         "Style", "Opening", STYLES, "Style",
         "Open: straight through. Bevelled: wider at the outside, for plugs. Window: with a ledge inside to glue a clear pane on. "
         "Thin skin: closed outside, but thin enough for a light to shine through. "
         "Grill: many small holes, to let air through for cooling or a sensor. "
-        "Slot with a soft plug: for a board or flat cable through a side wall. The wall gets a notch from the rim, without a long bridge, "
-        "and a plug to print in TPU fills it, with the slot as drawn",
+        "Slot with a soft plug: for a board or flat cable. A plug to print in TPU fills a larger hole, with the slot as drawn. "
+        "A side wall gets a notch from the rim, without a long bridge; in the bottom and top the plug clicks into a ring inside",
     ),
     Parameter("GrillPattern", "Opening", PATTERNS, "Pattern", "Shape of the holes in the grill. Bars stand upright in a side wall"),
     Parameter("GrillGap", "Opening", 3.0, "Gap size", "Width of each hole in the grill, between its flat sides"),
@@ -109,6 +110,7 @@ class Openings(Proxy):
         parameters.add(obj, PARAMETERS)
         add("Part::PropertyPartShape", "BracketShape", "Internal", "", HIDDEN)
         add("App::PropertyVector", "BracketBed", "Internal", "Direction of the side that it is printed on", HIDDEN)
+        add("App::PropertyVectorList", "Room", "Internal", "What it needs at a side wall: two corners of a box and the way out, for each", HIDDEN)
         add("App::PropertyString", "Hardware", "Result", "What to buy or cut to size", READ_ONLY)
         add("App::PropertyString", "Notes", "Result", "Warnings from the last recompute", READ_ONLY)
         obj.Case, obj.Side, obj.Sketch = case, side, sketch
@@ -129,7 +131,10 @@ class Openings(Proxy):
             inserts=obj.PostFastener == INSERTS,
         )
         up = UP if obj.Side == "Base" else UP * -1
-        result = cutouts.build(shape, wires, _outward(obj, up), up, params, _others(obj))
+        cutter = cutouts.Cutter(shape, wires, _outward(obj, up), up, params, _others(obj))
+        # Even if there is something in the way, as that may then move
+        parameters.put(obj, "Room", [q for room in cutter.rooms() for q in room])
+        result = cutter.run()
         names = _wire_names(obj.Sketch, wires)
         spots = [naming.Anchor(f"{obj.Name}_{names[i]}", *place) for i, *place in result.spots]
         result.shape.ElementMap = naming.for_openings(result.shape, shape, spots, result.top)
@@ -224,6 +229,21 @@ def arrange_brackets(doc):
     ]
     added = [_add_bracket(openings) for openings in missing]
     return bool(gone) or any(added)
+
+
+def arrange_rooms(doc):
+    """Tell each case with a tray where the openings are, so that nothing that holds the tray is there; whether that has changed.
+
+    The openings depend on the case, so it cannot look at them itself."""
+    changed = False
+    for case in [o for o in doc.Objects if "KeepClear" in o.PropertiesList]:
+        rooms = [o.Room for o in doc.Objects if isinstance(getattr(o, "Proxy", None), Openings) and o.Case == case]
+        wanted = [q for room in rooms for q in room] if case.Proxy.uses(case, "Tray") else []
+        known = case.KeepClear
+        if len(wanted) != len(known) or any((a - b).Length > SAME_ROOM for a, b in zip(wanted, known)):
+            case.KeepClear = wanted
+            changed = True
+    return changed
 
 
 def _add_bracket(openings):

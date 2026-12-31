@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: MIT
-"""A soft plug around a long slot in a side wall, for a board or flat cable that goes through it.
+"""A soft plug around a slot, for a board or flat cable that goes through it: build() in a side wall, build_flat() in the bottom or top.
 
 A long slot would need a long bridge, so the wall gets a notch instead, open at the rim where the
 base and lid meet.  The plug fills it: its middle is level with the outside, and a flange inside slides
 into a channel from the rim.  The closed case keeps it there.  It prints on the flange, with the slot upright.
 
-Everything is made in a frame on the wall: X is level, Y goes to the rim, and Z = 0 is the outside
-and grows into the case.
+The bottom and top print flat, so there the slot can have any shape.  The plug is pushed in from the inside, and its flange
+clicks into a ring there.
+
+Everything is made in a frame on the wall: Z = 0 is the outside and grows into the case.  In a side wall X is level, and Y goes to the rim.
 """
 
 import math
@@ -26,6 +28,7 @@ LONG = 4  # a slot that is this many times as long as it is thick is for a board
 SNUG = 0.05  # most clearance there
 BITE = 0.15  # how far a ridge on each of them presses into the board, if that were hard
 LEAD_IN = 0.5  # of the channel
+CATCH = 0.7  # how far the ridge in the ring reaches over the channel
 EPS = 0.01
 
 
@@ -43,10 +46,7 @@ def build(body, slot, way, wall, nozzle, layer, play, slit=False):
     play: how much smaller the plug is than its place, on each side.  The case does not depend on it, so that only the plug has to be
     printed again after a change; slit: from the slot to the rim, to put the plug around something"""
     box = slot.BoundBox
-    around = max(2.0, 3 * nozzle) + 0.1  # of the plug beside and below the slot
-    over = max(1.2, 2 * nozzle)  # and above it
-    thick = math.ceil(1.5 / layer - 1e-6) * layer  # of the flange
-    rail = max(1.2, 2 * nozzle)
+    around, over, thick, rail = _sizes(nozzle, layer)
     rim = _rim(body, box, around, wall)
     short = box.YMax + play + over - rim
     more = round_up(max(short, 0), 10)
@@ -88,12 +88,71 @@ def build(body, slot, way, wall, nozzle, layer, play, slit=False):
         slope = [(at.YMin, wall), (at.YMin, depth), (rim, depth - (rim - at.YMin)), (rim + 1, depth - (rim - at.YMin)), (rim + 1, wall)]
         neck = neck.cut(x_prism(slope, middle - wide - 1, middle + wide + 1))
     plug = flange.fuse([neck, lip] if raised else [neck])
-    plug = finished(plug.cut(_passage(box, way, back, layer)), "plug")
-    plug = plug.makeChamfer(BEVEL, [e for e in plug.Edges if e.BoundBox.ZMin > back - EPS])
+    plug = _pierced(plug, box, way, back, layer)
     if slit:
         need(box.XLength > 4, "The slot is too short for a slit.")
         plug = finished(plug.cut(_slit(way.BoundBox, high, around, back)), "plug")
     return Plugged(holder, cuts, plug, flange, outline(0))
+
+
+def build_flat(body, slot, way, wall, nozzle, layer, play, slit=False):
+    """Like build(), in the bottom or top."""
+    around, _over, thick, rail = _sizes(nozzle, layer)
+    back, side = wall + thick, around + FLANGE + CHANNEL
+    grown = lambda by, z0, z1: shifted(_grown(slot, by), 0, 0, z0).extrude(V(0, 0, z1 - z0))
+    hole = grown(around, 0, wall)
+    flat = body.common(hole).Volume > 0.98 * hole.Volume
+    need(flat, "A plug needs a flat, closed wall all around the slot. Move the slot away from the edge, or from other openings.")
+    # The ring, with a ridge that has slopes of 45 degrees on both sides
+    top = back + 2 * CATCH + layer
+    clear = body.common(grown(side + rail, wall + EPS, top)).Volume < 0.02
+    need(clear, "Something of this part is in the way of the plug's flange, or of the ring that holds it. Move the slot away from it.")
+    holder = grown(side + rail, max(0.1, wall - 0.2), top)
+    narrow = side - CATCH
+    cuts = [
+        grown(side, wall, back), _tapered(slot, side, narrow, back, back + CATCH), grown(narrow, back + CATCH, back + CATCH + layer),
+        _tapered(slot, narrow, side, back + CATCH + layer, top), grown(side, top, top + 1), grown(around, -EPS, wall + EPS),
+    ]
+    flange = grown(side - play - FLANGE_PLAY, wall, back)
+    plug = _pierced(flange.fuse(grown(around - play, 0, wall + EPS)), slot.BoundBox, way, back, layer)
+    if slit:
+        points = way.OuterWire.discretize(200)
+        far = max(q.x for q in points)
+        ends = [q.y for q in points if q.x > far - 0.01]
+        y = (min(ends) + max(ends)) / 2
+        plug = finished(plug.cut(block(far - 0.3, far + side + 1, y - SLIT / 2, y + SLIT / 2, -1, back + 1)), "plug")
+    return Plugged(holder, cuts, plug, flange, _grown(slot, around))
+
+
+def _grown(face, by):
+    """A Face that is wider all around, with round corners."""
+    return Part.Face(Part.Face(face.OuterWire).makeOffset2D(by, 0, False, False, False).Faces[0].OuterWire)
+
+
+def _tapered(face, by0, by1, z0, z1):
+    """Between two heights, wider by by0 and by1 there."""
+    ends = [shifted(_grown(face, by), 0, 0, z).OuterWire for by, z in ((by0, z0), (by1, z1))]
+    return Part.makeLoft(ends, True, True)
+
+
+def _pierced(plug, slot, way, back, layer):
+    """With the slot, and bevelled edges on the bed."""
+    plug = finished(plug.cut(_passage(slot, way, back, layer)), "plug")
+    return plug.makeChamfer(BEVEL, [e for e in plug.Edges if e.BoundBox.ZMin > back - EPS])
+
+
+def _sizes(nozzle, layer):
+    """How much of the plug there is beside and below the slot, and above it; thickness of the flange, and of what is around that"""
+    rail = max(1.2, 2 * nozzle)
+    return max(2.0, 3 * nozzle) + 0.1, rail, math.ceil(1.5 / layer - 1e-6) * layer, rail
+
+
+def room(slot, rim, wall, nozzle, layer):
+    """Two corners of the box that a plug and its holder need, for the BoundBox of a slot."""
+    around, _over, thick, rail = _sizes(nozzle, layer)
+    low, out = slot.YMin - around, wall + thick + CHANNEL + rail
+    beside = around + (rim - low) * TAPER + FLANGE + CHANNEL + rail
+    return V(slot.XMin - beside, low - FLANGE - rail - thick - CHANNEL - rail - 0.2, 0), V(slot.XMax + beside, rim, out)
 
 
 def _passage(slot, way, back, layer):

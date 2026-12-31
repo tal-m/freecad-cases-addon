@@ -17,7 +17,7 @@ from .closures import (
 from .closures import SCREWS as LID_SCREWED
 from .geometry import board_shape, sketch_case
 from .geometry.batteries import BatteryParams
-from .geometry.boards import ALONE, LAYOUTS, LYING, NUT_BELOW, ONE_LID, ROUTES, STACKED, TWO_LIDS, UNIT, BoardParams, Drawing, Hole
+from .geometry.boards import ALONE, LAYOUTS, LYING, NUT_BELOW, ONE_LID, ROUTES, STACKED, TWO_LIDS, UNIT, Blocked, BoardParams, Drawing, Hole
 from .geometry.cutouts import is_circle
 from .geometry.outline import Outline
 from .geometry.shell import INSIDE, OUTSIDE
@@ -199,6 +199,7 @@ class SketchCase(CellCase, ShellCase):
         add("App::PropertyPlacement", "Frame", "Case", "Where the case stands. With a sketch it follows from that")
         for name in (face + "Plane" for face in faces.PLACES):
             add("App::PropertyPlacement", name, "Internal", "", HIDDEN)
+        add("App::PropertyVectorList", "KeepClear", "Internal", "Where the openings need room at the walls, see openings.arrange_rooms()", HIDDEN)
         add("App::PropertyStringList", "Unsuitable", "Internal", "Choices that the shape of the case has no sides for", HIDDEN)
 
     def unsuitable(self, obj):
@@ -327,6 +328,7 @@ class SketchCase(CellCase, ShellCase):
             layout=obj.Layout,
             on_lid=obj.BoardFixedTo == IN_LID,
             battery_side="" if obj.BatterySide == ANY else obj.BatterySide,
+            blocked=tuple(Blocked(*obj.KeepClear[i : i + 3]) for i in range(0, len(obj.KeepClear), 3)),
             toward=None if obj.BatteriesRun == ANY else obj.BatteriesRun == TOWARD,
         )
 

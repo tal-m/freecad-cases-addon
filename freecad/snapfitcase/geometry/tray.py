@@ -10,7 +10,7 @@ from . import battery_inside, tray_plate
 from .battery_inside import tab_hole
 from .battery_layout import ENDS, ROOM
 from .boards import NUT
-from .solids import V, block, cylinder, finished, turned, without
+from .solids import V, CaseError, block, cylinder, finished, turned, without
 
 
 RIB = 2.5  # room for the ribs at the walls
@@ -18,6 +18,17 @@ RIB = 2.5  # room for the ribs at the walls
 
 def build(p, sizes, lay, screws, result):
     """The tray.  screws: all Fixings and Holders."""
+    plugs = [blocked.solid(p.shell.clearance) for blocked in p.blocked if blocked.deep > 0]
+    try:
+        return _build(p, sizes, lay, screws, result, plugs)
+    except CaseError:
+        if not plugs:
+            raise
+        return _build(p, sizes, lay, screws, result, [])  # too much is in the way; the openings tell about that
+
+
+def _build(p, sizes, lay, screws, result, plugs):
+    """plugs: what to leave free for them"""
     lev, floor = result.levels, p.floor
     under = lev.tray
     # Not from the differences of heights in the case, whose rounding errors would split faces.
@@ -28,7 +39,10 @@ def build(p, sizes, lay, screws, result):
     whole = tray_plate.limits(p, sizes, result)
     notches, fingers = _fingers(p, sizes, result)
     notches += [post.column(under - 1, under + 99, p.shell.clearance) for post in result.posts if post.intrudes]
+    notches += plugs
     plate = without(tray_plate.build(p, sizes, lay, screws, result, whole, under, under + floor), notches)
+    if plugs and len(plate.Solids) > 1:  # two of them can cut a corner off
+        plate = max(plate.Solids, key=lambda solid: solid.Volume)
     bosses, cuts = [], []
     for screw in screws:
         boss, holes = _seat(screw, floor, under, lev.walls + 1, result.inside)

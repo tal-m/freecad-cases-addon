@@ -27,6 +27,7 @@ OPPOSITE = -0.5  # the most for the dot product of the directions of two fingers
 SLANTED = 2.0  # how much lower the batteries have to get to be parallel only to a slanted side
 FLIPS = np.array(((-1, 1), (1, -1), (-1, -1)))  # across, along, and both, which is half a turn
 MIRRORED = 3.0  # how far from its mirror image something may be if the outline is not quite symmetric
+NEAR_WALL = 15.0  # an opening whose outside is this close to the inside of a wall is in it
 ORDERS = 6  # ways to place the ribs that are tried with the fingers
 
 
@@ -65,7 +66,7 @@ class _Search:
                     return (place, *self._held(place))
                 except NoRoom as exc:
                     self.problem = str(exc)
-            if places and self.board:  # turning the batteries would not make the outline larger
+            if places and self.board and not self.p.blocked:  # turning the batteries would not make the outline larger
                 return self._loose(places[0])
         raise CaseError(self.problem)
 
@@ -138,8 +139,14 @@ class _Search:
         return spots[self.edge.encloses(spots)]
 
     def _fits(self, spots, angle):
-        """Where no point of the outline is within the batteries' walls."""
-        return self.edge.clear_of(spots, angle, self.pack.around(self.sizes.clear + SLACK))
+        """Where no point of the outline is within the batteries' walls, nor a plug."""
+        size = self.pack.around(self.sizes.clear + SLACK)
+        good = self.edge.clear_of(spots, angle, size)
+        for blocked in self.p.blocked:
+            if blocked.deep > 0 and blocked.overlaps(self.p.under, math.inf):
+                points = np.array([(q.x, q.y) for q in blocked.grid()])
+                good &= ~_in_rect(points[None], spots[:, None], angle, size).any(axis=1)
+        return good
 
     # At the walls
 
@@ -163,7 +170,7 @@ class _Search:
         order = sorted(itertools.product(range(4), repeat=2), key=sum)  # the most symmetric and widest first
         for straight, (k, level) in itertools.product((True, False) if self.p.least_tray else (False,), order):
             width = widths[level]
-            places = self._places_at_walls(width, sizes.rib + 0.3, radius, sizes.rib + sizes.clear)
+            places = self._places_at_walls(width, sizes.rib + 0.3, radius, sizes.rib + sizes.clear, sizes.rib_heights)
             if sizes.hooked:
                 places = places.only(self._beside(places, place, sizes.zone))
             if straight:
@@ -187,7 +194,7 @@ class _Search:
         across = max(sizes.zone, sizes.beside)
         widths = [2 * sizes.holder.half] if sizes.holder else (min(self.p.shell.tab_width, 12.0), 8.0, 6.0, 5.0)
         for width in widths:
-            places = self._places_at_walls(width, across, lambda f: f.boss, self.post + sizes.clear)
+            places = self._places_at_walls(width, across, lambda f: f.boss, self.post + sizes.clear, sizes.held_heights)
             good = self._beside(places, place, across)
             for rib in ribs:
                 good &= np.hypot(*(places.at - _middle(rib.wall)).T) > (width + rib.width) / 2 + 1
@@ -239,9 +246,9 @@ class _Search:
 
     # Places at the walls
 
-    def _places_at_walls(self, width, deep, radius, beside_board):
-        """The Places clear of the screws, with a radius each, and of the board, for something this deep and wide."""
-        key = width, deep, beside_board, tuple(radius(f) for f in self.fixings)
+    def _places_at_walls(self, width, deep, radius, beside_board, heights):
+        """The Places clear of the screws, with a radius each, the board and the openings, for something this deep and wide."""
+        key = width, deep, beside_board, heights, tuple(radius(f) for f in self.fixings)
         if key not in self.known:
             places = self._straight(width)
             inside = lambda edge, deep: edge.encloses(places.patches(deep).reshape(-1, 2)).reshape(-1, 35)
@@ -251,6 +258,9 @@ class _Search:
             for f in self.fixings:
                 s, off = places.seen((f.hole.x, f.hole.y))
                 good &= ~((off < deep + radius(f)) & (s > -radius(f) - 0.5) & (s < width + radius(f) + 0.5))
+            for blocked in self.p.blocked:
+                taken = [blocked.along(w, *heights, reach=NEAR_WALL) for w in places.walls]
+                good &= np.array([all(end < 0 or start > width for start, end in q) for q in taken], bool)
             self.known[key] = places.only(good)
         return self.known[key]
 

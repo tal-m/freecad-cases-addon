@@ -1395,6 +1395,10 @@ def cut_others():
                 o = openings.create(sk)
             o.Style = style
             joints.update(doc)
+            why = {("Base", "Outer_g2"): "between the slot and the rim", ("Lid", "Top"): "" if o.Case == case else "or the batteries"}[o.Side, name]
+            if style == cutouts.PLUG and why:  # the groove for the lid's tabs, or batteries right below the lid
+                expect(why in o.getStatusString() + o.Notes, f"{o.Case.Label}, {name}, {style}: says what is in the way")
+                continue
             expect(o.isValid() and len(o.Shape.Solids) == 1 and not near(o.Shape.Volume, first.Shape.Volume) and not o.Notes, f"{o.Case.Label}, {name}, {style} {o.getStatusString()} {o.Notes}")
 
 
@@ -1466,6 +1470,78 @@ def plugged():
         expect(len(named) == len(lines.Shape.Faces), f"{tag}: all faces have names")
         if os.environ.get("SAVE"):
             doc.saveAs(f"{os.environ['SAVE']}_{side}_{gasket:g}_{closure[:5]}.FCStd")
+        App.closeDocument(doc.Name)
+
+
+def flat_plugged():
+    """Soft plugs in the bottom and the top"""
+    doc = App.newDocument("FlatPlugged")
+    sk = board_sketch(doc, 90, 60)
+    doc.recompute()
+    case = sketch_case.create(doc, sk)
+    case.Layout, case.BoardToBottom, case.BoardToTray, case.NozzleDiameter, case.LayerHeight = boards.ALONE, 10, 14, 0.6, 0.3
+    joints.update(doc)
+    for body, face in ((doc.Base, "Bottom"), (doc.Lid, "Top")):
+        x, y, _z = doc.getObject(face + "Plane").Placement.inverse().multVec(V(45, 30, 0))
+        lines = openings.create(drawn(body, face, [(x - 10, y - 0.8, 20, 1.6)]))
+        lines.Style = cutouts.PLUG
+        joints.update(doc)
+        bad = [(o.Name, o.getStatusString()) for o in doc.Objects if not o.isValid()]
+        expect(not bad and not lines.Notes, f"plug in the {face}: {bad} {lines.Notes}")
+        plug = next(o.getParentGeoFeatureGroup() for o in openings.loose_parts(doc) if o.Openings == lines)
+        hit = [n for n in ("Base", "Lid") if plug.Shape.common(doc.getObject(n).Shape).Volume > 1e-3]
+        a, b = plug.Shape.BoundBox, body.Shape.BoundBox
+        level = near(a.ZMin, b.ZMin, 1e-3) if face == "Bottom" else near(a.ZMax, b.ZMax, 1e-3)
+        expect(not hit and level and len(body.Shape.Solids) == 1, f"plug in the {face}: in its place {hit} {a} {b}")
+        named_faces = {e for e in lines.Shape.ElementMap.values() if e.startswith("Face")}
+        expect(len(named_faces) == len(lines.Shape.Faces), f"plug in the {face}: all faces have names")
+        expect(near(abs(lines.BracketBed.z), 1) and (lines.BracketBed.z > 0) == (face == "Bottom"), f"plug in the {face}: printed on its flange {lines.BracketBed}")
+
+
+def crowded():
+    """A slot with a plug where the tray was held"""
+    ways = [(outline, size, wide) for outline in (False, True) for size in ("Fills the case", "As small as possible") for wide in (20, 34)]
+    for outline, size, wide in ways[int(os.environ.get("FIRST", 0)) :: int(os.environ.get("EVERY", 1))]:
+        doc = App.newDocument("Crowded")
+        sk = board_sketch(doc, 80, 56)
+        around = doc.addObject("Sketcher::SketchObject", "Around") if outline else None
+        if outline:
+            p = [V(-12, -12), V(92, -12), V(92, 68), V(-12, 68)]
+            for i in range(4):
+                around.addGeometry(Part.LineSegment(p[i], p[(i + 1) % 4]))
+        doc.recompute()
+        case = sketch_case.create(doc, sk)
+        if outline:
+            case.Outline = around
+        case.NozzleDiameter, case.LayerHeight, case.TraySize = 0.6, 0.3, size
+        case.SplitHeight, case.Closure = 36, closures.SCREWS
+        joints.update(doc)
+        before, tag = [case.ActualLength.Value, case.ActualWidth.Value], f"{'outline' if outline else 'board'}, {size}, {wide} mm"
+        for face, along, out, at in (("Left", V(0, 1, 0), V(-1, 0, 0), 28), ("Front", V(1, 0, 0), V(0, -1, 0), 20)):
+            # In the frame of the case, whose floor is at zero
+            x, y, _z = doc.getObject(face + "Plane").Placement.inverse().multVec(along * at + V(0, 0, 21))
+            lines = openings.create(drawn(doc.Base, face, [(x - wide / 2, y - 0.8, wide, 1.6)]))
+            lines.Style = cutouts.PLUG
+            joints.update(doc)
+            bad = [(o.Name, o.getStatusString()) for o in doc.Objects if not o.isValid()]
+            here = f"{tag}, {face}"
+            expect(not bad, f"{here}: {bad}")
+            if bad:
+                break
+            plug = next(o.getParentGeoFeatureGroup() for o in openings.loose_parts(doc) if o.Openings == lines)
+            hit = [n for n in ("Tray", "Base", "Lid") if plug.Shape.common(doc.getObject(n).Shape).Volume > 0.02]
+            expect(not hit and "runs into" not in lines.Notes and "behind" not in lines.Notes, f"{here}: free of the rest {hit} {lines.Notes}")
+            expect("no other place" not in case.Notes and "not enough room" not in case.Notes, f"{here}: held elsewhere; {case.Notes}")
+            expect(doc.Tray.Shape.common(doc.Base.Shape).Volume < 0.02 and len(doc.Tray.Shape.Solids) == 1, f"{here}: the tray fits")
+            expect(not joints.arrange_all(doc), f"{here}: settled")
+        expect(len(case.KeepClear) == 6, f"{tag}: the case knows both places")
+        print(tag, "size", before, "to", [case.ActualLength.Value, case.ActualWidth.Value], case.TrayAt)
+        if os.environ.get("SAVE"):
+            doc.saveAs(f"{os.environ['SAVE']}_{int(outline)}_{size[:2]}_{wide}.FCStd")
+        for o in [o for o in doc.Objects if isinstance(getattr(o, "Proxy", None), openings.Openings)]:
+            doc.removeObject(o.Name)
+        joints.update(doc)
+        expect(not case.KeepClear and case.isValid(), f"{tag}: back to how it was")
         App.closeDocument(doc.Name)
 
 
@@ -1689,8 +1765,8 @@ def edged():
 
 
 try:
-    for name in os.environ.get("PART", "basics,closures,latches,notes,springs,shared,names,battery_names,recovery,sources,batteries,battery_sketches,boards,fastened,inside,defaults,beside,alone,shaped,openings,openings_others,held,plugged,presets,components,library,covers,edges").split(","):
-        {"basics": basics, "closures": clips_and_screws, "latches": latches, "notes": notes, "springs": springs, "shared": shared_closures, "names": names, "battery_names": battery_names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "battery_sketches": battery_sketches, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "alone": alone, "shaped": shaped, "openings": cut_open, "openings_others": cut_others, "held": held_down, "plugged": plugged, "presets": ready_made, "components": every_component, "library": own_components, "covers": rain_covers, "edges": edged}[name]()
+    for name in os.environ.get("PART", "basics,closures,latches,notes,springs,shared,names,battery_names,recovery,sources,batteries,battery_sketches,boards,fastened,inside,defaults,beside,alone,shaped,openings,openings_others,held,plugged,flat_plugged,crowded,presets,components,library,covers,edges").split(","):
+        {"basics": basics, "closures": clips_and_screws, "latches": latches, "notes": notes, "springs": springs, "shared": shared_closures, "names": names, "battery_names": battery_names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "battery_sketches": battery_sketches, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "alone": alone, "shaped": shaped, "openings": cut_open, "openings_others": cut_others, "held": held_down, "plugged": plugged, "flat_plugged": flat_plugged, "crowded": crowded, "presets": ready_made, "components": every_component, "library": own_components, "covers": rain_covers, "edges": edged}[name]()
 except Exception:
     failures += 1
     traceback.print_exc()
