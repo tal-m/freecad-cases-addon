@@ -9,7 +9,7 @@ The **Case Workbench** has five buttons:
 - **Battery case** makes a box for 1 to 6 batteries, with slots for their contacts. See
   [Battery cases](#battery-cases).
 - **Rain cover** makes a cover that slides over any part or assembly. See [Rain covers](#rain-covers).
-- **Openings** cuts holes and windows in any of these, and adds mounting posts, hold-down brackets, wire loops and strain relief for cables. See [Openings](#openings).
+- **Openings** cuts holes and windows in any of these, and adds mounting posts, hold-down brackets, wire loops, strain relief for cables and jigs for coil antennas. See [Openings](#openings).
 - **Component from library** makes such openings for a connector, light, button, knob or display from a list, which you can add your own to. See [Component library](#component-library).
 - **Export for printing...** saves all parts as 3MF files, each on its right side. See [Print](#print).
 
@@ -479,6 +479,7 @@ in between. In side walls the holes have bridges or shallow roofs no wider than 
 | Posts and a hold-down bracket | For a part without holes, such as a bare display: *two* circles, one on each side of it, become posts, and a separate bracket across them keeps it down. Set *Thickness of the part*, measured from the inside of the wall; the bracket goes one layer deeper, to press on it. Rectangles in the same sketch are still openings, for the display's window |
 | Loops for wires | A closed loop on the inside of the wall at each circle, to push wires through. Set *Wire or cable diameter*, or leave 0 for the size of the circle. The wires run from circle to circle, sideways, or up and down; in side walls always level or upright |
 | Strain relief for a cable | *One* circle, where the cable leaves the case. Inside, a separate clamp with two screws squeezes the cable between two notches. *Wire or cable diameter* 0 is the size of the circle; draw it a little larger if the cable must pass easily |
+| Antenna jig | *One* circle: outside, a rod to wind a coil antenna on, see [below](#antenna-jigs) |
 
 ![A hold-down bracket, loops for wires and a cable's strain relief, on the floor and on a side wall](docs/holders.png)
 
@@ -529,6 +530,24 @@ the shape you draw plus a small clearance, so draw the board's cross-section, on
 - In the **bottom or top** the slot can have any shape: round for a cable, for example. Push the plug in from the inside, until its flange clicks into the
   ring there. It is level with the outside, needs about 7 mm around the slot and 4 mm of height inside, and *Slit in the plug* goes to its edge.
 - The plug does not hold the board: mount that inside. It keeps splashes out, but is not waterproof.
+
+### Antenna jigs
+
+![A jig on the lid of a case, and cut through its middle](docs/antenna-jig.png)
+
+A coil antenna needs a former that keeps its diameter and pitch. Draw one circle on an outside face, where the middle of the coil goes,
+click **Openings** and set *Circles are* to *Antenna jig*. This makes:
+
+- The **jig**, a body of its own: a rod on a flange, with a groove for the wire. Set the coil's inside diameter (0 for that of the circle), the
+  wire's diameter, the pitch, the number of turns, and how much bare rod is left above. The panel tells how much wire the coil takes; the add-on does not work out
+  the frequency.
+- A hole in the case for the wire, which comes up through the flange into the start of the groove.
+- Holes for two screws beside it, which go in from outside into heat-set inserts or straight into the plastic. They are closed inside; where the wall
+  is too thin for them, it gets thicker around each. *Turned by* turns the flange around the circle, seen from outside.
+- A **seal** below the flange, to print in TPU. It is drawn as printed; the screws squeeze it to half of that. Without rain, leave it out.
+
+The groove is a V at 45°, so the jig prints standing on its flange without supports, and the wire centres itself in it. The coil turns
+to the right, like a usual screw. *Screw hole in the top end* is for fastening a cover of your own over the antenna.
 
 ### Component library
 
@@ -631,9 +650,9 @@ Scripts that create or change a case should call `freecad.snapfitcase.case.updat
 
 - Every part lies on its right side, side by side with the others. Use your slicer's *Arrange* if they do not fit on your bed.
 - Every part is an object of its own. What is printed in one piece, such as a draw latch with its ring, is one object.
-- There are as many clips, latches and spacers as the case needs. Brackets, clamps and plugs of its openings are included, and so are your own
+- There are as many clips, latches and spacers as the case needs. Brackets, clamps, plugs and antenna jigs of its openings are included, and so are your own
   changes to the bodies. The board, batteries, screws, and parts that the case does not use, are not.
-- Soft parts, the gasket and plugs, go into a second file, which is asked for after the first, because they need another filament.
+- Soft parts, the gasket, seals and plugs, go into a second file, which is asked for after the first, because they need another filament.
 
 No supports are needed: overhangs are at most 45 degrees, apart from the short roofs of
 the latch nut pockets, short bridges over the screw holes if *Teardrop holes* is off, and the
@@ -718,7 +737,7 @@ own size: the radius, or the width and height of the chamfer. For the upright ed
     freecadcmd tests/test_combined.py    # WHAT=empty,tray CLOSURES=snaps,slide to limit
     freecadcmd tests/test_beside.py      # VARIANTS=one,two to limit
     freecadcmd tests/test_edges.py       # PART=outlines,cells,boards,limits,posts, ONLY=rect/snap or SHARE=0/4 to limit
-    freecadcmd tests/test_openings.py    # PART=walls,grills,posts,lowest,behind,holders,plugs,flat_plugs,limits to limit
+    freecadcmd tests/test_openings.py    # PART=walls,grills,posts,lowest,behind,holders,antennas,plugs,flat_plugs,limits to limit
     freecadcmd tests/test_printing.py    # PART=closures,styles,boards,loose,covers,files, FIRST=0 EVERY=3 to limit
     freecadcmd tests/test_rain_cover.py  # ENTITIES=box,sphere to limit
     freecad tests/test_gui.py            # drives the real panel, then exits; PART=outline, sketches, batteries, closures, boards, openings, presets, covers, export or defaults

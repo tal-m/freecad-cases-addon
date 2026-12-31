@@ -12,6 +12,7 @@ from . import preferences
 from .geometry.edges import CHAMFER, FILLET, Edge
 
 DISTANCE = "App::PropertyDistance"  # a length that may be negative
+ANGLE = "App::PropertyAngle"  # in degrees
 READ_ONLY, HIDDEN = 1, 4
 
 

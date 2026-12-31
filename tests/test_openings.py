@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
-"""Openings and mounting posts in every wall.  Run with freecadcmd; PART=walls,grills,posts,lowest,behind,holders,plugs,flat_plugs,limits"""
+"""Openings and mounting posts in every wall.  Run with freecadcmd; PART=walls,grills,posts,lowest,behind,holders,antennas,plugs,flat_plugs,limits"""
 
+import math
 import os
 import sys
 import traceback
@@ -8,6 +9,7 @@ import traceback
 import FreeCAD as App
 import Part
 
+from freecad.snapfitcase.geometry import antenna
 from freecad.snapfitcase.geometry import cutouts as op
 from freecad.snapfitcase.geometry import screws
 
@@ -19,7 +21,7 @@ L, W, H = 80.0, 60.0, 40.0
 def expect(ok, text):
     global failures
     failures += not ok
-    print("ok  " if ok else "FAIL", text)
+    print("ok  " if ok else "FAIL", text, flush=True)
 
 
 def tub(side, floor):
@@ -277,6 +279,118 @@ def holders():
                     expect(all(rod.common(r.shape).Volume > 0.5 for rod in lifted), "and are held")
 
 
+def antennas():
+    """Jigs for coil antennas, outside every wall."""
+    up = V(0, 0, 1)
+    coils = [dict(), dict(threaded=True, turns=5), dict(inside=12, wire=1.5, pitch=4, turns=4, seal=False), dict(wire=0.5, pitch=0.7, turns=8, inside=4)]
+    for (wall, floor), printer in (((2.0, 1.2), {}), ((2.4, 1.8), dict(nozzle=0.6, layer=0.3)), ((6.0, 6.0), dict(nozzle=0.6, layer=0.3))):
+        body = tub(wall, floor)
+        for name in os.environ.get("WALLS", "Bottom,Front,Back,Left,Right").split(","):
+            at, thick, level = frame(name), floor if name == "Bottom" else wall, name == "Bottom"
+            for coil in coils if level else coils[::3]:
+                for inserts, turn in ((True, 0), (False, 90)):
+                    c = antenna.Coil(**coil)
+                    p = op.Params(**printer, circles=op.ANTENNA, coil=c, inserts=inserts, turn=turn)
+                    r = op.build(body, placed([ring(3)], at), at, up, p)
+                    tag = f"{coil} in {name}, wall {thick}, turned by {turn}"
+                    pocket, step = 2.7 if inserts else 1.8, printer.get("layer", 0.2)
+                    over = steep(r.shape, up, 0)
+                    limit = 2.1 * math.pi * (pocket / 2) ** 2 if level else 2 * 4 * pocket + 3 * (thick + 5)
+                    ok = r.shape.isValid() and len(r.shape.Solids) == 1 and r.shape.cut(Part.makeBox(L, W, H)).Volume < 1e-3 and over <= limit
+                    expect(ok and not r.warnings, f"{tag}: overhang {over:.1f}; {r.hardware} {r.warnings or ''}")
+                    # The jig, standing on its flange around the origin
+                    jig = r.bracket.copy()
+                    jig.Placement = at.inverse()
+                    gap = 2 * step if c.seal else 0
+                    ok = jig.isValid() and len(jig.Solids) == 1 and abs(jig.optimalBoundingBox(False).ZMin - gap) < 1e-6
+                    ok = ok and r.bracket.common(r.shape).Volume < 1e-3 and (r.seal is not None) == c.seal
+                    jig.translate(V(0, 0, -gap))
+                    expect(ok and hanging(jig) < 0.5 + 0.8 * (c.wire + 0.3) ** 2 / 2 + 0.15 * c.turns, f"the jig is sound, and prints standing: {hanging(jig):.2f}")
+                    free, touches = wound(jig, c, 3.0 + c.wire / 2, turn)
+                    expect(free and touches, f"the wire lies in the groove, free {free}, on both of its sides {touches}")
+                    low = Part.makeCylinder(c.wire / 2, 30, V(c.radius, 0, -30))
+                    low.rotate(V(), up, turn)
+                    low.Placement = at.multiply(low.Placement)
+                    expect(low.common(r.shape).Volume < 1e-6 and (not r.seal or low.common(r.seal).Volume < 1e-6), "and through the wall and the seal")
+                    if r.seal:
+                        flat = r.seal.copy()
+                        flat.Placement = at.inverse()
+                        box = flat.BoundBox
+                        expect(flat.isValid() and abs(box.ZMin) < 1e-6 and abs(box.ZMax - 4 * step) < 1e-6 and r.seal.common(r.shape).Volume < 1e-3, "a seal on the wall")
+                    d = antenna.screw_distance(c, op.holders.fastener(2.0, inserts, 0, 0, p.nozzle))
+                    for x in (-d, d):
+                        spot = V(x, 0, 0)
+                        spot = App.Rotation(up, turn).multVec(spot)
+                        screw = Part.makeCylinder(1.0, 60, V(spot.x, spot.y, gap - 0.5))
+                        expect(screw.common(shifted_up(jig, gap)).Volume < 1e-6, "the screws go in from outside")
+                        hole = Part.makeCylinder(0.8, 0.1, V(spot.x, spot.y, -0.2))
+                        hole.Placement = at.multiply(hole.Placement)
+                        closed = Part.makeCylinder(0.8, 0.1, V(spot.x, spot.y, -far_end(r.shape, at, spot) + 0.2))
+                        closed.Placement = at.multiply(closed.Placement)
+                        expect(hole.common(r.shape).Volume < 1e-6 and closed.common(r.shape).Volume > 0.99 * closed.Volume, "into holes that are closed inside")
+    body, at = tub(2, 1.2), frame("Bottom")
+    for wires, coil, why in (
+        ([ring(3, -9), ring(3, 9)], {}, "exactly one circle"), ([ring(3)], dict(pitch=0.8), "pitch must be at least"), ([ring(3)], dict(inside=1.5), "too narrow"),
+    ):
+        try:
+            op.build(body, placed(wires, at), at, up, op.Params(circles=op.ANTENNA, coil=antenna.Coil(**coil)))
+            expect(False, why)
+        except op.CaseError as exc:
+            expect(why in str(exc), str(exc))
+    r = op.build(body, placed([ring(3, 36)], at), at, up, op.Params(circles=op.ANTENNA))
+    expect(any("flange is not all" in w for w in r.warnings), f"beyond the edge: {r.warnings}")
+    r = op.build(body, placed([ring(3)], at), at, up, op.Params(circles=op.ANTENNA, coil=antenna.Coil(inside=0)))
+    expect(near_size(r.bracket, 2 * 3.0), "the coil is as wide as the circle")
+
+
+def hanging(jig):
+    """Area that hangs over at clearly more than 45 degrees, above the bed.  Faster than steep(), for a long groove."""
+    total = 0.0
+    for face in jig.Faces:
+        points, facets = face.tessellate(0.02)
+        for a, b, c in ((points[i] for i in t) for t in facets):
+            normal = (b - a).cross(c - a)
+            if a.z + b.z + c.z > 0.03 and normal.z < -0.74 * normal.Length:
+                total += normal.Length / 2
+    return total
+
+
+def shifted_up(shape, z):
+    copy = shape.copy()
+    copy.translate(V(0, 0, z))
+    return copy
+
+
+def far_end(shape, at, spot):
+    """How deep the plastic goes behind a place on the wall."""
+    line = Part.makeLine(at.multVec(V(spot.x, spot.y, 1)), at.multVec(V(spot.x, spot.y, -20)))
+    back = at.inverse()
+    return -min(back.multVec(v.Point).z for v in shape.common(line).Vertexes)
+
+
+def near_size(jig, inside):
+    """Whether a wire of 0.8 mm around this touches the rod, whose groove is as deep as the coil is wide."""
+    wide = antenna.Coil(inside=inside)
+    lowest = wide.radius - wide.wire / math.sqrt(2)
+    middle = jig.BoundBox.Center
+    ray = lambda z: jig.common(Part.makeLine(V(middle.x, middle.y, z), V(middle.x + 30, middle.y, z))).Length
+    reach = [ray(jig.BoundBox.ZMin + 1.5 + i * 0.05) for i in range(100)]
+    return abs(min(q for q in reach if q > 0) - lowest) < 0.05
+
+
+def wound(jig, coil, start, turn):
+    """(whether a coil's wire is free of the jig's plastic, whether it touches the groove on both sides)"""
+    free, touches = True, True
+    solid = jig.Solids[0]
+    for k in range(3):
+        angle = 0.7 + 2 * math.pi * (coil.turns - 1.5) * k / 2
+        z, out = start + coil.pitch * angle / (2 * math.pi), App.Rotation(V(0, 0, 1), turn + math.degrees(angle)).multVec(V(1, 0, 0))
+        near = lambda radius, a: solid.isInside(out * (coil.radius + radius * math.cos(a)) + V(0, 0, z + radius * math.sin(a)), 1e-6, True)
+        free = free and not any(near(coil.wire / 2 - 0.02, math.radians(45 * i)) for i in range(8))
+        touches = touches and all(near(coil.wire / 2 + 0.03, math.radians(a)) for a in (135, 225))
+    return free, touches
+
+
 def plugs():
     """A notch from the rim, and a soft plug that slides into it"""
     out = {"Front": V(0, -1, 0), "Right": V(1, 0, 0)}
@@ -427,8 +541,8 @@ def limits():
 
 
 try:
-    for name in os.environ.get("PART", "walls,grills,posts,lowest,behind,holders,plugs,flat_plugs,limits").split(","):
-        {"walls": walls, "grills": grills, "posts": posts, "lowest": lowest, "behind": behind, "holders": holders, "plugs": plugs, "flat_plugs": flat_plugs, "limits": limits}[name]()
+    for name in os.environ.get("PART", "walls,grills,posts,lowest,behind,holders,antennas,plugs,flat_plugs,limits").split(","):
+        {"walls": walls, "grills": grills, "posts": posts, "lowest": lowest, "behind": behind, "holders": holders, "antennas": antennas, "plugs": plugs, "flat_plugs": flat_plugs, "limits": limits}[name]()
 except Exception:
     failures += 1
     traceback.print_exc()

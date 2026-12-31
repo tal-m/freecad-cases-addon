@@ -1,21 +1,23 @@
 # SPDX-License-Identifier: MIT
 """Openings in the walls of a case, and what stands inside them, from a sketch on an outside face.
 
-Circles can become posts, loops for wires, or a strain relief.  A bracket or clamp that is screwed on, or a soft plug, is a
-part of its own: it gets a Body, which stays when it is not needed, but hidden."""
+Circles can become posts, loops for wires, a strain relief, or an antenna jig.  What is screwed on, or a soft plug, is a part of
+its own, and so is the seal below a jig: each gets a Body, which stays when it is not needed, but hidden."""
 
 import FreeCAD as App
 import Part
 
 from . import assembly, joints, naming, parameters, source
 from .case import Proxy, in_words, keep_notes
-from .geometry import cutouts
-from .geometry.cutouts import BEVELLED, CIRCLES, GRILL, HOLD, LOOPS, PATTERNS, PLUG, POSTS, RELIEF, SKIN, STYLES, WAYS, WINDOW
+from .geometry import antenna, cutouts
+from .geometry.cutouts import ANTENNA, BEVELLED, CIRCLES, GRILL, HOLD, LOOPS, PATTERNS, PLUG, POSTS, RELIEF, SKIN, STYLES, WAYS, WINDOW
 from .geometry.solids import UP, CaseError, need, placeholder
-from .parameters import HIDDEN, INSERT, INSERTS, READ_ONLY, USUAL_INSERT, Parameter
+from .parameters import ANGLE, HIDDEN, INSERT, INSERTS, READ_ONLY, USUAL_INSERT, Parameter
 
 SIDES = ("Base", "Lid")  # that can have openings
-LOOSE = {HOLD: "Bracket", RELIEF: "Clamp", PLUG: "Plug"}  # names of the part, by what the circles are or the style
+LOOSE = {HOLD: "Bracket", RELIEF: "Clamp", PLUG: "Plug", ANTENNA: "Antenna jig"}  # names of the part, by what the circles are or the style
+BRACKET, SEAL = LOOSE_PARTS = ["Bracket", "Seal"]  # that openings can have, each with a shape
+SEAL_NAME = "Antenna seal"
 FASTENERS = [INSERTS, "Self-tapping screws"]
 SELF_TAPPING = FASTENERS[1]
 SAME_ROOM = 0.02
@@ -60,7 +62,8 @@ PARAMETERS = [
         "What circles in the sketch become. Mounting posts stand inside, for the mounting holes of a display or a small board. "
         "Posts and a hold-down bracket: for a part without holes, between two circles. "
         "Loops for wires: along the inside of the wall, one at each circle. "
-        "Strain relief: a cable comes out through the circle, and a clamp inside holds it",
+        "Strain relief: a cable comes out through the circle, and a clamp inside holds it. "
+        "Antenna jig: a rod to wind a coil antenna on, screwed on outside, with the circle in its middle",
     ),
     Parameter(
         "HeldThickness", "Circles", 3.0, "Thickness of the part",
@@ -76,6 +79,24 @@ PARAMETERS = [
         "In a side wall it is always level or upright, to print well",
     ),
     Parameter(
+        "CoilDiameter", "Circles", 0.0, "Coil inside diameter (0 = circle's)",
+        "Of the coil antenna, inside the wire; 0 for the diameter of the circle",
+    ),
+    Parameter("CoilWire", "Circles", 0.8, "Antenna wire diameter", "Of the wire that is wound, with its insulation if it has any", step=0.1),
+    Parameter("CoilPitch", "Circles", 2.0, "Pitch", "From each turn of the coil to the next, between the middles of the wire", step=0.1),
+    Parameter("CoilTurns", "Circles", 17, "Number of turns", "Together with the pitch this gives the length of the coil", least=1, most=200),
+    Parameter("CoilEnd", "Circles", 3.0, "Bare end", "Length of the rod beyond the coil"),
+    Parameter(
+        "JigAngle", "Circles", 0.0, "Turned by (degrees)",
+        "0 for a flange along the sketch's X, or level on a side wall",
+        kind=ANGLE, step=15.0,
+    ),
+    Parameter("JigSeal", "Circles", True, "Seal below the flange", "A flat gasket to print in TPU, that keeps water out of the wire's hole"),
+    Parameter(
+        "JigThread", "Circles", False, "Screw hole in the top end",
+        "For a screw of the same size, to fasten a cover over the antenna. The top end is as wide as the insert needs",
+    ),
+    Parameter(
         "PostHeight", "Circles", 0.0, "Post height (0 = lowest)",
         "Height of the posts above the inside of the wall. 0 for the lowest that hold the screws or inserts, whose holes go into the wall "
         "as far as it stays closed; or, if set, for the longest post. With a bracket they are at least as high as the part is thick",
@@ -88,9 +109,9 @@ PARAMETERS = [
     Parameter(
         "PostScrewDiameter", "Circles", 0.0, "Screw diameter (0 = smallest)",
         "Nominal diameter of the screws, e.g. 2 for M2; 0 for the smallest whose head does not slip through a hole like the circle, "
-        "or M2 in a strain relief",
+        "or M2 for a strain relief or an antenna jig",
     ),
-    Parameter("PostFastener", "Circles", FASTENERS, "Screw into", "What the screws hold on to in the posts", setting="FastenWith"),
+    Parameter("PostFastener", "Circles", FASTENERS, "Screw into", "What the screws hold on to in the posts or the wall", setting="FastenWith"),
     *(p.but(name="Post" + p.name, group="Circles", **USUAL_INSERT[p.name]) for p in INSERT),
 ]
 
@@ -108,7 +129,8 @@ class Openings(Proxy):
         add("App::PropertyString", "Side", "Opening", "Base or Lid", READ_ONLY)
         add("App::PropertyLink", "Sketch", "Opening", "Closed shapes on an outside face")
         parameters.add(obj, PARAMETERS)
-        add("Part::PropertyPartShape", "BracketShape", "Internal", "", HIDDEN)
+        for part in LOOSE_PARTS:
+            add("Part::PropertyPartShape", part + "Shape", "Internal", "", HIDDEN)
         add("App::PropertyVector", "BracketBed", "Internal", "Direction of the side that it is printed on", HIDDEN)
         add("App::PropertyVectorList", "Room", "Internal", "What it needs at a side wall: two corners of a box and the way out, for each", HIDDEN)
         add("App::PropertyString", "Hardware", "Result", "What to buy or cut to size", READ_ONLY)
@@ -129,6 +151,10 @@ class Openings(Proxy):
             ),
             **parameters.values(obj.Case, nozzle="NozzleDiameter", layer="LayerHeight", clearance="FitClearance"),
             inserts=obj.PostFastener == INSERTS,
+            coil=antenna.Coil(**parameters.values(
+                obj, inside="CoilDiameter", wire="CoilWire", pitch="CoilPitch", turns="CoilTurns", end="CoilEnd", seal="JigSeal", threaded="JigThread",
+            )),
+            turn=obj.JigAngle.Value,
         )
         up = UP if obj.Side == "Base" else UP * -1
         cutter = cutouts.Cutter(shape, wires, _outward(obj, up), up, params, _others(obj))
@@ -139,9 +165,11 @@ class Openings(Proxy):
         spots = [naming.Anchor(f"{obj.Name}_{names[i]}", *place) for i, *place in result.spots]
         result.shape.ElementMap = naming.for_openings(result.shape, shape, spots, result.top)
         obj.Shape = result.shape
-        bracket = result.bracket or placeholder()
-        bracket.ElementMap = naming.alone(bracket)
-        obj.BracketShape, obj.BracketBed = bracket, result.bed
+        for part, loose in ((BRACKET, result.bracket), (SEAL, result.seal)):
+            loose = loose or placeholder()
+            loose.ElementMap = naming.alone(loose)
+            setattr(obj, part + "Shape", loose)
+        obj.BracketBed = result.bed
         obj.Hardware = result.hardware
         keep_notes(obj, result.warnings)
 
@@ -149,7 +177,7 @@ class Openings(Proxy):
 
     def shown(self, obj):
         kind = obj.CirclesAre
-        posts, screws = kind in (POSTS, HOLD), kind in (POSTS, HOLD, RELIEF)
+        posts, screws = kind in (POSTS, HOLD), kind in (POSTS, HOLD, RELIEF, ANTENNA)
         return {
             "BevelWidth": obj.Style == BEVELLED,
             **dict.fromkeys(("PaneThickness", "PaneLedge"), obj.Style == WINDOW),
@@ -159,6 +187,7 @@ class Openings(Proxy):
             "HeldThickness": kind == HOLD,
             "WireDiameter": kind in (LOOPS, RELIEF),
             "WireWay": kind == LOOPS,
+            **dict.fromkeys(("CoilDiameter", "CoilWire", "CoilPitch", "CoilTurns", "CoilEnd", "JigAngle", "JigSeal", "JigThread"), kind == ANTENNA),
             "PostHeight": posts,
             "MaxPostLength": kind == POSTS,
             **dict.fromkeys(("PostScrewDiameter", "PostFastener"), screws),
@@ -172,29 +201,36 @@ class Openings(Proxy):
         needs = [f"Needs {obj.Hardware}."] if obj.Hardware else []
         if obj.Style == PLUG:
             needs.append("Print the plug in TPU, on its wide side.")
+        if obj.CirclesAre == ANTENNA:
+            needs.append("Print the jig standing on its flange" + (", and its seal in TPU." if obj.JigSeal else "."))
         return " ".join(needs)
 
 
-def loose_part(obj):
-    """The name of the part that openings have besides the case, or None."""
-    return LOOSE.get(obj.Style) or LOOSE.get(obj.CirclesAre)
+def loose_names(obj):
+    """{which of the LOOSE_PARTS: its name} for those that openings have besides the case."""
+    name = LOOSE.get(obj.Style) or LOOSE.get(obj.CirclesAre)
+    found = {BRACKET: name} if name else {}
+    if name == LOOSE[ANTENNA] and obj.JigSeal:
+        found[SEAL] = SEAL_NAME
+    return found
 
 
 class BracketFeature(Proxy):
-    """First feature in the Body of what is not one with the case: a bracket, clamp or plug, in its place in the case."""
+    """First feature in the Body of what is not one with the case: a bracket, plug or seal, in its place in the case."""
 
-    def __init__(self, obj, openings):
+    def __init__(self, obj, openings, part):
         super().__init__(obj)
         obj.addProperty("App::PropertyLinkGlobal", "Openings", "Case", "What this belongs to")
         obj.addProperty("App::PropertyBool", "InUse", "Case", "Needed with these parameters", READ_ONLY)
-        obj.Openings, obj.InUse = openings, True
+        obj.addProperty("App::PropertyString", "Part", "Case", "Which part of the openings", READ_ONLY)
+        obj.Openings, obj.InUse, obj.Part = openings, True, part
 
     def execute(self, obj):
         openings, body = obj.Openings, obj.getParentGeoFeatureGroup()
         need(openings, "The openings that this belongs to are gone.")
-        obj.Shape = openings.BracketShape.copy()
+        obj.Shape = getattr(openings, obj.Part + "Shape").copy()
         parameters.put(body, "Placement", openings.Case.Frame)
-        name = loose_part(openings)
+        name = loose_names(openings).get(obj.Part)
         if name and body.Label.rstrip("0123456789") in LOOSE.values():  # not renamed by the user
             if not body.Label.startswith(name):
                 body.Label = name
@@ -202,6 +238,11 @@ class BracketFeature(Proxy):
             obj.InUse = name is not None
             if App.GuiUp:
                 body.ViewObject.Visibility = obj.InUse
+
+
+def is_soft(feature):
+    """Whether a BracketFeature is to be printed in TPU."""
+    return feature.Part == SEAL or feature.Openings.Style == PLUG
 
 
 def loose_parts(doc):
@@ -222,12 +263,12 @@ def arrange_brackets(doc):
                 doc.removeObject(joint.Name)
             body.removeObjectsFromDocument()
             doc.removeObject(body.Name)
-    have = {o.Openings for o in features if o not in gone}
+    have = {(o.Openings, o.Part) for o in features if o not in gone}
     missing = [
-        o for o in doc.Objects
-        if isinstance(getattr(o, "Proxy", None), Openings) and o not in have and loose_part(o) and o.isValid()
+        (o, part, name) for o in doc.Objects if isinstance(getattr(o, "Proxy", None), Openings) and o.isValid()
+        for part, name in loose_names(o).items() if (o, part) not in have
     ]
-    added = [_add_bracket(openings) for openings in missing]
+    added = [_add_bracket(*q) for q in missing]
     return bool(gone) or any(added)
 
 
@@ -246,21 +287,21 @@ def arrange_rooms(doc):
     return changed
 
 
-def _add_bracket(openings):
+def _add_bracket(openings, part, label):
     """Whether it could be done."""
-    case, name = openings.Case, loose_part(openings)
+    case, name = openings.Case, label.replace(" ", "")
     found = joints.structure(case)
     if found is None:
         return False
     body = case.Document.addObject("PartDesign::Body", name)
     found.assembly.addObject(body)
     feature = body.newObject("PartDesign::FeaturePython", name + "Shell")
-    BracketFeature(feature, openings)
-    body.Tip = feature
-    colour = "Gasket" if openings.Style == PLUG else "Clip"
+    BracketFeature(feature, openings, part)
+    body.Tip, body.Label = feature, label
+    colour = "Gasket" if is_soft(feature) else "Clip"
     assembly.dress(feature, "ViewProviderBracket", colour)
     assembly.dress(body, None, colour)
-    joints.add_fixed(found.group, name, found.bodies[openings.Side], body)
+    joints.add_fixed(found.group, label, found.bodies[openings.Side], body)
     return True
 
 

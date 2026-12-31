@@ -26,7 +26,7 @@ What is built from them:
   or beside the board (board_beside), or there are none (without_batteries)
 - rain_cover: a cover that slides over any shape, from hull (the shell around it)
 - cutouts: openings in the walls of any of these, and posts; from holders (brackets, loops for wires,
-  strain relief) and plug (a soft one in a notch, for long slots)
+  strain relief), plug (a soft one in a notch, for long slots) and antenna (a rod outside to wind one on)
 
 Conventions: a case is printed and described floor down, with Z from the base to the lid, and all
 sizes are in mm.  Profiles along a wall are lists of (out, z): `out` is the distance outward from

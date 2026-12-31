@@ -81,7 +81,7 @@ class CreateBatteryCase(CreateCase):
 
 class CreateOpenings(_Create):
     ICON, MENU, WHAT = "Openings", "Openings", "openings"
-    TIP = "Cut openings, or add mounting posts, brackets, wire loops or a cable's strain relief, from a sketch on an outside face of a case's Base or Lid"
+    TIP = "Cut openings, or add mounting posts, brackets, wire loops, a cable's strain relief or an antenna jig, from a sketch on an outside face of a case's Base or Lid"
 
     def accepts(self, picked):
         return len(picked) == 1 and openings.shell_under(picked[0].Object) is not None
@@ -155,7 +155,7 @@ class ExportForPrinting:
             QtWidgets.QMessageBox.warning(Gui.getMainWindow(), title, "\n\n".join([*lines, str(exc)]))
             return
         if lines:
-            none = [] if soft else ["There are no soft parts (gasket or plug)."]
+            none = [] if soft else ["There are no soft parts (gasket, seal or plug)."]
             QtWidgets.QMessageBox.information(Gui.getMainWindow(), title, "\n\n".join([*lines, *none, *notes]))
 
     @staticmethod

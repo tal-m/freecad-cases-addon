@@ -1498,6 +1498,53 @@ def flat_plugged():
         expect(near(abs(lines.BracketBed.z), 1) and (lines.BracketBed.z > 0) == (face == "Bottom"), f"plug in the {face}: printed on its flange {lines.BracketBed}")
 
 
+def antenna_jig():
+    """A jig for a coil antenna on the lid and on a side wall, with its seal"""
+    doc = App.newDocument("Antenna")
+    sk = board_sketch(doc, 80, 56)
+    doc.recompute()
+    case = sketch_case.create(doc, sk)
+    case.NozzleDiameter, case.LayerHeight, case.BoardToBottom = 0.6, 0.3, 25
+    joints.update(doc)
+    x, y, _z = doc.TopPlane.Placement.inverse().multVec(V(40, 28, 0))
+    for body, face, at in ((doc.Lid, "Top", (x, y)), (doc.Base, "Front", (40, -10))):
+        cut = openings.create(drawn(body, face, [(*at, 2.5)]))
+        cut.CirclesAre = cutouts.ANTENNA
+        joints.update(doc)
+        bad = [(o.Name, o.getStatusString()) for o in doc.Objects if not o.isValid()]
+        expect(not bad and not cut.Notes, f"{face}: {bad} {cut.Notes} {cut.Hardware}")
+        jig, seal = (next(o.getParentGeoFeatureGroup() for o in openings.loose_parts(doc) if o.Openings == cut and o.Part == part) for part in openings.LOOSE_PARTS)
+        expect(jig.Label.startswith("Antenna jig") and seal.Label.startswith("Antenna seal"), f"{face}: {jig.Label}, {seal.Label}")
+        hit = [n for n in ("Base", "Lid") for q in (jig, seal) if q.Shape.common(doc.getObject(n).Shape).Volume > 1e-3]
+        a, b = jig.Shape.BoundBox, body.Shape.BoundBox
+        outside = near(a.ZMin, b.ZMax + 0.6, 1e-3) if face == "Top" else near(a.YMax, b.YMin - 0.6, 1e-3)
+        expect(not hit and outside and len(body.Shape.Solids) == 1, f"{face}: outside, in its place {hit} {a} {b}")
+        for shape in (cut.Shape, jig.Shape, seal.Shape):
+            faces = {e for e in shape.ElementMap.values() if "Face" in e}
+            expect(len(faces) == len(shape.Faces), f"{face}: all faces have names")
+    whole = jig.Shape.BoundBox.YLength
+    cut.CoilTurns = 10
+    joints.update(doc)
+    expect(near(whole - jig.Shape.BoundBox.YLength, 14, 1e-3), "seven turns fewer are 14 mm less")
+    cut.JigSeal = False
+    joints.update(doc)
+    expect(not seal.Tip.InUse and jig.Tip.InUse and near(jig.Shape.BoundBox.YMax, body.Shape.BoundBox.YMin, 1e-3), "without a seal the jig is on the wall")
+    count = len(doc.Objects)
+    cut.CirclesAre = cutouts.CUT
+    joints.update(doc)
+    expect(not jig.Tip.InUse and cut.isValid(), "a jig that is not needed is out of use")
+    cut.CirclesAre, cut.JigSeal = cutouts.ANTENNA, True
+    joints.update(doc)
+    expect(seal.Tip.InUse and len(doc.Objects) == count and all(o.isValid() for o in doc.Objects), "back again, with nothing added")
+    path = os.path.join(tempfile.mkdtemp(), "antenna.FCStd")
+    doc.saveAs(path)
+    App.closeDocument(doc.Name)
+    doc = App.openDocument(path)
+    doc.SketchCase.TopThickness = 3
+    joints.update(doc)
+    expect(all(o.isValid() for o in doc.Objects) and len(doc.Objects) == count, "after opening the file again")
+
+
 def crowded():
     """A slot with a plug where the tray was held"""
     ways = [(outline, size, wide) for outline in (False, True) for size in ("Fills the case", "As small as possible") for wide in (20, 34)]
@@ -1765,8 +1812,8 @@ def edged():
 
 
 try:
-    for name in os.environ.get("PART", "basics,closures,latches,notes,springs,shared,names,battery_names,recovery,sources,batteries,battery_sketches,boards,fastened,inside,defaults,beside,alone,shaped,openings,openings_others,held,plugged,flat_plugged,crowded,presets,components,library,covers,edges").split(","):
-        {"basics": basics, "closures": clips_and_screws, "latches": latches, "notes": notes, "springs": springs, "shared": shared_closures, "names": names, "battery_names": battery_names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "battery_sketches": battery_sketches, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "alone": alone, "shaped": shaped, "openings": cut_open, "openings_others": cut_others, "held": held_down, "plugged": plugged, "flat_plugged": flat_plugged, "crowded": crowded, "presets": ready_made, "components": every_component, "library": own_components, "covers": rain_covers, "edges": edged}[name]()
+    for name in os.environ.get("PART", "basics,closures,latches,notes,springs,shared,names,battery_names,recovery,sources,batteries,battery_sketches,boards,fastened,inside,defaults,beside,alone,shaped,openings,openings_others,held,plugged,flat_plugged,antenna,crowded,presets,components,library,covers,edges").split(","):
+        {"basics": basics, "closures": clips_and_screws, "latches": latches, "notes": notes, "springs": springs, "shared": shared_closures, "names": names, "battery_names": battery_names, "recovery": recovery, "sources": sources, "batteries": battery_cases, "battery_sketches": battery_sketches, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "alone": alone, "shaped": shaped, "openings": cut_open, "openings_others": cut_others, "held": held_down, "plugged": plugged, "flat_plugged": flat_plugged, "antenna": antenna_jig, "crowded": crowded, "presets": ready_made, "components": every_component, "library": own_components, "covers": rain_covers, "edges": edged}[name]()
 except Exception:
     failures += 1
     traceback.print_exc()

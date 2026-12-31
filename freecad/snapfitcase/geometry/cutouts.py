@@ -12,21 +12,21 @@ from dataclasses import dataclass, field, replace
 import FreeCAD as App
 import Part
 
-from . import holders, plug
+from . import antenna, holders, plug
 from .screws import counted, holds, smallest_holding
 from .solids import FAR, UP, V, CaseError, block, cylinder, need, prism, round_up, shifted, turned, without
 
 OPEN, BEVELLED, WINDOW, SKIN, GRILL, PLUG = STYLES = ["Open", "Bevelled", "Window", "Thin skin", "Grill", "Slot with a soft plug"]
 HEXAGONS, GRID, BARS = PATTERNS = ["Hexagons", "Grid", "Bars"]
-CUT, POSTS, HOLD, LOOPS, RELIEF = CIRCLES = [
-    "Openings", "Mounting posts", "Posts and a hold-down bracket", "Loops for wires", "Strain relief for a cable",
+CUT, POSTS, HOLD, LOOPS, RELIEF, ANTENNA = CIRCLES = [
+    "Openings", "Mounting posts", "Posts and a hold-down bracket", "Loops for wires", "Strain relief for a cable", "Antenna jig",
 ]
 FOLLOW, ACROSS, UPWARD = WAYS = ["From circle to circle", "Sideways", "Up and down"]
 EPS = 0.01
 SHORT = 2.0  # a post in a side wall that is not longer prints without a slope below it
 SHORTEST = 1.0  # posts, unless another height is set
 NEAR = 2.0  # how far behind and in front of an opening to look for obstacles
-STANDING = {CUT: "A window frame", POSTS: "A post or window frame", HOLD: "A post", LOOPS: "A loop", RELIEF: "The strain relief"}
+STANDING = {CUT: "A window frame", POSTS: "A post or window frame", HOLD: "A post", LOOPS: "A loop", RELIEF: "The strain relief", ANTENNA: "The plastic around the antenna's screws"}
 POST = "A mounting post"
 HALF_TURN = App.Placement(V(), App.Rotation(V(1, 0, 0), 180))
 
@@ -49,6 +49,8 @@ class Params:
     held: float = 3.0  # thickness of what the bracket holds down
     wire: float = 0.0  # diameter of a wire or cable, zero for that of its circle
     way: str = FOLLOW  # of the wires
+    coil: antenna.Coil = field(default_factory=antenna.Coil)  # zero inside for the size of its circle
+    turn: float = 0.0  # of the antenna's flange, in degrees, to the left as seen from outside
     inserts: bool = True
     screw: float = 0.0  # diameter, zero for the smallest that holds
     insert_hole: float = 0.0
@@ -77,6 +79,7 @@ class Result:
     spots: list = field(default_factory=list)  # (index of a wire, placement, low corner, high corner) of what it became, small ones first
     top: float = None  # height of the posts in those frames
     bracket: Part.Shape = None  # a part to screw on, or a plug, where it goes
+    seal: Part.Shape = None  # a soft one below that
     bed: V = field(default_factory=lambda: V(0, 0, -1))  # the direction of the side that it is printed on
 
 
@@ -115,7 +118,7 @@ class Cutter:
         self.upright = abs(self.rising.z) < 0.5  # a side wall, where the upper edge of a pocket needs a slope
         # The least that may be left of a wall, or in front of a pane
         self.thinnest = max(2 * p.nozzle, 0.8) if self.upright else max(3 * p.layer, 0.6)
-        self.adds, self.cuts, self.panes, self.paths, self.screws = [], [], [], [], []
+        self.adds, self.cuts, self.panes, self.paths, self.screws, self.coils = [], [], [], [], [], []
         self.free = []  # (what it is, solid) of what nothing else may be in the way of
         self.thick = self.wall  # of the wall where the posts stand
         self.length = p.stands  # of the posts from there on
@@ -149,6 +152,9 @@ class Cutter:
             shapes = [self.flat(circle.toShape()) for circle in self.holes]
         else:
             boxes = []
+        if p.circles == ANTENNA and len(self.holes) == 1:  # as large as its flange
+            coil, f, frame = self.antenna_parts()
+            shapes = [self.flat(face) for face in self.faces] + [self.flat(turned(antenna.footprint(coil, f, 0, 1), frame))]
         if p.circles in (HOLD, RELIEF) and shapes:  # with something between them
             for other in shapes[1:]:
                 shapes[0].add(other)
@@ -168,7 +174,7 @@ class Cutter:
         for i, face in enumerate(self.faces):
             opening(face, self.thick if i in behind else self.wall)
         if self.holes:
-            {POSTS: self.posts, HOLD: self.hold, LOOPS: self.loops, RELIEF: self.relief}[p.circles]()
+            {POSTS: self.posts, HOLD: self.hold, LOOPS: self.loops, RELIEF: self.relief, ANTENNA: self.antenna}[p.circles]()
         self.look_around()
         result.wall, result.top = self.wall, self.thick + self.length if p.posts else None
         result.spots = [self.spot(i, wire) for i, wire in sorted(enumerate(self.wires), key=lambda q: q[1].BoundBox.DiagonalLength)]
@@ -440,13 +446,12 @@ class Cutter:
 
     # What holds loose parts, wires and cables
 
-    def loose(self, name, shape, f, length, flat):
+    def loose(self, shape, f, length, flat):
         """A part of its own that is held by two screws.  flat: direction of its flat side, in the wall's frame"""
         self.result.bed = self.inward.Rotation.multVec(flat)
         placement, still = self.inward * shape.Placement, shape.copy()
         still.Placement = App.Placement()
         self.result.bracket = turned(still, placement)
-        self.free.append((name, shape))
         self.screws += [(f"M{f.d:g} x {length:g} mm", "", f.insert)] * 2
 
     def hold(self):
@@ -459,7 +464,8 @@ class Cutter:
         bar = holders.bracket(self.stand, (b - a).Length, p.stands, p.held, f, p.clearance)
         middle = (a + b) / 2
         bar.Placement = holders.standing(middle.x, middle.y, along)
-        self.loose("The bracket", bar, f, f.screw_through(self.bracket_thick, deep), UP)
+        self.free.append(("The bracket", bar))
+        self.loose(bar, f, f.screw_through(self.bracket_thick, deep), UP)
 
     @property
     def level(self):
@@ -506,7 +512,49 @@ class Cutter:
         self.cuts.append(cylinder(at.x, at.y, -EPS, self.wall + EPS, max(circle.Radius, cable / 2 + p.clearance + 0.1)))
         self.free.append(("The cable", made.path))
         self.margins[at.x, at.y] = made.size + 1
-        self.loose("The clamp", made.clamp, f, made.screw, frame.Rotation.multVec(V(0, 1, 0)))
+        self.free.append(("The clamp", made.clamp))
+        self.loose(made.clamp, f, made.screw, frame.Rotation.multVec(V(0, 1, 0)))
+
+    def antenna_parts(self):
+        """(the Coil, the Fastener of its screws, the frame of the jig, which looks out of the case)"""
+        need(len(self.holes) == 1, "An antenna jig needs exactly one circle in the sketch, in its middle.")
+        p, circle = self.p, self.holes[0]
+        coil = replace(p.coil, inside=p.coil.inside or round(2 * circle.Radius, 4))
+        level = self.level * (-1 if self.level.x < 0 else 1)  # to the right in the sketch
+        along = App.Rotation(UP, -p.turn).multVec(level)
+        return coil, self.fastener(p.screw or 2.0), holders.standing(circle.Center.x, circle.Center.y, along) * HALF_TURN
+
+    def antenna(self):
+        """Outside: a rod to wind the antenna on, screwed into the wall.  Its wire comes out through a hole below it."""
+        coil, f, frame = self.antenna_parts()
+        p = self.p
+        jig = antenna.build(coil, f, p.nozzle, p.layer, p.clearance)
+        f = f.below(jig.thick)
+        distance, more = antenna.screw_distance(coil, f), f.deep + self.thinnest - self.wall
+        flange = turned(antenna.footprint(coil, f, -0.7 * self.wall, -0.02), frame)
+        if self.body.common(flange).Volume < 0.98 * flange.Volume:
+            self.warn("The antenna jig's flange is not all on a flat, closed wall. Move the circle, or turn the jig.")
+        for x in (-distance, distance):
+            at = frame.multVec(V(x, 0, 0))
+            if more > 0.01:
+                self.adds.append(self.standing(at, f.around, self.wall, more))
+            self.cuts.append(cylinder(at.x, at.y, -EPS, f.deep, f.radius))
+        at = frame.multVec(V(coil.radius, 0, 0))
+        self.cuts.append(cylinder(at.x, at.y, -EPS, self.wall + max(more, 0) + 1, antenna.wire_hole(coil)))
+        way = Part.makeCircle(antenna.wire_hole(coil), V(at.x, at.y))
+        self.gaps = [*self.gaps, Part.Face(Part.Wire(way))]
+        solid = jig.solid.copy()
+        solid.Placement = frame * App.Placement(V(0, 0, jig.gap), App.Rotation())
+        if any(_touch(other, solid) for _name, other in [("", self.body), *self.others]):
+            self.warn("The antenna jig runs into something outside. Move the circle.")
+        self.loose(solid, f, f.screw_through(jig.thick, f.deep), UP)
+        if jig.seal:
+            self.result.seal = turned(jig.seal, self.inward * frame * App.Placement(V(0, 0, 4 * p.layer), App.Rotation()))
+        self.coils.append(f"about {round_up(coil.length, 1):.0f} mm of {coil.wire:g} mm wire in the coil")
+        if coil.threaded and f.insert:
+            self.coils.append("another insert for the top end")
+        centre = self.holes[0].Center
+        self.margins[centre.x, centre.y] = distance + 2 * f.around + max(more, 0) + 1
 
     def slope_below(self, centre, radius, low, top):
         """Carries a post on a side wall, at 45 degrees."""
@@ -565,6 +613,7 @@ class Cutter:
             yield counted(count, "screw", size) + note + ("s" if note and count > 1 else "")
             if insert:
                 yield counted(count, "heat-set insert", insert)
+        yield from self.coils
 
 
 # --------------------------------------------------------------------------

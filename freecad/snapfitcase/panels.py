@@ -10,7 +10,7 @@ from PySide import QtCore, QtWidgets
 from . import joints, library, presets, rain_cover
 from .geometry.solids import CaseError
 from .openings import Openings
-from .parameters import DISTANCE, has_formula, number
+from .parameters import ANGLE, DISTANCE, has_formula, number
 from .preferences import PATH
 from .rain_cover import RainCover
 
@@ -27,7 +27,7 @@ def connect(widget, signal, action):
 
 
 def quantity_field(**properties):
-    """A field for a length, which also takes formulas."""
+    """A field for a length, or something else with another unit, which also takes formulas."""
     widget = Gui.UiLoader().createWidget("Gui::QuantitySpinBox")
     for name, value in {"unit": "mm", **properties}.items():
         widget.setProperty(name, value)
@@ -48,6 +48,8 @@ def make_field(p):
         widget.setProperty("maximum", p.most)
         return widget, "valueChanged(int)", "value"
     step = p.step or (1.0 if p.default >= 5 else 0.1)
+    if p.kind == ANGLE:
+        return quantity_field(unit="deg", minimum=-360.0, singleStep=step), "valueChanged(double)", "value"
     return quantity_field(minimum=-999.0 if p.kind == DISTANCE else 0.0, singleStep=step), "valueChanged(double)", "value"
 
 

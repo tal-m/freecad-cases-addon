@@ -66,7 +66,7 @@ def pieces(case):
         source = feature.Openings
         if feature.InUse and source.Case == case:
             body = feature.getParentGeoFeatureGroup()
-            found.append(Piece(body.Label, _lying(_own(body), source.BracketBed), soft=source.Style == openings.PLUG))
+            found.append(Piece(body.Label, _lying(_own(body), source.BracketBed), soft=openings.is_soft(feature)))
     return found, notes + proxy.printing_notes(case)
 
 

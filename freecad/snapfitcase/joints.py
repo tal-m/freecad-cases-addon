@@ -96,7 +96,7 @@ def add_moving(group, name, part, index, body1, body2):
 def add_fixed(group, part, body1, body2):
     import JointObject
 
-    joint = group.newObject("App::FeaturePython", part + "Fixed")
+    joint = group.newObject("App::FeaturePython", part.replace(" ", "") + "Fixed")
     JointObject.Joint(joint, 0)
     joint.Label = part + " fixed"
     _join(joint, body1, body2)

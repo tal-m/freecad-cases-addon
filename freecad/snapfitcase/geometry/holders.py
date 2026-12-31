@@ -17,7 +17,7 @@ from .solids import V, block, cylinder, need, x_prism, z_prism
 ROOT2 = math.sqrt(2)
 
 
-@dataclass
+@dataclass(frozen=True)
 class Fastener:
     """A screw, and the hole that it holds on to."""
 
