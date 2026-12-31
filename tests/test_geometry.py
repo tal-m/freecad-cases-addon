@@ -552,7 +552,10 @@ def faults(p, name, wire):
     return r, bad, took
 
 
-TOO_SMALL = {("small_circle", "lip_snap_thin")}  # no two places for tabs
+TOO_SMALL = {
+    ("small_circle", "lip_snap_thin"),  # no two places for tabs
+    ("small_circle", "drop_m4"),  # a latch around a 20 mm screw is wider than the wall is flat
+}
 
 
 def main():
