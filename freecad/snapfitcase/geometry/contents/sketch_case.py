@@ -92,8 +92,11 @@ def _check(drawing, p, result):
     if p.layout == STACKED and p.in_one and not p.holder and not p.ribs_only:
         need_positive(Snap_engagement=p.shell.engagement)
     if p.layout == UPRIGHT:
-        need(drawing.board and not drawing.outline, "Only a case around a board, without an outline, can hold it upright.")
+        need(drawing.board, "Only a board can stand upright: choose a sketch for it, or another layout.")
+        need(drawing.plan or not drawing.outline, "Around a board that stands upright, the outline must be on a plane that is perpendicular to the board's sketch.")
         need(p.ribs_only, "An upright board has to be one unit with the tray, and only ribs can hold it.")
+    else:
+        need(not drawing.plan, f"The outline is perpendicular to the board, so the board stands in the case: choose the layout {UPRIGHT}.")
     if p.layout == TWO_LIDS:
         need(not drawing.outline, "With a separate battery lid the case is made of two boxes, so it cannot follow an outline.")
         need(board_beside.fits_beside_lid(p.shell), "There is no room for this closure between the two lids; choose another one.")
@@ -106,7 +109,7 @@ def _check(drawing, p, result):
     need(drawing.holes, "The board sketch needs a circle for each mounting hole.")
     if len(drawing.holes) < 3:
         result.warnings.append(Note(TILT, f"The board has only {counted(len(drawing.holes), 'mounting hole')}, so it may tilt."))
-    if drawing.outline:
+    if drawing.outline and not drawing.plan:
         board = Outline(drawing.board).face
         need(board.cut(Outline(drawing.outline).face).Area < 1e-3 * board.Area, "The board must be inside the outline.")
 

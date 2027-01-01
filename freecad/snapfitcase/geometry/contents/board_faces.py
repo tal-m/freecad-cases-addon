@@ -51,7 +51,10 @@ def _around_upright(drawing, p, result):
             return _rectangle(prefix, seen, Rect(min(x), max(x), min(y), max(y)))
 
         line = lambda a, b, back=back: Part.LineSegment(*(V(q.x, q.y) for q in map(back.multVec, (a, b))))
-        lines = rectangle("Outer", outer, shell.bed, shell.roof) + rectangle("Inner", inner, 0.0, shell.total_height)
+        if out.z and result.shape:
+            lines = _shape_lines(result, back)
+        else:
+            lines = rectangle("Outer", outer, shell.bed, shell.roof) + rectangle("Inner", inner, 0.0, shell.total_height)
         if out.y:
             lines += [(f"Board_{key}", _flat(edge, back * to_case)) for key, edge in drawing.board_edges]
             lines += [(f"Hole_{h.name}", Part.Circle(_level_point(back * to_case, h), UP, h.diameter / 2)) for h in drawing.holes]
@@ -64,6 +67,12 @@ def _around_upright(drawing, p, result):
             lines.append(("Rim", line(a, b)))
         found[name] = place, lines
     return found
+
+
+def _shape_lines(result, back):
+    """The walls of a case that is not a rectangle, from above or below."""
+    both = ("Outer", result.skin.at(result.shell.side)), ("Inner", result.shape.face)
+    return [(f"{prefix}{i}", _flat(edge, back)) for prefix, face in both for i, edge in enumerate(face.OuterWire.OrderedEdges, 1)]
 
 
 def _level_point(back, hole):
@@ -92,10 +101,7 @@ def _level(place, from_below, outer, drawing, p, result):
         rects.append(("Batteries", lay.inside.turned(result.turn)))
     elif tray and straight:
         rects.append(("Tray", tray.turned(result.turn)))
-    lines = []
-    if result.shape:
-        for prefix, face in (("Outer", result.skin.at(result.shell.side)), ("Inner", result.shape.face)):
-            lines += [(f"{prefix}{i}", _flat(edge, back)) for i, edge in enumerate(face.OuterWire.OrderedEdges, 1)]
+    lines = _shape_lines(result, back) if result.shape else []
     for prefix, r in rects:
         names = ("Left", "Right", "Front", "Back")
         if from_below:

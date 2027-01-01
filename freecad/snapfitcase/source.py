@@ -24,10 +24,15 @@ class Source:
         for shape in (self.outer, *self.inner, *(edge for _name, edge in self.edges)):
             shape.Placement = placement * shape.Placement
 
+    def crosses(self, frame):
+        """Whether the planes are perpendicular."""
+        return abs((frame.inverse() * self.frame).Rotation.multVec(UP).z) < 1e-6
+
     def move_into(self, frame):
         """As seen in another frame, flat onto its plane."""
         change = frame.inverse() * self.frame
-        need(abs(change.Rotation.multVec(UP).z) >= 1 - 1e-7, "The outline and the board must be drawn on parallel planes.")
+        text = "The outline and the board must be drawn on parallel planes, or on perpendicular ones for a board that stands upright."
+        need(abs(change.Rotation.multVec(UP).z) >= 1 - 1e-7, text)
         change.Base.z = 0
         self.move(change)
         self.frame = frame

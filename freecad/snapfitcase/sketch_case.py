@@ -18,7 +18,7 @@ from .geometry.closures.kinds import (
     BOTTOM, CLIPS, CLOSURES, COVER, CURVED, DRAW, HINGED, INSIDE_SNAP, LATCHES, LIDLESS, OPEN, PINS, PLACED, SCREWED, SCREWS, SCREWS_INSIDE, SCREWS_OUTSIDE,
     SIDE, SLIDING, SLOTS_INSIDE, SNAP,
 )
-from .geometry.contents import board_shape, sketch_case
+from .geometry.contents import board_shape, sketch_case, upright
 from .geometry.contents.batteries import BatteryParams
 from .geometry.contents.boards import (
     ALONE, IN_ONE, LAYOUTS, LYING, NUT_BELOW, ONE_LID, ROUTES, STACKED, TWO_LIDS, UPRIGHT, Blocked, BoardParams, Drawing, Hole,
@@ -67,7 +67,8 @@ LAYOUT = [
     ),
     Parameter(
         "UpperEnd", KIND, [ANY, "Right", "Left", "Back", "Front"], "Upper end",
-        "Which side of the board, as seen in its sketch, is at the top of an upright case. Automatic: one of the short sides",
+        "Which side of the board, as seen in its sketch, is at the top of an upright case. Automatic: one of the short sides, "
+        "or with an outline the one on the side that its sketch faces",
     ),
     Parameter(
         "BatterySide", KIND, [ANY, "Right", "Left", "Back", "Front"], "Batteries at the",
@@ -148,6 +149,7 @@ class SketchCase(CellCase, ShellCase):
         "Outline": (
             "Outline", "automatic",
             "Sketch, flat face or closed edges with the inside of the walls, which the case then follows. "
+            "If it is perpendicular to the board, the board and batteries stand upright in the case. "
             "If it is not set, the case is as large as its contents need",
         ),
         "Board": (
@@ -236,7 +238,9 @@ class SketchCase(CellCase, ShellCase):
     def unsuitable(self, obj):
         found = set(obj.Unsuitable)
         if obj.Board:
-            found |= {LYING, *((UPRIGHT,) if obj.Outline else ())}
+            found.add(LYING)
+            if obj.Outline:  # the sketches tell whether the board stands in it
+                found |= {STACKED, ALONE, ONE_LID} if self.stands(obj) else {UPRIGHT}
         else:
             found.add(UPRIGHT)
             found |= {ONE_LID, TWO_LIDS} if obj.Outline else {STACKED, ALONE, ONE_LID, TWO_LIDS}
@@ -252,6 +256,14 @@ class SketchCase(CellCase, ShellCase):
             elif not self.sealable(obj):
                 found.add(IN_LID)
         return found
+
+    def stands(self, obj):
+        """Whether the outline is perpendicular to the board."""
+        try:
+            outline, board = (source.read(link, False) for link in (obj.Outline, obj.Board))
+        except CaseError:
+            return False  # the panel will tell what is wrong
+        return outline.crosses(board.frame)
 
     def uses(self, obj, part):
         if part == "Tray":
@@ -286,6 +298,8 @@ class SketchCase(CellCase, ShellCase):
             obj.Layout = STACKED
         elif name == "Layout":
             self.fit_choices(obj)
+        if name in ("Board", "Outline") and obj.Board and obj.Outline and self.stands(obj) != (obj.Layout == UPRIGHT):
+            obj.Layout = STACKED if obj.Layout == UPRIGHT else UPRIGHT
 
     def onDocumentRestored(self, obj):
         super().onDocumentRestored(obj)
@@ -343,7 +357,8 @@ class SketchCase(CellCase, ShellCase):
             "LidScrewPlaces": lid["LidScrewPlaces"] or two_lids and obj.BatteryLidType in PLACED,
             "Tray": stacked,
             "Board": board or held,  # for the inserts
-            **dict.fromkeys(("BoardThickness", "BoardToBottom", "BoardToTray", "BoardScrewDiameter", "BoardScrewLength"), board),
+            **dict.fromkeys(("BoardThickness", "BoardToTray", "BoardScrewDiameter", "BoardScrewLength"), board),
+            "BoardToBottom": board and not (obj.Outline and obj.Layout == UPRIGHT),  # the sketches tell
             **dict.fromkeys(("BoardScrews", "SpacerDiameter"), board and stacked),
             "WireDiameter": self.has_channels(obj),
             "WireHole": self.has_channels(obj) and lying and not obj.Outline,
@@ -401,20 +416,24 @@ class SketchCase(CellCase, ShellCase):
     def drawing(self, obj):
         """(Drawing, frame that it is in or None without a sketch, warnings)"""
         outline, board = (source.read(link, obj.Reversed) if link else None for link in (obj.Outline, obj.Board))
+        stands = outline and board and outline.crosses(board.frame)
+        if stands:
+            outline = source.read(obj.Outline, False)  # its direction is that in which the case opens; only the board turns over
         first = board or outline
         if not first:
             return Drawing(), None, []
         same, warnings = obj.Outline == obj.Board, []
         if same:
             _find_board(board)
-        elif outline and board:
+        elif outline and board and not stands:
             outline.move_into(board.frame)
         # What the case follows may be drawn at an angle; the origin stays where it is.
-        turn = board_shape.upright((outline or board).outer)
+        flat = [board] if stands else [q for q in (outline, board) if q]
+        turn = board_shape.upright(flat[0].outer)
         frame = first.frame * turn.inverse()
-        for found in filter(None, (outline, board)):
+        for found in flat:
             found.move(turn)
-        result = Drawing()
+        result = Drawing(plan=frame.inverse() * outline.frame if stands else None)
         if outline:
             result.outline, result.outline_edges = outline.outer, outline.along_outer()
             if outline.inner and not same:
@@ -443,7 +462,10 @@ class SketchCase(CellCase, ShellCase):
     def execute(self, obj):
         drawing, frame, warnings = self.drawing(obj)
         # Known even if the case cannot be built, so that the panel tells what can be chosen instead.
-        shape = Outline(drawing.outline) if drawing.outline else drawing.board and board_shape.shape_of(drawing.board)
+        if drawing.outline:
+            shape = upright.hollow_around(drawing, self.params(obj).up, None) or Outline(drawing.outline)
+        else:
+            shape = drawing.board and board_shape.shape_of(drawing.board)
         self.find_unsuitable(obj, shape)
         try:
             params, result = self.compute(obj, drawing)

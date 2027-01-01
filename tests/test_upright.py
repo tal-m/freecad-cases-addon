@@ -3,6 +3,7 @@
 
 import time
 
+import FreeCAD as App
 import Part
 from helpers import UP, V, chosen, common, in_motion, moved, overhang, run_checks, started, turn
 from test_battery import params
@@ -21,6 +22,33 @@ def opening(out, at, wide, low, high, deep):
     """In a side wall: at = the outside of the wall, and the middle along it"""
     along = UP.cross(out)
     return bo.Blocked(at - along * (wide / 2) + UP * low, at + along * (wide / 2) + UP * high - out * deep, out)
+
+
+def around(*points, circle=0.0, turn=0.0, off=0.0):
+    """An outline that is perpendicular to TALL, seen from above with the board in front: its points from the middle of the board's width, and from its lower side."""
+    wire = Part.Wire(Part.makeCircle(circle, V(0, 13, 0))) if circle else Part.makePolygon([V(*q) for q in points + points[:1]])
+    wire.rotate(V(0, 13, 0), UP, turn)
+    return wire, App.Placement(V(37 + off, 7, 0), App.Rotation(V(-1, 0, 0), UP, ACROSS, "ZXY"))
+
+
+def box(x0, x1, y0, y1, **more):
+    return around((x0, y0), (x1, y0), (x1, y1), (x0, y1), **more)
+
+
+# Those inside an outline, which is the last of their parameters
+IN_BOX, TAPERED = box(-32, 32, -12, 40), around((-36, -12), (36, -12), (36, 20), (15, 48), (-15, 48), (-36, 20))
+OUTLINED = {
+    "in_box": (TALL, "AA", 2, USUAL, dict(plan=IN_BOX, **GRIP)),
+    "in_round": (TALL, "AA", 2, dict(gasket=1.6), dict(plan=around(circle=40), **LOOSE)),
+    "in_taper": (TALL, "AA", 2, dict(gasket=1.6, hinge_side=1, **USUAL), dict(plan=TAPERED, **GRIP)),
+    "in_taper_front": (TALL, "AA", 2, USUAL, dict(plan=TAPERED, up="Front", **LOOSE)),
+    "in_slant": (TALL, "AA", 2, USUAL, dict(plan=box(-46, 46, -22, 48, turn=20), **GRIP)),
+    "in_bend": (TALL, "AA", 2, {}, dict(plan=around((-32, -12), (60, -12), (60, 5), (32, 5), (32, 60), (-32, 60)), **LOOSE)),
+    "in_tight": (TALL, "AA", 2, USUAL, dict(plan=box(-28.5, 28.5, -5, 31.5), **GRIP)),
+    "in_wide": (TALL, "AA", 2, SCREWS, dict(plan=box(-60, 40, -25, 50), **GRIP)),
+    "in_box_slide": (TALL, "AA", 2, dict(closure=kinds.SLIDE_SNAP), dict(plan=IN_BOX, **GRIP)),
+    "in_box_opening": (TALL, "AA", 2, {}, dict(plan=IN_BOX, blocked=(opening(ACROSS, V(-44, 42, 0), 12, 20, 30, 2.0),), **LOOSE)),
+}
 
 
 # name: (board, battery type, number of batteries, shell, other parameters)
@@ -54,14 +82,18 @@ VARIANTS = {
     "beside_opening": (TALL, "AA", 2, {}, dict(blocked=(opening(V(-1, 0, 0), V(-64, 12, 0), 8, 20, 30, 2.0),), **GRIP)),
     "beside_plug": (TALL, "AA", 2, {}, dict(blocked=(opening(V(0, 1, 0), V(-37, 33, 0), 8, 20, 30, 8.0),), **LOOSE)),
 }
-WARNED = {"small_board": "raised", "big_cell": "beyond the board", "low": "turn past", "too_low": "guide the board", "high": "hard to pull", "cover": "hard to pull", "slide": "hard to pull", "open": "Without a lid", "beside_plug": "slide in"}
+VARIANTS |= OUTLINED
+WARNED = {"in_box_slide": "hard to pull", "small_board": "raised", "big_cell": "beyond the board", "low": "turn past", "too_low": "guide the board", "high": "hard to pull", "cover": "hard to pull", "slide": "hard to pull", "open": "Without a lid", "beside_plug": "slide in"}
 
 
 def check(name):
     (outline, holes), kind, count, sh, other = VARIANTS[name]
-    began = time.time()
+    began, other = time.time(), dict(other)
+    wire, place = other.pop("plan", (None, None))
+    d = drawn(outline, holes, wire)
+    d.plan = place
     p = bo.BoardParams(cells=params(kind, count=count), shell=shell(**sh), layout=bo.UPRIGHT, **other)
-    r = sketch_case.build(drawn(outline, holes), p)
+    r = sketch_case.build(d, p)
     took, bad = time.time() - began, []
 
     def expect(ok, text):
@@ -94,8 +126,19 @@ def check(name):
         expect(all(common(moved(s, UP * height), r.base) < 0.02 for _n, s in parts[1:]), f"the board or batteries jam when lifted {height:g} mm")
     # The batteries cannot fall out of the tray.
     lay = r.layout
-    gap = r.inside.y1 - max(r.turn.multVec(V(0, y, lay.axis + p.cells.diameter / 2)).y for y in lay.ys)
-    expect(0.05 < gap < p.cells.diameter / 2, f"{gap:.1f} mm between the batteries and the wall")
+    if wire:
+        cells = Part.makeCompound([s for s in r.contents.Solids if s.Volume > 5000])
+        for y in lay.ys:
+            a = r.turn.multVec(V(0, y, lay.axis))
+            one = Part.makeCompound([s for s in cells.Solids if abs(s.CenterOfMass.x - a.x) < 1 and s.CenterOfMass.y > 5])
+            expect(common(moved(one, ACROSS * (p.cells.diameter / 2)), r.base) > 0.5, "a battery can leave the tray")
+        xs = [q.x for q in r.room.face.OuterWire.discretize(200)]
+        seen = Part.Wire(Part.sortEdges([e.copy() for _n, e in r.sides])[0]).BoundBox
+        expect(abs(min(xs) - r.inside.x0) < 0.1 and abs(seen.XMin - r.inside.x0) + abs(seen.YMax - r.inside.y1) < 1e-4, "the outline has moved")
+        expect(name != "in_box" or near_all((r.inside.x0, r.inside.x1, r.inside.y0, r.inside.y1), (-69, -5, -12, 40)), f"the hollow is at {r.inside}")
+    else:
+        gap = r.inside.y1 - max(r.turn.multVec(V(0, y, lay.axis + p.cells.diameter / 2)).y for y in lay.ys)
+        expect(0.05 < gap < p.cells.diameter / 2, f"{gap:.1f} mm between the batteries and the wall")
     touches = [
         (n, step)
         for step in ((1, 4, 10, 20, 35, 60, 85) if p.shell.hinged else (0.5, 3, 12)) if lidded and not p.shell.sideways
@@ -139,18 +182,28 @@ def check(name):
     if name == "beside_opening":
         clear = Part.makeBox(5, 8 - 0.02, 10, V(r.inside.x0 + 0.01, 8.01, 20))
         expect(common(clear, r.base) < 1e-3, "a channel is behind the opening")
+    if name == "in_tight":
+        expect(out < 14, f"it stands out {out:.1f} mm, although the lid needs room")
+    if name == "in_box_opening":
+        expect(common(Part.makeBox(11.9, 9, 9.9, V(-50, r.inside.y1 - 9.05, 20)), r.base) < 1e-3, "a rib is behind the opening")
     told = WARNED.get(name)
     expect(any(told in w for w in r.warnings) if told else not r.warnings, "another note is expected" if told else "should need no notes")
     print(f"{'FAIL' if bad else 'ok  '} {name} {' x '.join(f'{v:.1f}' for v in r.size)} out {out:.1f} {took:.1f}+{time.time() - began - took:.1f}s {'; '.join(bad)} {r.hardware} {r.warnings or ''}")
     return not bad
 
 
-def refused(text, **changes):
+def near_all(some, others):
+    return max(abs(a - b) for a, b in zip(some, others)) < 1e-4
+
+
+def refused(text, plan=(None, None), **changes):
     """What is not possible, and says so"""
     def run():
-        p = bo.BoardParams(cells=params("AA", count=2), shell=shell(), layout=bo.UPRIGHT, **{**LOOSE, **changes})
+        d = drawn(*TALL, plan[0])
+        d.plan = plan[1]
+        p = bo.BoardParams(cells=params("AA", count=2), shell=shell(), **{"layout": bo.UPRIGHT, **LOOSE, **changes})
         try:
-            sketch_case.build(drawn(*TALL), p)
+            sketch_case.build(d, p)
         except sketch_case.CaseError as exc:
             print("ok  " if text in str(exc) else "FAIL", exc)
             return text in str(exc)
@@ -161,5 +214,12 @@ def refused(text, **changes):
 
 
 if started(__file__):
-    refusals = {"snaps": refused("only ribs", squeeze=None), "posts": refused("one unit", route=bo.POSTS)}
+    refusals = {
+        "snaps": refused("only ribs", squeeze=None), "posts": refused("one unit", route=bo.POSTS),
+        "aside": refused("mm to the left", plan=box(-32, 32, -12, 40, off=12)),
+        "small": refused("along the board", plan=box(-26, 26, -12, 30)),
+        "parallel": refused("perpendicular", plan=(IN_BOX[0], None)),
+        "other_end": refused("Upper end cannot be Left", plan=IN_BOX, up="Left"),
+        "flat": refused("Stacked, upright", plan=IN_BOX, layout=bo.STACKED, squeeze=None),
+    }
     run_checks([(name, refusals.get(name) or (lambda name=name: check(name))) for name in chosen("VARIANTS", [*VARIANTS, *refusals])])

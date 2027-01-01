@@ -1183,8 +1183,78 @@ def upright():
     become(Layout=boards.STACKED)
     expect((case.TrayHeldBy, case.BoardScrews) == (usual, boards.POSTS), f"and back to what was chosen: {case.TrayHeldBy}, {case.BoardScrews}")
     case.Layout, case.Outline = boards.UPRIGHT, rectangle(doc, 120, 120)
+    expect(case.Layout == boards.STACKED and boards.UPRIGHT in case.Proxy.unsuitable(case), "it lies in an outline that is parallel to the board")
+    App.closeDocument(doc.Name)
+
+
+def standing():
+    """A board in an outline that is perpendicular to it"""
+    doc = App.newDocument("Standing")
+    doc.UndoMode = 1
+    sk = board_sketch(doc, 50, 70)
+    doc.recompute()
+    middle = sk.Shape.BoundBox.Center
+    plan = doc.addObject("Sketcher::SketchObject", "Plan")
+    corners = [V(-36, -50), V(36, -50), V(36, 15), V(-36, 15)]
+    for a, b in zip(corners, corners[1:] + corners[:1]):
+        plan.addGeometry(Part.LineSegment(a, b))
+    plan.Placement = App.Placement(V(middle.x, 0, 0), App.Rotation(V(1, 0, 0), 90))  # on the XZ plane, looking to -Y; its Y is the board's Z
+    doc.recompute()
+    case = plain_case(doc, sk)
     arrange.update(doc)
-    expect(not case.isValid() and "without an outline" in case.getStatusString() and boards.UPRIGHT in case.Proxy.unsuitable(case), f"refused: {case.getStatusString()}")
+
+    def check(text, up, boards_side):
+        """boards_side: 1 if the batteries are at the positive side of the board's sketch"""
+        arrange.update(doc)
+        lost = [f"{o.Name}: {o.getStatusString()}" for o in doc.Objects if not o.isValid()]
+        box, hollow = doc.Contents.Shape.Solids[0].BoundBox, plan.Shape.BoundBox
+        ends = [case_part.transformed(case.Frame.toMatrix()).BoundBox for case_part in (case.BaseShape, case.LidShape)]
+        there = near(ends[0].XMin, hollow.XMin - case.SideWallThickness.Value) and near(ends[0].XMax, hollow.XMax + case.SideWallThickness.Value)
+        opens = (ends[1].Center.y - ends[0].Center.y) * up > 20
+        sides = near(box.ZMax if boards_side > 0 else -box.ZMin, 1.6) and near(box.ZMin if boards_side > 0 else box.ZMax, 0)
+        expect(not lost and case.Layout == boards.UPRIGHT and there and opens and sides and doc.CaseAssembly.solve() == 0,
+               f"{text}: {lost or ''} {case.Layout}, walls {there}, opens {opens}, side {sides} {box} {case.Size} {case.Notes}")
+
+    doc.openTransaction("Outline")
+    case.Outline = plan
+    doc.commitTransaction()
+    expect(case.Layout == boards.UPRIGHT, "the layout follows from the sketches")
+    doc.undo()
+    expect(not case.Outline and case.Layout == boards.STACKED, f"undone: {case.Layout}")
+    doc.redo()
+    expect(case.Outline and case.Layout == boards.UPRIGHT, f"redone: {case.Layout}")
+    plan_up = -1
+    case.Reversed = True
+    check("the batteries on the side where the outline has room", plan_up, -1)
+    shown, greyed = case.Proxy.shown(case), case.Proxy.unsuitable(case)
+    expect(not shown["BoardToBottom"] and boards.STACKED in greyed and boards.UPRIGHT not in greyed, f"what the panel offers: {greyed}")
+    mark = build_on(doc.Base, "Inner_g1")
+    case.UpperEnd = "Back"  # of the board seen from the other side: that is at -Y
+    check("the same end, by name", plan_up, -1)
+    case.UpperEnd = "Front"
+    check("the other end", 1, -1)
+    case.UpperEnd = "Automatic"
+    arrange.update(doc)
+    port = presets.create(doc.FrontPlane, "", "USB-C socket")
+    arrange.update(doc)
+    expect(port.isValid() and {"Board_g1", "InnerLeft"} <= set(doc.FrontOutline.LineNames) and "Inner1" in doc.TopOutline.LineNames, f"an opening: {port.Notes} {port.getStatusString()}")
+    case.BatteryCount = 1
+    check("fewer batteries", plan_up, -1)
+    expect(named(mark[0].Shape, "Inner_g1") == mark[1].AttachmentSupport[0][1][0], "a sketch on a wall stays there")
+    path = os.path.join(tempfile.mkdtemp(), "standing.FCStd")
+    doc.saveAs(path)
+    App.closeDocument(doc.Name)
+    doc = App.openDocument(path)
+    case, plan = doc.SketchCase, doc.Plan
+    case.BatteryCount = 2
+    check("after reopening", plan_up, -1)
+    plan.Placement = App.Placement(plan.Placement.Base, App.Rotation(V(1, 0, 0), 60))
+    arrange.update(doc)
+    expect(not case.isValid() and "parallel planes" in case.getStatusString(), f"neither: {case.getStatusString()}")
+    case.Outline = None
+    arrange.update(doc)
+    expect(case.isValid() and case.Layout == boards.UPRIGHT, f"and without the outline: {case.Size}")
+    App.closeDocument(doc.Name)
 
 
 def shaped():
@@ -2190,4 +2260,4 @@ def face_at(obj, normal, wanted):
 
 
 if started(__file__):
-    run_parts({"basics": basics, "closures": clips_and_screws, "latches": latches, "notes": notes, "keys": panel_keys, "springs": springs, "shared": shared_closures, "names": names, "battery_names": battery_names, "recovery": recovery, "older_file": older_file, "usual": usual_closure, "sources": sources, "batteries": battery_cases, "battery_sketches": battery_sketches, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "alone": alone, "upright": upright, "shaped": shaped, "openings": cut_open, "openings_others": cut_others, "held": held_down, "plugged": plugged, "flat_plugged": flat_plugged, "antenna": antenna_jig, "holders": held_components, "crowded": crowded, "presets": ready_made, "components": every_component, "library": own_components, "covers": rain_covers, "edges": edged, "notched": notched, "limits": limits})
+    run_parts({"basics": basics, "closures": clips_and_screws, "latches": latches, "notes": notes, "keys": panel_keys, "springs": springs, "shared": shared_closures, "names": names, "battery_names": battery_names, "recovery": recovery, "older_file": older_file, "usual": usual_closure, "sources": sources, "batteries": battery_cases, "battery_sketches": battery_sketches, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "alone": alone, "upright": upright, "standing": standing, "shaped": shaped, "openings": cut_open, "openings_others": cut_others, "held": held_down, "plugged": plugged, "flat_plugged": flat_plugged, "antenna": antenna_jig, "holders": held_components, "crowded": crowded, "presets": ready_made, "components": every_component, "library": own_components, "covers": rain_covers, "edges": edged, "notched": notched, "limits": limits})

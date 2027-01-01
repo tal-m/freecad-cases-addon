@@ -160,12 +160,17 @@ There is one kind of case object, `SketchCase`, with an optional outline, an opt
 
 - Board and tray are laid out as for a flat case (`tray_place`), and then turned. `BoardResult.unit` is that flat unit, and `stand` is where the case is in the drawing's frame, so
   that the board stays on its sketch. In the case's own frame the front wall faces the board, and X = 0, Y = 0 is the sketch's origin.
-- The unit is one piece (the board's screws go into the tray, or through it into nuts), and only ribs hold it. There has to be a board, and no outline.
+- The unit is one piece (the board's screws go into the tray, or through it into nuts), and only ribs hold it. There has to be a board.
+- An outline has to be perpendicular to the board, and to two of its sides. `Drawing.plan` is its plane. Choosing such sketches changes the layout to this one, and back for parallel ones.
+  The outline's normal is up, unless *Upper end* is the opposite side. The case follows it exactly; it is not made larger for anything.
+- In an outline the channels are where its walls are closest to each other at the tray's floor, and are filled up to a slanted or round wall. It is an error if the board, screws, tray or batteries are not
+  inside it; the text says how to move the board, if it fits elsewhere.
 - The tray's floor is as wide as the case, and its edges run in channels up to the rim. Above the rim it is narrower, for the lid. A channel stops at an opening and starts again with a slope above it.
 - The unit stands on the bottom with the tray's edge. The lid's top, or pads below it, end 0.3 mm above.
 - The split is 15 mm below the unit's upper end, or as asked for, but at least 10 mm above the floor. Less than 5 mm to take hold of gives a note.
 - A hinged lid gets room to turn past the unit on the side opposite the hinge. Only what the add-on knows counts: the board, screws, spacers, tray and batteries.
-- The back wall is close to the batteries, also in a case that is made larger, so that they cannot leave the tray.
+  In an outline there is no more room, so the unit stands out by 10, 5 or 0 mm instead, whichever is the first that the lid does not touch.
+- The back wall is close to the batteries, also in a case that is made larger, so that they cannot leave the tray. If it is more than 3 mm away, there are ribs on it behind each standing battery, or two behind lying ones.
 
 ## 6. Closures
 

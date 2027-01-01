@@ -43,13 +43,16 @@ class Hole:
 
 @dataclass
 class Drawing:
-    """What a case is built around, in the XY plane: an outline, a board, or a board inside an outline.  Or nothing, around batteries."""
+    """What a case is built around, in the XY plane: an outline, a board, or a board inside an outline.  Or nothing, around batteries.
+
+    An outline that is perpendicular to the board is in a plane of its own."""
 
     outline: Part.Wire = None  # of the hollow; None for one that follows from the contents
     board: Part.Wire = None  # its edge, with the free space beside it
     holes: list = field(default_factory=list)  # in the board
     outline_edges: list = field(default_factory=list)  # [(name, edge)], for names and the lines to refer to
     board_edges: list = field(default_factory=list)
+    plan: App.Placement = None  # where the outline's plane is, if it is perpendicular to the board
 
     @property
     def shape(self):
@@ -63,7 +66,8 @@ class Drawing:
     @property
     def middle(self):
         """Which the places of batteries are measured from."""
-        return rect_around(self.shape).centre if self.shape else V()
+        shape = self.board if self.plan else self.shape
+        return rect_around(shape).centre if shape else V()
 
 
 @dataclass

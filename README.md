@@ -409,7 +409,18 @@ To change the batteries, take the whole unit out.
   see the board from its edge, and in *Front* and *Back* its outline and holes. A connector from the library is turned to the board.
 - With a hinged lid, keep tall parts on the front side of the board below the base's rim, or check that the lid passes them: it only knows the board, its screws and the batteries.
 
-It needs a board and has no outline of its own, so the case is always a rectangle. *Total length* is along its front, and *Total width* from front to back.
+It needs a board. Without an outline the case is a rectangle, as small as possible. *Total length* is along its front, and *Total width* from front to back.
+
+![In a round outline and a tapered one: the combo going in, from above, and the base](docs/upright-outline.png)
+
+**For another shape**, such as a tube, draw the **Outline** on a plane that is *perpendicular* to the board's sketch: it is the inside of the walls, seen from above.
+The layout then changes to *Stacked, upright* by itself.
+
+- The two sketches tell where the board stands in the case, so *Board to bottom*, *Total length* and *Total width* are not used. If the unit does not fit there, the error says how far to move the board, or how much room it needs.
+- The case opens toward the side that the outline's sketch faces; **Upper end** can turn that around. *Bottom of the case on the other side* puts the batteries on the other side of the board.
+- Two sides of the board have to be perpendicular to the outline's plane. The walls can have any direction, and can be round. The tray becomes as wide as the outline is there.
+- If the back wall is more than 3 mm from the batteries, ribs on it keep them in the tray.
+- The outline stays as it is, so if a hinged lid has no room to turn past the unit, that stands out less than 15 mm.
 
 ### Which way up, and closures
 

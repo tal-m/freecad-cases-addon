@@ -406,6 +406,23 @@ def board_cases():
     expect(case.isValid() and choices == ["Ribs, loose", "Ribs, friction"] == case.getEnumerationsOfProperty("TrayHeldBy") and field("UpperEnd").isVisible() and not field("TraySize").isVisible(), f"upright: {choices} {case.Size}")
     expect(field("TrayHeldBy").currentText() == case.TrayHeldBy, "the panel shows what is chosen now")
     shot("upright", "viewIsometric")
+    plan, box, v = doc.addObject("Sketcher::SketchObject", "Plan"), case.Board[0].Shape.BoundBox, App.Vector
+    plan.addGeometry(Part.Circle(v(0, 15, 0), v(0, 0, 1), 60))
+    plan.Placement = App.Placement(box.Center, App.Rotation(v(0, 1, 0), v(0, 0, 1), v(1, 0, 0), "ZXY"))  # perpendicular to the board
+    field("Layout").setCurrentText("Stacked")
+    settle()
+    Gui.Selection.clearSelection()
+    Gui.Selection.addSelection(plan)
+    field("UseOutline").click()
+    settle()
+    layouts = field("Layout")
+    offered = [layouts.itemText(i) for i in range(layouts.count()) if layouts.model().item(i).isEnabled()]
+    expect(case.isValid() and layouts.currentText() == case.Layout == "Stacked, upright" and offered == ["Stacked, upright"], f"upright in a round outline: {offered} {case.Size} {case.getStatusString()}")
+    expect(not field("BoardToBottom").isVisible() and not field("CaseLength").isEnabled(), "what the sketches tell is not asked for")
+    shot("upright_round", "viewIsometric")
+    field("ClearOutline").click()
+    settle()
+    expect(case.isValid() and case.Layout == "Stacked, upright", f"and without the outline: {case.Size}")
     field("Layout").setCurrentText("Stacked")
     settle()
     expect(field("TrayHeldBy").currentText() == case.TrayHeldBy == "Snaps", f"and back: {case.TrayHeldBy}")
