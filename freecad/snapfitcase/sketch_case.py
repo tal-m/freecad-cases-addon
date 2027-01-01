@@ -259,16 +259,23 @@ class SketchCase(CellCase, ShellCase):
         if name == "Board" and obj.Board and obj.Layout == LYING:
             obj.Layout = STACKED
         elif name == "Layout":
-            # Without a tray there is nothing for the tabs to go through.
-            now, before = obj.Connections, obj.UsualConnections
-            choices = CONNECTIONS[1:] if obj.Layout in (ONE_LID, TWO_LIDS) else CONNECTIONS
-            obj.Connections = choices
-            if now not in choices:
-                obj.Connections, obj.UsualConnections = CHANNELS, now
-            elif before in choices and now == CHANNELS:  # as it was before a layout that had no such choice
-                obj.Connections, obj.UsualConnections = before, ""
-            else:
-                obj.Connections = now
+            self.fit_connections(obj)
+
+    def onDocumentRestored(self, obj):
+        super().onDocumentRestored(obj)
+        self.fit_connections(obj)  # that has brought back all of the choices
+
+    def fit_connections(self, obj):
+        """Offer only those that the layout can have: without a tray there is nothing for the tabs to go through."""
+        now, before = obj.Connections, obj.UsualConnections
+        choices = CONNECTIONS[1:] if obj.Layout in (ONE_LID, TWO_LIDS) else CONNECTIONS
+        obj.Connections = choices
+        if now not in choices:
+            obj.Connections, obj.UsualConnections = CHANNELS, now
+        elif before in choices and now == CHANNELS:  # as it was before a layout that had no such choice
+            obj.Connections, obj.UsualConnections = before, ""
+        else:
+            obj.Connections = now
 
     def has_channels(self, obj):
         """Whether wires run inside to the board."""

@@ -21,7 +21,7 @@ Developed and tested with FreeCAD 26.3.
 
 ![Snap tabs and separate clips](docs/sections.png)
 
-![Hooks and latches](docs/latch.png)
+![Hinge and latches](docs/latch.png)
 
 ![Flat latch style](docs/latch-flat.png)
 
@@ -111,10 +111,10 @@ Those for a board and batteries are [below](#boards-and-batteries).
 | Tab, clip or hook width, spacing | Narrower tabs are used automatically on tight curves |
 | Snap engagement | How far a snap or latch flexes to close; more holds harder. Follows the nozzle by default |
 | Hinge side | *With a hinge:* 0 puts the hinge on the longest suitable side, 1 on the next, and so on |
-| Hinge style | *With a hinge:* hooks, tabs on the lid that go into slots behind it or inside the wall, or screws. *Slots inside* is greyed out with an inside snap if the case is so shallow that the snap would probably break |
+| Hinge style | *With a hinge:* tabs on the lid that go into slots behind it (default), hooks, screws, or slots inside the wall. *Slots inside* is greyed out with an inside snap if the case is so shallow that the snap would probably break |
 | Number of fasteners | Tabs, snaps, clips, latches, spring catches or screws that hold the lid, without the hinges. 0 for automatic: one latch or outside spring catch, two screws opposite a hinge, four or more around a lid, and tabs by their spacing. If there is no room for all, a note says how many there are |
-| Latch style | *Hooks and latches:* *Flat* (default) is level with its mounts; *Pull lip* is a little shorter and sticks out for an easy grip; *Draw latch* pulls the lid down with a lever and a ring, see [below](#draw-latches) |
-| Turn latches over | *Hooks and latches:* latches are opened at their lower end; turned over, at their upper end |
+| Latch style | *Hinge and latches:* *Flat* (default) is level with its mounts; *Pull lip* is a little shorter and sticks out for an easy grip; *Draw latch* pulls the lid down with a lever and a ring, see [below](#draw-latches) |
+| Turn latches over | *Hinge and latches:* latches are opened at their lower end; turned over, at their upper end |
 | Screw diameter, length | *Latches, or a hinge on screws:* length is without the head, and sets the width of latches and hinges. M2 x 12 by default |
 | Nut clearance | *Latches, or a hinge on screws:* gap per side around the nuts. Follows the fit clearance by default |
 | Teardrop holes | *Latches, or a hinge on screws:* screw holes come to a 45 degree point in each part's printing direction, and nut pockets have a corner there. Turn off for short bridges instead |
@@ -127,9 +127,9 @@ The same for every kind of case.
 
 | Closure | Notes | Sides it needs |
 |---|---|---|
+| Hinge and latches | The default; see [below](#hinge-and-latches) | A flat place for the hinge |
 | Snap tabs | On a skirt of the lid around the outside of the base, all around | Any |
 | Separate clips | They slide on, and clamp harder | Any |
-| Hooks and latches | See [below](#hooks-and-latches) | A flat place for the hinge |
 | Hinge and spring catch | A straight spring in a housing on the outside | A flat place for the hinge |
 | Hinge and inside snap | Snap tabs inside the wall, which is about 3 mm thicker there | Straight ones for the hinge and, at least 17 mm long, opposite |
 | Hinge and inside spring catch | A V-shaped spring; push its pad in to open. The wall is about 5 mm thicker there | The same |
@@ -184,9 +184,9 @@ The same page can turn off common warnings by kind, such as that a board with tw
 sealing lip is short. That applies to all cases, from their next recompute on. The panel shows each warning on its own, apart
 from errors that keep the case from being built.
 
-## Hooks and latches
+## Hinge and latches
 
-The back of the lid tilts in under ledges on the base; the front is held by latches. The lid
+Tabs or hooks at the back of the lid tilt into slots or under ledges on the base; the front is held by latches. The lid
 comes off completely when opened, unless the hinge is one on screws.
 
 Each latch needs **two screws and two nuts**: the latch turns on the one in the lid and clicks
@@ -213,9 +213,10 @@ other styles.
 
 ![A hinge on screws: closed, open, and on a battery case](docs/hinge-screws.png)
 
-- **Hooks** go under ledges on the base. **Slots** stand behind the lid, take tabs on the lid and
-  stick out less. Slots need a little room: as the lid opens, its back wall tips up to 2 mm into the
-  case near the split, so leave that free behind tall contents.
+- **Slots** (default) stand behind the lid and take tabs on it. They need a little room inside: as the lid opens, its back wall tips
+  up to 2 mm into the case near the split, so leave that free behind tall contents.
+- **Hooks** go under ledges on the base. They stick out about 2 mm more, but reach deeper, the lid opens further and stays clear of the
+  inside, and a straight spring catch bends less with them.
 - **Screws:** the lid turns on a screw and nut in each hinge, and stays on. It opens until it lies flat
   behind the case if it is not higher than the base, and otherwise until its edge reaches the table. The
   screws are the same size as those of the latches. Tighten them only until snug.
@@ -544,10 +545,13 @@ click **Openings**, set *Circles are* to *Antenna jig*, and enter the *Frequency
 - A hole in the case for the wire, which comes up through the flange into the start of the groove.
 - Holes for two screws beside it, which go in from outside into heat-set inserts or straight into the plastic. They are closed inside; where the wall
   is too thin for them, it gets thicker around each. *Turned by* turns the flange around the circle, seen from outside.
-- A **seal** below the flange, to print in TPU. It is drawn as printed; the screws squeeze it to half of that. Without rain, leave it out.
+- A **seal** below the flange, to print in TPU. It is drawn as printed; the screws squeeze it to half of that. A stub on it
+  fills the hole around the wire, which goes through a tight hole in it. Print it with the stub up. Without rain, leave it out.
 
 **Without screws**: set *Jig held by* to *Snaps, put in from inside*. The coil then comes out through a round hole, and the flange clicks in behind the wall, between two snaps.
-To take the jig out, bend these apart. The seal is a ring around the collar in the hole, with a thin lip that bends against the wall, because snaps cannot squeeze a flat gasket.
+To take the jig out, bend these apart. The seal is a soft sleeve that fills the hole around the rod, with a
+tight hole beside the rod for the wire. Push it over the rod before you wind the coil, wide side toward the flange. A bevel on the inside of the wall's hole
+keeps it from coming out. Seals keep rain out, but are not waterproof.
 The jig needs as much free space behind the wall as it is long, to go in, so this is mostly for the lid, or the bottom of a base; a note tells when there is too little.
 In a side wall the snaps are always side by side, with a slope below them.
 
@@ -688,7 +692,7 @@ Double-click *Case* or *Battery case* (the assembly) in the tree, then drag the 
 
 - **Snap tabs:** the lid slides up, and stops when closed.
 - **Separate clips:** each clip slides off along the wall, and stops when seated. The lid slides up.
-- **Hooks and latches:** each latch turns on its screw, and the lid turns open on its hinge.
+- **Hinge and latches:** each latch turns on its screw, and the lid turns open on its hinge.
 - **Other closures, and battery cases:** the lid lifts, slides or turns open, depending on the closure.
 
 Joints do not know about collisions, so FreeCAD lets you open the lid with the clips or latches

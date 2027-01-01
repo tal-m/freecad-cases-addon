@@ -7,7 +7,7 @@ import tempfile
 import FreeCAD as App
 import Part
 import Sketcher
-from helpers import board_sketch, expect, rectangle, run_parts, started
+from helpers import board_sketch, expect, plain_case, rectangle, run_parts, started
 
 from freecad.snapfitcase import (
     arrange, closures, component_holder, faces, joints, library, openings, preferences, presets, printing, rain_cover, sketch_case, supports, wall_features,
@@ -41,7 +41,7 @@ def basics():
     doc = App.newDocument("CaseTest")
     sk = rectangle(doc, 60, 40)
     doc.recompute()
-    case = sketch_case.create(doc, sk)
+    case = plain_case(doc, sk)
     doc.recompute()
     asm = doc.CaseAssembly
     base, lid, gasket, clip = (doc.getObject(n) for n in ("Base", "Lid", "Gasket", "Clip"))
@@ -73,7 +73,7 @@ def basics():
 def clips_and_screws():
     doc = App.newDocument("CaseTest")
     sk = rectangle(doc, 60, 50)
-    case = sketch_case.create(doc, sk)
+    case = plain_case(doc, sk)
     asm = doc.CaseAssembly
     base, lid, gasket, clip = (doc.getObject(n) for n in ("Base", "Lid", "Gasket", "Clip"))
     case.GasketThickness = 1.6
@@ -139,8 +139,8 @@ def clips_and_screws():
 def latches():
     doc = App.newDocument("CaseTest")
     sk = rectangle(doc, 90, 50)
-    case = sketch_case.create(doc, sk)
-    case.Closure = "Hooks and latches"
+    case = plain_case(doc, sk)
+    case.Closure = kinds.LATCHES
     case.FastenerCount = 2
     arrange.update(doc)
     expect(all(o.isValid() for o in doc.Objects) and case.TabCount == 2, "hooks and latches build")
@@ -176,7 +176,7 @@ def latches():
     arrange.update(doc)
     shown = case.Proxy.shown(case)
     expect("2 screws M2" in case.Hardware and shown["ScrewDiameter"] and not shown["LatchStyle"], f"with a spring catch: {case.Hardware}")
-    case.Closure, case.HingeStyle = "Hooks and latches", "Hooks"
+    case.Closure, case.HingeStyle = kinds.LATCHES, "Hooks"
     arrange.update(doc)
     solid = doc.Base.Shape.Volume
     expect(case.TeardropHoles, "a new case has teardrop holes")
@@ -223,7 +223,7 @@ def panel_keys():
     doc = App.newDocument("Keys")
     board_sketch(doc, 70, 50)
     doc.recompute()
-    case = sketch_case.create(doc, doc.Outline)
+    case = plain_case(doc, doc.Outline)
     arrange.update(doc)
     window = openings.create(drawn(doc.Base, "Right", [(25, 12, 9, 4)]))
     doc.recompute()
@@ -245,7 +245,7 @@ def notes():
     sk = board_sketch(doc, 70, 50)
     sk.delGeometries([i for i, g in enumerate(sk.Geometry) if isinstance(g, Part.Circle)][:2])
     doc.recompute()
-    case = sketch_case.create(doc, sk)
+    case = plain_case(doc, sk)
     case.SplitHeight = 3
     arrange.update(doc)
     both = case.Notes.splitlines()
@@ -275,7 +275,7 @@ def springs():
     doc = App.newDocument("SpringTest")
     sk = rectangle(doc, 80, 50)
     doc.recompute()
-    case = sketch_case.create(doc, sk)
+    case = plain_case(doc, sk)
     for closure, style, angle in ((kinds.SPRINGS, "Hooks", 110), (kinds.SPRINGS, "Slots", 90), (kinds.LATCHES, "Slots", 90)):
         case.Closure, case.HingeStyle = closure, style
         arrange.update(doc)
@@ -306,7 +306,7 @@ def springs():
 def shared_closures():
     """Those that a case from a sketch has in common with a battery case, and which of them an outline allows."""
     doc = App.newDocument("SharedTest")
-    case = sketch_case.create(doc, rectangle(doc, 80, 50))
+    case = plain_case(doc, rectangle(doc, 80, 50))
     arrange.update(doc)
     expect(not case.Unsuitable, f"a rectangle suits everything: {case.Unsuitable}")
     lid = lambda: joints.structure(case).joints["Lid", 0]
@@ -412,7 +412,7 @@ def names():
     doc = App.newDocument("Names")
     sk = rectangle(doc, 80, 50)
     doc.recompute()
-    case = sketch_case.create(doc, sk)
+    case = plain_case(doc, sk)
     arrange.update(doc)
     lines = [n for n in doc.Base.Shape.ElementMap if n.startswith("Outer_g")]
     expect(len(lines) >= 4, "walls are named after the sketch's lines")
@@ -458,7 +458,7 @@ def battery_names():
 
 def recovery():
     doc = App.newDocument("CaseTest")
-    case = sketch_case.create(doc, rectangle(doc, 60, 40))
+    case = plain_case(doc, rectangle(doc, 60, 40))
     case.setExpression("SplitHeight", "InsideHeight * 0.5")
     doc.recompute()
     # Bad values are reported and recoverable.
@@ -483,7 +483,7 @@ def recovery():
 def older_file():
     """From before some properties and choices existed."""
     doc = App.newDocument("Older")
-    case = sketch_case.create(doc, rectangle(doc, 60, 40))
+    case = plain_case(doc, rectangle(doc, 60, 40))
     border = rectangle(doc, 90, 70).Name
     case.InsideHeight = 21
     case.setExpression("SplitHeight", "InsideHeight * 0.5")
@@ -508,25 +508,48 @@ def older_file():
     expect(all(o.isValid() for o in doc.Objects) and doc.Base.Shape.BoundBox.XLength > 90, "and takes another outline")
 
 
+def usual_closure():
+    """What a new case has without any choice, whatever its shape."""
+    doc = App.newDocument("Usual")
+    rounds = [doc.addObject("Sketcher::SketchObject", "Round") for _ in range(2)]
+    for sketch, radius in zip(rounds, (35, 8)):
+        sketch.addGeometry(Part.Circle(V(0, 0), V(0, 0, 1), radius))
+    sketches = rectangle(doc, 80, 60), board_sketch(doc, 70, 50), *rounds
+    doc.recompute()
+    for sketch in sketches:
+        for gasket in (0, 1.6):
+            case = sketch_case.create(doc, sketch)
+            case.GasketThickness = gasket
+            arrange.update(doc)
+            ok = case.isValid() and case.Closure == kinds.LATCHES and case.HingeStyle == kinds.SLOTS
+            expect(ok and (not case.Notes or sketch in rounds), f"{sketch.Name}, gasket {gasket}: {case.Closure}, {case.HingeStyle}; {case.Hardware} {case.Notes} {case.getStatusString()}")
+    case = sketch_case.create_for_batteries(doc)
+    arrange.update(doc)
+    expect(case.isValid() and case.Closure == kinds.SCREWS, "a battery case keeps its screws")
+    case.Closure = kinds.LATCHES
+    arrange.update(doc)
+    expect(case.isValid() and case.HingeStyle == kinds.SLOTS, f"and can have slots and latches: {case.Notes}")
+
+
 def sources():
     d2 = App.newDocument("Sources")
     box = d2.addObject("Part::Box", "Box")
     box.Length, box.Width, box.Height = 60, 40, 10
     box.Placement = App.Placement(V(10, 0, 0), App.Rotation(V(0, 0, 1), 30))
     d2.recompute()
-    c2 = sketch_case.create(d2, box, ["Face6"])
+    c2 = plain_case(d2, box, ["Face6"])
     d2.recompute()
     expect(c2.isValid() and near(d2.Base.getGlobalPlacement().Base.z, 10), "face of a solid")
     plate = d2.addObject("Part::Feature", "Plate")
     plate.Shape = Part.Face([Part.Wire(Part.makeCircle(30)), Part.makePolygon([V(0, 0), V(9, 0), V(0, 9), V(0, 0)])])
-    c3 = sketch_case.create(d2, plate)
+    c3 = plain_case(d2, plate)
     d2.recompute()
     expect(c3.isValid() and "Holes" in c3.Notes, "holes ignored with a note")
     washer = d2.addObject("Part::Feature", "Washer")
     washer.Shape = Part.Face([Part.Wire(Part.makeCircle(30)), Part.Wire(Part.makeCircle(2, V(20, 0)))])
-    c4 = sketch_case.create(d2, washer)
+    c4 = plain_case(d2, washer)
     expect(c4.Board and not c4.Outline and c3.Outline and not c3.Board, "with a round hole it is a board")
-    solid = sketch_case.create(d2, box)
+    solid = plain_case(d2, box)
     d2.recompute()
     expect(not solid.isValid() and "single flat face" in solid.getStatusString(), "whole solid refused")
 
@@ -727,7 +750,7 @@ def board_cases():
     doc = App.newDocument("Board")
     sk = board_sketch(doc, 70, 50)
     doc.recompute()
-    case = sketch_case.create(doc, sk)
+    case = plain_case(doc, sk)
     arrange.update(doc)
     parts = [doc.getObject(n) for n in ("Base", "Lid", "Tray", "Spacers", "Contents")]
     expect(all(o.isValid() for o in doc.Objects), "everything recomputes cleanly")
@@ -827,7 +850,7 @@ def fastened():
     doc = App.newDocument("Fastened")
     board_sketch(doc, 70, 50)
     doc.recompute()
-    case = sketch_case.create(doc, doc.Outline)
+    case = plain_case(doc, doc.Outline)
     arrange.update(doc)
     base, tray = doc.Base, doc.Tray
     marks = [build_on(base, "Floor"), build_on(tray, "OuterLeft")]
@@ -884,7 +907,7 @@ def inside():
     doc = App.newDocument("Inside")
     board_sketch(doc, 70, 50)
     doc.recompute()
-    case = sketch_case.create(doc, doc.Outline)
+    case = plain_case(doc, doc.Outline)
     arrange.update(doc)
     marks = [build_on(doc.Base, n) for n in ("Outer_Front", "Outer_Back", "Floor", "Inner_Back", "Bottom")] + [build_on(doc.Lid, "Top")]
     small = case.WallsSize
@@ -918,7 +941,7 @@ def inside():
     expect(sizes[0] == small != sizes[1] != sizes[2], f"the case is only larger if the screws are in the wall or inside: {sizes}")
     case.Closure, case.HingeStyle = kinds.SNAP, "Hooks"
     arrange.update(doc)
-    expect(case.Size == small and case.isValid(), "and back")
+    expect(case.WallsSize == small and case.isValid(), f"and back: {case.WallsSize}")
     case.Connections = "Wire channels"
     arrange.update(doc)
     shown = case.Proxy.shown(case)
@@ -940,7 +963,7 @@ def own_defaults():
         doc = App.newDocument("Defaults")
         board_sketch(doc, 70, 50)
         doc.recompute()
-        case, cells = sketch_case.create(doc, doc.Outline), sketch_case.create_for_batteries(doc)
+        case, cells = plain_case(doc, doc.Outline), sketch_case.create_for_batteries(doc)
         doc.recompute()
         for c in (case, cells):
             same = near(c.NozzleDiameter.Value, 0.6) and near(c.NutClearance.Value, 0.25) and near(c.ScrewDiameter.Value, 3) and c.LatchStyle == "Pull lip"
@@ -959,7 +982,7 @@ def beside():
     doc = App.newDocument("Beside")
     sk = board_sketch(doc, 70, 50)
     doc.recompute()
-    case = sketch_case.create(doc, sk)
+    case = plain_case(doc, sk)
     arrange.update(doc)
     expect(doc.Tray.Tip.InUse and not doc.BatteryLid.Tip.InUse, "stacked: a tray, no battery lid")
     base, marks = doc.Base, []
@@ -1035,7 +1058,7 @@ def alone():
     doc = App.newDocument("Alone")
     sk = board_sketch(doc, 70, 50)
     doc.recompute()
-    case = sketch_case.create(doc, sk)
+    case = plain_case(doc, sk)
     arrange.update(doc)
     marks = []
 
@@ -1097,7 +1120,7 @@ def shaped():
     for x, y in ((28, 28), (-28, 28), (-28, -28), (28, -28)):
         sk.addGeometry(Part.Circle(V(x, y, 0), V(0, 0, 1), 1.6))
     doc.recompute()
-    case = sketch_case.create(doc, sk)
+    case = plain_case(doc, sk)
     arrange.update(doc)
     marks = []
 
@@ -1148,7 +1171,7 @@ def shaped():
         for x, y in ((3.5, 3.5), (66.5, 3.5), (66.5, 46.5), (3.5, 46.5)):
             sk.addGeometry(Part.Circle(put(x, y), V(0, 0, 1), 1.6))
         doc.recompute()
-        case = sketch_case.create(doc, sk)
+        case = plain_case(doc, sk)
         arrange.update(doc)
         expect(case.isValid(), f"{angle} degrees: {case.Size} {case.TrayAt}")
         sizes.append(case.Size)
@@ -1179,7 +1202,7 @@ def cut_open():
     doc = App.newDocument("Openings")
     sk = board_sketch(doc, 70, 50)
     doc.recompute()
-    case = sketch_case.create(doc, sk)
+    case = plain_case(doc, sk)
     case.BoardToBottom = 16
     arrange.update(doc)
     base, lid = doc.Base, doc.Lid
@@ -1273,7 +1296,7 @@ def own_components():
     doc = App.newDocument("Mine")
     board_sketch(doc, 120, 100)
     doc.recompute()
-    case = sketch_case.create(doc, doc.Outline)
+    case = plain_case(doc, doc.Outline)
     case.BoardToBottom = 40
     arrange.update(doc)
     sketch = doc.Base.newObject("Sketcher::SketchObject", "Drawn")
@@ -1314,7 +1337,7 @@ def held_down():
     doc = App.newDocument("Held")
     sk = board_sketch(doc, 70, 50)
     doc.recompute()
-    case = sketch_case.create(doc, sk)
+    case = plain_case(doc, sk)
     case.BoardToBottom, case.NozzleDiameter, case.LayerHeight = 25, 0.6, 0.3
     arrange.update(doc)
     base = doc.Base
@@ -1392,7 +1415,7 @@ def cut_others():
     doc = App.newDocument("OtherOpenings")
     sk = rectangle(doc, 80, 50)
     doc.recompute()
-    case = sketch_case.create(doc, sk)
+    case = plain_case(doc, sk)
     case.InsideHeight, case.SplitHeight = 50, 35
     arrange.update(doc)
     cells = sketch_case.create_for_batteries(doc)
@@ -1426,7 +1449,7 @@ def component_doc(name):
     doc = App.newDocument(name)
     board_sketch(doc, 120, 100)
     doc.recompute()
-    case = sketch_case.create(doc, doc.Outline)
+    case = plain_case(doc, doc.Outline)
     case.BoardToBottom = 60
     case.TrayPlacing = "Manual"
     arrange.update(doc)
@@ -1458,7 +1481,7 @@ def plugged():
         doc = App.newDocument("Plugged")
         sk = board_sketch(doc, 90, 60)
         doc.recompute()
-        case = sketch_case.create(doc, sk)
+        case = plain_case(doc, sk)
         case.Layout, case.NozzleDiameter, case.LayerHeight = boards.ALONE, 0.6, 0.3
         case.BoardToBottom, case.BoardToTray, case.SplitHeight = 8, 28, 24
         case.SideWallThickness, case.GasketThickness, case.Closure = 2.4, gasket, closure
@@ -1497,7 +1520,7 @@ def flat_plugged():
     doc = App.newDocument("FlatPlugged")
     sk = board_sketch(doc, 90, 60)
     doc.recompute()
-    case = sketch_case.create(doc, sk)
+    case = plain_case(doc, sk)
     case.Layout, case.BoardToBottom, case.BoardToTray, case.NozzleDiameter, case.LayerHeight = boards.ALONE, 10, 14, 0.6, 0.3
     arrange.update(doc)
     for body, face in ((doc.Base, "Bottom"), (doc.Lid, "Top")):
@@ -1522,7 +1545,7 @@ def antenna_jig():
     doc = App.newDocument("Antenna")
     sk = board_sketch(doc, 80, 56)
     doc.recompute()
-    case = sketch_case.create(doc, sk)
+    case = plain_case(doc, sk)
     case.NozzleDiameter, case.LayerHeight, case.BoardToBottom = 0.6, 0.3, 25
     arrange.update(doc)
     x, y, _z = doc.TopPlane.Placement.inverse().multVec(V(40, 28, 0))
@@ -1534,7 +1557,7 @@ def antenna_jig():
         expect(not bad and not cut.Notes, f"{face}: {bad} {cut.Notes} {cut.Hardware}")
         jig, seal = (next(o.getParentGeoFeatureGroup() for o in wall_features.loose_parts(doc) if o.Source == cut and o.Part == part) for part in wall_features.LOOSE_PARTS)
         expect(jig.Label.startswith("Antenna jig") and seal.Label.startswith("Antenna seal"), f"{face}: {jig.Label}, {seal.Label}")
-        hit = [n for n in ("Base", "Lid") for q in (jig, seal) if q.Shape.common(doc.getObject(n).Shape).Volume > 1e-3]
+        hit = [n for n in ("Base", "Lid") for (q, most) in ((jig, 1e-3), (seal, 5)) if q.Shape.common(doc.getObject(n).Shape).Volume > most]
         a, b = jig.Shape.BoundBox, body.Shape.BoundBox
         outside = near(a.ZMin, b.ZMax + 0.6, 1e-3) if face == "Top" else near(a.YMax, b.YMin - 0.6, 1e-3)
         expect(not hit and outside and len(body.Shape.Solids) == 1, f"{face}: outside, in its place {hit} {a} {b}")
@@ -1557,7 +1580,7 @@ def antenna_jig():
     cut.JigHeldBy = site.SNAPPED
     arrange.update(doc)
     a, b = jig.Shape.BoundBox, body.Shape.BoundBox
-    inside = a.YMax > b.YMin + 7 and a.YMin < b.YMin - 20 and jig.Shape.common(body.Shape).Volume < 1e-3 and seal.Shape.common(body.Shape).Volume < 1e-3
+    inside = a.YMax > b.YMin + 7 and a.YMin < b.YMin - 20 and jig.Shape.common(body.Shape).Volume < 1e-3 and 0.1 < seal.Shape.common(body.Shape).Volume < 12
     expect(cut.isValid() and inside and "screw" not in cut.Hardware and len(body.Shape.Solids) == 1, f"snapped in from inside: {a} {cut.Notes} {cut.Hardware}")
     for shape in (cut.Shape, jig.Shape, seal.Shape):
         faces = {e for e in shape.ElementMap.values() if "Face" in e}
@@ -1614,7 +1637,7 @@ def crowded():
             for i in range(4):
                 around.addGeometry(Part.LineSegment(p[i], p[(i + 1) % 4]))
         doc.recompute()
-        case = sketch_case.create(doc, sk)
+        case = plain_case(doc, sk)
         if outline:
             case.Outline = around
         case.NozzleDiameter, case.LayerHeight, case.TraySize = 0.6, 0.3, size
@@ -1703,7 +1726,7 @@ def ready_made():
     doc = App.newDocument("PresetsOutline")
     sk = rectangle(doc, 90, 60)
     doc.recompute()
-    case = sketch_case.create(doc, sk)
+    case = plain_case(doc, sk)
     case.InsideHeight, case.SplitHeight = 60, 45
     arrange.update(doc)
     for name in ("Outer_g1", "Outer_g2", "Outer_g3", "Outer_g4", "Bottom"):
@@ -1825,7 +1848,7 @@ def edged():
     doc = App.newDocument("Edges")
     sk = rectangle(doc, 80, 50)
     doc.recompute()
-    case = sketch_case.create(doc, sk)
+    case = plain_case(doc, sk)
     arrange.update(doc)
     before = doc.Base.Shape.Volume, doc.Lid.Shape.Volume
     expect(not case.Proxy.shown(case)["BaseEdgeSize"] and not case.Proxy.shown(case)["LidEdgeSize"], "no sizes for sharp edges")
@@ -1860,7 +1883,7 @@ def edged():
     expect(cells.isValid() and "around the top is limited to" in cells.Notes, f"says so if it is limited: {cells.Notes}")
 
     sk = board_sketch(doc, 70, 50)
-    board = sketch_case.create(doc, sk)
+    board = plain_case(doc, sk)
     arrange.update(doc)
     whole = board.BaseShape.Volume, board.LidShape.Volume
     board.BaseEdge = board.LidEdge = "Fillet"
@@ -1879,7 +1902,7 @@ def held_components():
     sensor.Length, sensor.Width, sensor.Height = 15, 25, 8
     sensor.Placement = App.Placement(V(20, -40, 10), App.Rotation())
     doc.recompute()
-    case = sketch_case.create(doc, sk)
+    case = plain_case(doc, sk)
     case.Layout = boards.ALONE
     case.NozzleDiameter, case.LayerHeight, case.BoardToBottom, case.BoardToTray = 0.6, 0.3, 40, 25
     arrange.update(doc)
@@ -1981,7 +2004,7 @@ def notched():
     for a, b in zip(corners, corners[1:] + corners[:1]):
         ell.addGeometry(Part.LineSegment(a, b))
     doc.recompute()
-    case = sketch_case.create(doc, ell)
+    case = plain_case(doc, ell)
     case.InsideHeight, case.SplitHeight, case.Closure = 40, 30, kinds.SCREWS
     arrange.update(doc)
     base, wall = doc.Base, case.SideWallThickness.Value
@@ -2035,7 +2058,7 @@ def limits():
     doc = App.newDocument("LimitTest")
     board = board_sketch(doc, 70, 50)
     doc.recompute()
-    case = sketch_case.create(doc, board)
+    case = plain_case(doc, board)
     arrange.update(doc)
     case.HingeSide, case.ExitSide, case.FastenerCount, case.BatteryCount = -1, -1, -2, 0
     expect((case.HingeSide, case.ExitSide, case.FastenerCount, case.BatteryCount) == (0, 0, 0, 1), "whole numbers stay in their limits")
@@ -2057,7 +2080,7 @@ def limits():
     arrange.update(doc)
     expect(case.isValid(), f"valid {case.getStatusString()}")
 
-    second = sketch_case.create(doc, rectangle(doc, 60, 40))
+    second = plain_case(doc, rectangle(doc, 60, 40))
     second.Closure, second.FastenerCount = kinds.LATCHES, 2
     arrange.update(doc)
     clip = joints.structure(second).bodies["Clip"]
@@ -2092,4 +2115,4 @@ def face_at(obj, normal, wanted):
 
 
 if started(__file__):
-    run_parts({"basics": basics, "closures": clips_and_screws, "latches": latches, "notes": notes, "keys": panel_keys, "springs": springs, "shared": shared_closures, "names": names, "battery_names": battery_names, "recovery": recovery, "older_file": older_file, "sources": sources, "batteries": battery_cases, "battery_sketches": battery_sketches, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "alone": alone, "shaped": shaped, "openings": cut_open, "openings_others": cut_others, "held": held_down, "plugged": plugged, "flat_plugged": flat_plugged, "antenna": antenna_jig, "holders": held_components, "crowded": crowded, "presets": ready_made, "components": every_component, "library": own_components, "covers": rain_covers, "edges": edged, "notched": notched, "limits": limits})
+    run_parts({"basics": basics, "closures": clips_and_screws, "latches": latches, "notes": notes, "keys": panel_keys, "springs": springs, "shared": shared_closures, "names": names, "battery_names": battery_names, "recovery": recovery, "older_file": older_file, "usual": usual_closure, "sources": sources, "batteries": battery_cases, "battery_sketches": battery_sketches, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "alone": alone, "shaped": shaped, "openings": cut_open, "openings_others": cut_others, "held": held_down, "plugged": plugged, "flat_plugged": flat_plugged, "antenna": antenna_jig, "holders": held_components, "crowded": crowded, "presets": ready_made, "components": every_component, "library": own_components, "covers": rain_covers, "edges": edged, "notched": notched, "limits": limits})

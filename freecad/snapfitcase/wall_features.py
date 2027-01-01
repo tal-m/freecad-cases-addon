@@ -58,6 +58,10 @@ class WallFeature(Proxy):
         """{which of the LOOSE_PARTS: its name} for those that there are besides the case."""
         return {}
 
+    def bed(self, obj, part):
+        """The direction of the side that a loose part is printed on."""
+        return obj.BracketBed
+
     def is_soft(self, obj, part):
         """Whether a loose part is to be printed in TPU."""
         return False

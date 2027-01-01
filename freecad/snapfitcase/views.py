@@ -68,18 +68,21 @@ class ViewProviderCase(_Editable):
         return False
 
 
+DELETE = "Delete"  # as FreeCAD calls its own step
+
+
 def after_delete(doc, case, group, whole):
     """Remove the group of a case with all that is in it, as one step to undo, or keep all of it.
 
     Later than onDelete(), as FreeCAD is still going through what was selected there.  It also deletes an object that others
-    depend on whatever onDelete() returns, so that is undone first."""
+    depend on whatever onDelete() returns, so that is undone first, but never an earlier step."""
     if QtWidgets.QApplication.activeModalWidget():  # FreeCAD still asks something, and deletes only after that
         QtCore.QTimer.singleShot(100, lambda: after_delete(doc, case, group, whole))
         return
     doc = App.listDocuments().get(doc)
     if not doc:
         return
-    if not doc.getObject(case) and doc.UndoNames:
+    if not doc.getObject(case) and doc.UndoNames and doc.UndoNames[0] == DELETE:
         doc.undo()
     group = whole and doc.getObject(group)
     if group:

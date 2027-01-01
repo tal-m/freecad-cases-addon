@@ -205,3 +205,12 @@ def board_sketch(doc, a, b, inset=3.5, hole=3.2):
         sk.addConstraint(Sketcher.Constraint("DistanceX", i, 1, k, 3, dx))
         sk.addConstraint(Sketcher.Constraint("DistanceY", i, 1, k, 3, dy))
     return sk
+
+
+def plain_case(doc, *of):
+    """A case from a sketch with snap tabs, which take the least time and room: for tests of all the rest."""
+    from freecad.snapfitcase import sketch_case
+
+    case = sketch_case.create(doc, *of)
+    case.Closure, case.HingeStyle = "Snap tabs", "Hooks"
+    return case

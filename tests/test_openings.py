@@ -285,12 +285,17 @@ def antennas():
                     low = Part.makeCylinder(c.wire / 2, 30, V(c.radius, 0, -30))
                     low.rotate(V(), up, turn)
                     low.Placement = at.multiply(low.Placement)
-                    expect(low.common(r.shape).Volume < 1e-6 and (not r.seal or low.common(r.seal).Volume < 1e-6), "and through the wall and the seal")
+                    expect(low.common(r.shape).Volume < 1e-6 and (not r.seal or 0 < low.common(r.seal).Volume < 0.4 * c.wire * (thick + 1)), "and through the wall, tight in the seal")
                     if r.seal:
                         flat = r.seal.copy()
                         flat.Placement = at.inverse()
                         box = flat.BoundBox
-                        expect(flat.isValid() and abs(box.ZMin) < 1e-6 and abs(box.ZMax - 4 * step) < 1e-6 and r.seal.common(r.shape).Volume < 1e-3, "a seal on the wall")
+                        ok = flat.isValid() and len(flat.Solids) == 1 and abs(box.ZMin + thick) < 1e-6 and abs(box.ZMax - 4 * step) < 1e-6
+                        pressed = r.seal.common(r.shape).Volume
+                        expect(ok and 0.05 < pressed < 5, f"a seal on the wall, with a stub that is squeezed in the hole: {pressed:.2f}")
+                        stands = flat.mirror(V(), up)
+                        stands.translate(V(0, 0, -stands.BoundBox.ZMin))
+                        expect(steep(stands, up, 0) < 0.05, "and prints lying")
                     d = antenna_jig.screw_distance(c, screws.fastener(2.0, inserts, 0, 0, p.nozzle))
                     for x in (-d, d):
                         spot = V(x, 0, 0)
@@ -381,14 +386,23 @@ def snapped():
                 held = pushed(jig, -0.5).common(r.added).Volume
                 expect(held > 1 and pushed(jig, -0.05).common(r.shape).Volume < 1e-3, f"and the snaps hold it: {held:.2f}")
                 bent = pushed(jig, 0.2).common(r.shape).Volume
-                expect((bent > 1) != c.seal, f"it rests on the wall or on the seal: {bent:.2f}")
+                expect(bent > 1, f"it rests on the wall: {bent:.2f}")
                 expect((r.seal is not None) == c.seal, "a seal if wanted")
                 if c.seal:
-                    seal, squeeze = r.seal, 0.75 * printer.get("nozzle", 0.4)
-                    ok = seal.isValid() and len(seal.Solids) == 1 and seal.common(r.shape).Volume < 1e-3
-                    expect(ok and pushed(seal, 0.05).common(r.shape).Volume > 0.05, "the seal's lip reaches the wall")
-                    free = pushed(seal, squeeze)
-                    expect(free.common(jig).Volume < 1e-3 and free.cut(r.shape).isValid(), "and its foot lies on the flange, around the collar")
+                    seal, thick = r.seal, floor if level else wall
+                    flat = seal.copy()
+                    flat.Placement = at.inverse()
+                    box = flat.BoundBox
+                    ok = seal.isValid() and len(seal.Solids) == 1 and abs(box.ZMin + thick) < 1e-6 and abs(box.ZMax) < 1e-6
+                    outer, inner = seal.common(r.shape).Volume, seal.common(jig).Volume
+                    expect(ok and 0.1 < outer < 12 and 0.05 < inner < 2 * thick, f"the seal is squeezed by the wall, {outer:.2f}, and by the rod, {inner:.2f}")
+                    expect(pushed(seal, 0.3).common(r.shape).Volume > outer + 1, "it cannot come out")
+                    hole = Part.makeCylinder(20, 0.02, V(0, 0, -(thick - min(0.8, thick / 2)) / 2 - 0.01))  # at the ridge
+                    hole.Placement = at.multiply(hole.Placement)
+                    left = hole.common(Part.makeBox(L, W, H)).cut([r.shape, seal, jig]).Volume / 0.02
+                    expect(left < math.pi * (c.wire / 2) ** 2 + 0.01, f"with the wire in it, it closes the hole: {left:.2f} mm2 for that")
+                    flat.translate(V(0, 0, thick))
+                    expect(steep(flat, up, 0) < 0.05, f"and it prints lying: {steep(flat, up, 0):.2f}")
     body, at = tub(L, W, H, 2, 1.2), frame("Front")
     r = op.build(body, placed([ring(3)], at), at, up, site.Params(circles=site.ANTENNA, coil=antenna_jig.Coil(turns=40, snaps=True), turn=20))
     expect(any("goes in from inside" in w for w in r.warnings) and any("side by side" in w for w in r.warnings), f"too long, and turned: {r.warnings}")

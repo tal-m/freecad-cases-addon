@@ -114,7 +114,7 @@ PARAMETERS = [
         "0 for a flange along the sketch's X, or level on a side wall, where snaps stay that way",
         kind=ANGLE, step=15.0,
     ),
-    Parameter("JigSeal", "Circles", True, "Seal at the flange", "A gasket to print in TPU, between the flange and the wall. It keeps water out"),
+    Parameter("JigSeal", "Circles", True, "Seal", "Soft, to print in TPU. It fills the hole in the wall around the wire, and with snaps also around the rod, to keep rain out"),
     Parameter(
         "JigThread", "Circles", False, "Screw hole in the top end",
         "For a screw of the same size, to fasten a cover over the antenna. The top end is as wide as the insert needs",
@@ -192,6 +192,10 @@ class Openings(WallFeature):
         if name == PART_NAMES[ANTENNA] and obj.JigSeal:
             found[SEAL] = SEAL_NAME
         return found
+
+    def bed(self, obj, part):
+        """A seal below a flange stands on the side away from the wall, with its stub up."""
+        return -obj.BracketBed if part == SEAL and obj.JigHeldBy != SNAPPED else obj.BracketBed
 
     def is_soft(self, obj, part):
         return part == SEAL or obj.Style == PLUG

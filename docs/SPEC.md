@@ -159,9 +159,9 @@ apart from the combinations below.
 
 | Closure | How it holds | Hardware |
 |---|---|---|
+| Hinge and latches | The default, on slots. A hinge at the back, latches at the front | 2 screws and nuts for each latch, or 1 for a draw latch |
 | Snap tabs | Teeth on the lid's skirt, which goes around the outside of the base's wall. The case's size is given without the skirt | |
 | Separate clips | They slide on along the wall, with a self-locking wedge of 3 degrees | |
-| Hooks and latches | A hinge at the back, latches at the front | 2 screws and nuts for each latch, or 1 for a draw latch |
 | Hinge and spring catch | A straight spring outside | |
 | Hinge and inside snap, or spring catch | In a front wall that is about 3 or 5 mm thicker | |
 | Hinge and outside snap | Tabs outside the front wall | |
@@ -217,6 +217,9 @@ walls that the user changed. Which side of a wall is outside follows from the sh
   the insulation, the core and a rain cover. Outside 300 to 930 MHz, 3 to 8 mm inside width and 1.8 to 3.5 mm pitch a note says that it was not simulated.
 - The groove is 5 % longer than calculated, because a wire can be shortened but not made longer.
 - The jig is held by screws from outside, which do not open the case, or by snaps from inside, each with an optional soft seal.
+- The seal is tight around the wire, which would let water in along it. Below a screwed flange it is flat, with a stub in the wire's hole. With snaps, which are too weak to
+  squeeze a flat one, it is a sleeve between rod and wall, held by a bevel on the hole's inner edge. The flange always rests on the wall itself, so that the rod does not wobble.
+- The snapped flange is only as thick as the snaps are long on the bar between these; the rest is a thin round rim on a 45° slope.
 
 ### 7.4 Component library (`library`, `presets`)
 

@@ -31,9 +31,9 @@ def root_of(wall):
     return max(0.1, wall - ROOT)
 
 
-def is_solid(body, spot):
+def is_solid(body, spot, least=0.98):
     """Whether there is plastic nearly everywhere in this spot, such as a piece of a wall."""
-    return body.common(spot).Volume > 0.98 * spot.Volume
+    return body.common(spot).Volume > least * spot.Volume
 
 
 # --------------------------------------------------------------------------

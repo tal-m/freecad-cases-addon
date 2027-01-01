@@ -13,6 +13,8 @@ import FreeCADGui as Gui
 import Part
 from PySide import QtCore, QtGui, QtWidgets
 
+from freecad.snapfitcase.geometry.closures import kinds
+
 OUT = os.environ.get("SHOTS", "/tmp")
 log = open(os.path.join(OUT, "gui.log"), "w")
 
@@ -108,7 +110,7 @@ def run():
     settle()
     expect(abs(case.SplitHeight.Value - 18) < 1e-6 and len(case.ExpressionEngine) == 7, "formula survives other edits")
     expect(abs(field("SplitHeight").property("value").Value - 18) < 1e-6, "panel refreshes formula results")
-    expect(doc.Gasket.ViewObject.Visibility and not doc.Clip.ViewObject.Visibility, "gasket shown, clip hidden")
+    expect(doc.Gasket.ViewObject.Visibility and doc.Clip.ViewObject.Visibility and doc.Clip.Label == "Latch", "gasket and latch shown")
     shot("panel", "viewIsometric")
     field("InsideHeight").setProperty("value", App.Units.Quantity("5 mm"))
     settle()
@@ -129,7 +131,7 @@ def run():
     settle()
     expect(doc.Clip.ViewObject.Visibility and sum(o.TypeId == "App::Link" for o in doc.Objects) == case.TabCount - 1, "clips shown")
     shot("clips", "viewIsometric")
-    field("Closure").setCurrentText("Hooks and latches")
+    field("Closure").setCurrentText(kinds.LATCHES)
     field("FastenerCount").setProperty("value", 2)
     settle()
     expect(case.FastenerCount == 2 and doc.Clip.Label == "Latch" and case.isValid(), "latches from the panel")
@@ -148,7 +150,7 @@ def run():
     expect(case.isValid() and not doc.Clip.ViewObject.Visibility and field("HingeSide").isVisible() and not field("ScrewDiameter").isVisible(), "spring catches from the panel")
     shot("spring", "viewIsometric")
     button(QtWidgets.QDialogButtonBox.Cancel)
-    expect(case.Closure == "Snap tabs", "cancel restores the previous closure")
+    expect(case.Closure == kinds.LATCHES and case.HingeStyle == kinds.SLOTS, "cancel restores the previous closure")
     doc.undo()
     expect(len(doc.Objects) == before, "one undo removes the whole case")
 
@@ -192,7 +194,6 @@ def battery_cases():
 
 
 def battery_closures():
-    from freecad.snapfitcase.geometry.closures import kinds
 
     Gui.runCommand("BatteryCase_Create")
     wait(500)
@@ -225,7 +226,6 @@ def battery_closures():
 
 def outline_closures():
     """All closures around an outline, and those greyed out where the outline has no sides for them."""
-    from freecad.snapfitcase.geometry.closures import kinds
 
     Gui.activateWorkbench("CaseWorkbench")
     doc = App.newDocument("GuiOutline")
@@ -323,7 +323,7 @@ def sketches():
     pick("Outline", "Far")
     choices.setCurrentText("No batteries")
     settle()
-    expect(case.isValid() and case.Outline == case.Board and case.WallsSize.startswith("64.0 x 44.0") and not case.Size.startswith("64.0"), f"the same sketch for both {case.getStatusString()} {case.Size}")
+    expect(case.isValid() and case.Outline == case.Board and case.WallsSize.startswith("64.0 x 44.0") and not case.Size.startswith("64.0 x 44.0"), f"the same sketch for both {case.getStatusString()} {case.Size}")
     Gui.Selection.clearSelection()
     Gui.Selection.addSelection(doc.TopOutline)
     field("UseBoard").click()
@@ -371,7 +371,7 @@ def board_cases():
     wait(500)
     case = doc.SketchCase
     expect(bool(Gui.Control.activeDialog()) and case.isValid(), "command opens the panel")
-    expect(not field("TrayX").isVisible() and field("InsertHole").isVisible() and not field("LatchStyle").isVisible(), "only fields in use are shown")
+    expect(not field("TrayX").isVisible() and field("InsertHole").isVisible() and field("LatchStyle").isVisible() and not field("BareSide").isVisible(), "only fields in use are shown")
     shot("board", "viewIsometric")
     now = lambda name: field("Actual" + name).text() if field("Actual" + name).isVisible() else ""
     expect(now("CaseLength") == f"now {case.ActualLength.UserString}" and case.WallsSize.startswith(f"{case.ActualLength.Value:.1f} x {case.ActualWidth.Value:.1f}"), f"actual size beside the field: {now('CaseLength')}, split {now('SplitHeight')}")
@@ -519,6 +519,7 @@ def cut_open():
         sk.addGeometry(Part.Circle(App.Vector(x, y), App.Vector(0, 0, 1), 1.6))
     doc.recompute()
     case = sketch_case.create(doc, sk)
+    case.Closure, case.HingeStyle = kinds.SNAP, kinds.HOOKS
     case.BoardToBottom = 16
     doc.recompute()
     wait(600)
@@ -648,6 +649,7 @@ def ready_made():
         sk.addGeometry(Part.Circle(App.Vector(x, y), App.Vector(0, 0, 1), 1.6))
     doc.recompute()
     case = sketch_case.create(doc, sk)
+    case.Closure, case.HingeStyle = kinds.SNAP, kinds.HOOKS
     case.BoardToBottom = 16
     doc.recompute()
     wait(600)
@@ -729,6 +731,7 @@ def holders():
     sensor.Placement.Base = App.Vector(30, -40, 0)
     doc.recompute()
     case = sketch_case.create(doc, sk)
+    case.Closure, case.HingeStyle = kinds.SNAP, kinds.HOOKS
     case.Layout, case.BoardToBottom = boards.ALONE, 40
     doc.recompute()
     wait(600)
@@ -968,7 +971,7 @@ def handling():
         expect(len(names) > 30 and not outside, f"{len(names)} fields are inside the panel, but for {outside}")
         now = {name: field("Actual" + name).text() for name in ("BoardScrewDiameter", "BoardScrewLength", "SpacerDiameter", "FastenerCount", "LipWidth")}
         expect(all(text.startswith("now ") for text in now.values()), f"what zeros became {now}")
-        field("Closure").setCurrentText("Hooks and latches")
+        field("Closure").setCurrentText(kinds.LATCHES)
         settle()
         expect(field("ActualHingeSide").text() == "now back", f"hinge side: {field('ActualHingeSide').text()}")
         field("NozzleDiameter").setProperty("value", App.Units.Quantity("0 mm"))

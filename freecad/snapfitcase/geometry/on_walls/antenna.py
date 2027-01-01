@@ -81,7 +81,7 @@ class Jig:
         sizes = self.snap
         up = round(frame.Rotation.inverted().multVec(site.rising).y) if site.upright else 0
         flat = turned(sizes.footprint(-0.7 * site.wall, -0.3 * site.wall), frame)
-        need(is_solid(site.body, flat), "The antenna jig's flange and its snaps do not fit on this wall. Move the circle, or use screws.")
+        need(is_solid(site.body, flat, 0.999), "The antenna jig's flange and its snaps do not fit on this wall. Move the circle, or use screws.")
         site.adds += [turned(snap, frame) for snap in sizes.snaps(up)]
         site.cuts.append(turned(sizes.opening(up), frame))
         jig = antenna_snap.build(sizes)
@@ -93,12 +93,12 @@ class Jig:
             site.warn(f"The antenna jig goes in from inside, and needs {long:.0f} mm behind the wall for that. There is less, so screw it on from outside instead.")
         site.margins[self.centre.x, self.centre.y] = sizes.outer + (sizes.tooth[2] if up else 0) + 1
         site.loose(solid, UP)
-        return turned(cylinder(0, 0, 0.05, long - sizes.bed, sizes.collar), frame), jig.seal
+        return turned(cylinder(0, 0, 0.05, long - sizes.bed, sizes.around), frame), sizes.seal(up) if self.coil.seal else None
 
     def _screwed(self, coil, f, frame):
         """(what of the jig is outside, its seal in the jig's frame) for one that is screwed into the wall.  Its wire comes out through a hole below it."""
         site, p = self.site, self.site.p
-        jig = antenna_jig.build(coil, f, p.nozzle, p.layer, p.clearance)
+        jig = antenna_jig.build(coil, f, p.nozzle, p.layer, p.clearance, site.wall)
         f = f.below(jig.thick)
         distance, more = antenna_jig.screw_distance(coil, f), f.deep + site.thinnest - site.wall
         flange = turned(antenna_jig.footprint(coil, f, -0.7 * site.wall, -0.02), frame)

@@ -20,17 +20,20 @@ class Arranger:
     # These steps belong to the change before them, so both are undone or redone together.
 
     def slotUndoDocument(self, doc):
-        if doc.RedoNames and doc.RedoNames[0] == self.STEP:
+        if self.is_halfway(doc):
             QtCore.QTimer.singleShot(0, lambda name=doc.Name: self.again(name, "undo"))
 
     def slotRedoDocument(self, doc):
-        if doc.RedoNames and doc.RedoNames[0] == self.STEP:
+        if self.is_halfway(doc):
             QtCore.QTimer.singleShot(0, lambda name=doc.Name: self.again(name, "redo"))
 
-    @staticmethod
-    def again(name, step):
+    def is_halfway(self, doc):
+        """Whether only one of the two is undone or redone yet.  Arranging now would bring back what was undone."""
+        return bool(doc.RedoNames) and doc.RedoNames[0] == self.STEP
+
+    def again(self, name, step):
         doc = App.listDocuments().get(name)
-        if doc and doc.RedoNames and doc.RedoNames[0] == Arranger.STEP:
+        if doc and self.is_halfway(doc):
             getattr(doc, step)()
 
     def slotRecomputedDocument(self, doc):
@@ -42,9 +45,9 @@ class Arranger:
     def run(self, name):
         self.waiting.discard(name)
         doc = App.listDocuments().get(name)
-        if doc is None or doc.Recomputing or not all_of(doc, Case):
+        if doc is None or doc.Recomputing or not all_of(doc, Case) or self.is_halfway(doc):
             return
-        own = not doc.HasPendingTransaction
+        own = not doc.HasPendingTransaction and not App.getActiveTransaction()  # one that is open, but still empty, is not ended here
         if own:
             doc.openTransaction(self.STEP)
         changed = arrange_all(doc)

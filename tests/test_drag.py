@@ -92,6 +92,7 @@ def run():
         sk.Placement = App.Placement(V(5, 6, 7), App.Rotation(V(1, 0, 0), 90))
     doc.recompute()
     case = sketch_case.create(doc, sk)
+    case.HingeStyle = kinds.HOOKS
     case.GasketThickness, case.Closure, case.FastenerCount = 1.6, KIND, 2
     case.LatchStyle = "Pull lip"  # a flat one is pulled in below()
     if KIND == kinds.SPRINGS:
@@ -212,7 +213,9 @@ def new_board():
     for x, y in ((3.5, 3.5), (66.5, 3.5), (66.5, 46.5), (3.5, 46.5)):
         sk.addGeometry(Part.Circle(V(x, y), V(0, 0, 1), 1.6))
     doc.recompute()
-    return sketch_case.create(doc, sk)
+    case = sketch_case.create(doc, sk)
+    case.Closure, case.HingeStyle = kinds.SNAP, kinds.HOOKS
+    return case
 
 
 def below():

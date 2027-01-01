@@ -8,7 +8,7 @@ from xml.etree import ElementTree
 
 import FreeCAD as App
 import Part
-from helpers import board_sketch, expect, rectangle, run_parts
+from helpers import board_sketch, expect, plain_case, rectangle, run_parts
 
 from freecad.snapfitcase import arrange, openings, printing, rain_cover, sketch_case, wall_features
 from freecad.snapfitcase.geometry.closures import kinds
@@ -48,7 +48,7 @@ def new_case(name, holes=False, **values):
     doc = App.newDocument(name)
     sketch = (board_sketch if holes else rectangle)(doc, 110, 60)
     doc.recompute()
-    case = sketch_case.create(doc, sketch)
+    case = plain_case(doc, sketch)
     for key, value in values.items():
         setattr(case, key, value)
     arrange.update(doc)

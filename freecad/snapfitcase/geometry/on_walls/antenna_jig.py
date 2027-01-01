@@ -3,21 +3,27 @@
 For one that goes in from inside, and clicks in there, see antenna_snap.
 
 It is made standing on the flange, as it is printed: around Z, with the flange's lower side at z = 0, the screws along X
-and the wire coming up through the flange at positive X.  A soft seal lies below the flange.
+and the wire coming up through the flange at positive X.  A soft seal lies below the flange, with a stub that
+fills the hole in the wall around the wire.
 """
 
 import math
 from dataclasses import dataclass
 from functools import lru_cache
 
+import FreeCAD as App
 import Part
 
 from ..basics.screws import clearance_radius, socket_head
-from ..basics.solids import V, block, cylinder, need, need_not_negative, need_positive, polygon, round_up
+from ..basics.solids import V, block, cylinder, need, need_not_negative, need_positive, polygon, round_up, turned
 
 FLANGE = 3.0  # thickness
 EDGE = 1.6  # least width of the flange around the wire and the heads of the screws
 WIRE_ROOM = 0.8  # of the hole through the case, more than the wire
+WRAP = 1.2  # thickness of a seal around the wire
+TIGHT = 0.05  # by how much a seal is too narrow for what goes through it, all around; soft filament prints narrower still
+RIDGE = 0.25  # how far the ridge around a seal reaches into the hole's wall
+LOOSE = 0.1  # between that wall and the rest of the seal
 
 
 @dataclass(frozen=True)
@@ -48,13 +54,14 @@ class Jig:
 
 
 def screw_distance(coil, f):
-    """From the middle of the coil to each screw, so that its head passes the wire."""
-    return coil.radius + coil.wire / 2 + socket_head(f.d)[0] / 2 + 1.5
+    """From the middle of the coil to each screw, so that its head passes the wire, and its hole the one for the wire."""
+    beside = coil.radius + coil.wire / 2 + socket_head(f.d)[0] / 2 + 1.5
+    return max(beside, coil.radius + wire_hole(coil) + 1.0 + f.radius)
 
 
 def wire_hole(coil):
     """Radius of the hole in the case."""
-    return (coil.wire + WIRE_ROOM) / 2
+    return coil.wire / 2 + WRAP if coil.seal else (coil.wire + WIRE_ROOM) / 2
 
 
 def flange(layer):
@@ -73,7 +80,7 @@ def lead(coil, layer):
 
 
 def _half_width(coil, f):
-    return max(coil.radius + wire_hole(coil), socket_head(f.d)[0] / 2) + EDGE
+    return max(coil.radius + (coil.wire + WIRE_ROOM) / 2, socket_head(f.d)[0] / 2) + EDGE
 
 
 def footprint(coil, f, z0, z1):
@@ -83,8 +90,8 @@ def footprint(coil, f, z0, z1):
 
 
 @lru_cache(maxsize=8)  # because the groove takes a while, and the case changes more often
-def build(coil, f, nozzle, layer, clearance):
-    """The Jig for a Coil, whose shapes must not be changed.  f: the Fastener of its screws"""
+def build(coil, f, nozzle, layer, clearance, wall):
+    """The Jig for a Coil, whose shapes must not be changed.  f: the Fastener of its screws; wall: thickness"""
     low, seal, gap = flange(layer), None, seal_gap(coil, layer)
     rod, cuts = standing_rod(coil, f, nozzle, layer, low)
     solid = footprint(coil, f, 0, low).fuse(rod)
@@ -93,7 +100,8 @@ def build(coil, f, nozzle, layer, clearance):
     cuts += [channel(coil, 0.3, -1, low + coil.wire), *screws(-1, low + 1)]  # beside the rod as well, for the bend into the groove
     if coil.seal:
         thick = 4 * layer
-        seal = footprint(coil, f, -thick, 0).cut([channel(coil, 0.7, -thick - 1, 1), *screws(-thick - 1, 1)])
+        stub = turned(stopper(wire_hole(coil), 0.0, wall), App.Placement(V(coil.radius, 0, -thick), App.Rotation()))
+        seal = footprint(coil, f, -thick, 0).fuse(stub).cut([channel(coil, -2 * TIGHT, -thick - wall - 1, 1), *screws(-thick - 1, 1)])
     return Jig(solid.cut(cuts).removeSplitter(), seal, gap, low + gap)
 
 
@@ -102,21 +110,53 @@ def channel(coil, more, z0, z1):
     return cylinder(coil.radius, 0, z0, z1, (coil.wire + more) / 2)
 
 
+def round_solid(z0, z1, r0, r1):
+    """Around Z, from radius r0 at z0 to r1 at z1."""
+    return cylinder(0, 0, z0, z1, r0) if abs(r0 - r1) < 1e-9 else Part.makeCone(r0, r1, z1 - z0, V(0, 0, z0))
+
+
+def stopper(radius, bevel, wall, rounded=round_solid):
+    """What fills a hole of this radius through a wall, from z = 0 down, with a ridge around it that is squeezed.
+
+    bevel: of the hole's inner edge; rounded: makes a round solid from (z0, z1, radius at z0, radius at z1)"""
+    r, deep = radius - LOOSE, wall - bevel  # deep: where the bevel starts
+    high = min(LOOSE + RIDGE, 0.45 * deep)
+    middle, out = -deep / 2, r + high
+    parts = [rounded(-deep, 0, r, r), rounded(middle - high, middle, r, out), rounded(middle, middle + high, out, r)]
+    if bevel:
+        parts.append(rounded(-wall, -deep, r + bevel, r))
+    return parts[0].fuse(parts[1:]).removeSplitter()
+
+
 def top_radius(coil, f):
     """Of a top end with a hole for a screw."""
     return f.around if coil.threaded else 0.0
+
+
+def _land(layer):
+    """What is left between two turns."""
+    return max(layer, 0.2)
+
+
+def _depths(coil, layer):
+    """(radius of the groove's bottom, how deep it is)
+
+    It is a V at 45 degrees, which prints without support and centres the wire."""
+    seat = coil.wire / math.sqrt(2)  # from its bottom to the wire's middle
+    return coil.radius - seat, min(seat, (coil.pitch - _land(layer)) / 2)
+
+
+def rod_radius(coil, layer):
+    return sum(_depths(coil, layer))
 
 
 def standing_rod(coil, f, nozzle, layer, low):
     """(the rod from this height on, what to cut from it) with the wire lying on what the rod stands on"""
     need_positive(Coil_diameter=coil.inside, Wire_diameter=coil.wire, Number_of_turns=coil.turns)
     need_not_negative(Bare_end=coil.end)
-    land = max(layer, 0.2)  # what is left between two turns
+    land = _land(layer)
     need(coil.pitch >= max(coil.wire + 0.1, 2 * land) - 1e-6, f"The pitch must be at least {max(coil.wire + 0.1, 2 * land):.2f} mm for this wire.")
-    # The groove is a V at 45 degrees, which prints without support and centres the wire: this far from its bottom to the wire's middle.
-    seat = coil.wire / math.sqrt(2)
-    deep = min(seat, (coil.pitch - land) / 2)
-    bottom = coil.radius - seat
+    bottom, deep = _depths(coil, layer)
     need(bottom >= max(1.0, 1.5 * nozzle), "The coil is too narrow for this wire: too little would be left of the rod inside it.")
     rod = bottom + deep
 

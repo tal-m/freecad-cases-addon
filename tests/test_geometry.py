@@ -377,13 +377,14 @@ def faults(p, name, wire):
             o -= sum(f.Area for f in level if abs(f.BoundBox.ZMin - bed) > 0.01 and f.Area < 25)  # printed as bridges
         expect(o < 0.05, f"{n} overhang {o:.2f} mm2")
     inner = Outline(wire).prism(0, 0, p.total_height)
-    for n in ("base", "lid", "gasket"):
+    for n in ("base", "lid", *(["gasket"] if p.gasket else [])):
         v = common(inner, parts[n][0])
         expect(v < 0.01, f"{n} intrudes {v:.3f}")
     v = common(r.base, r.lid)
     expect(v < 0.02, f"base/lid collide {v:.3f}")
-    v = common(r.base, r.gasket)
-    expect(v < 0.02 or p.lip and not p.gasket, f"base/gasket collide {v:.3f}")
+    if p.gasket:
+        v = common(r.base, r.gasket)
+        expect(v < 0.02, f"base/gasket collide {v:.3f}")
     if p.gasket > 0 and p.side >= 2.7 * p.nozzle + 0.11:
         # A lip on the base holds the gasket, level with the part that does not bend.
         for d in (V(0.5, 0, 0), V(-0.5, 0, 0), V(0, 0.5, 0), V(0, -0.5, 0)):

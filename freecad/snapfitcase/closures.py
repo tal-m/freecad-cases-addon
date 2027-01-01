@@ -55,8 +55,8 @@ CLOSING = [
     ),
     Parameter(
         "HingeStyle", HINGE, HINGE_STYLES, "Hinge style",
-        "Hooks: on the lid, under ledges on the base. Slots: tabs on the lid go into slots behind it; "
-        "they stick out less, but the lid's back wall tips up to 2 mm into the case as it opens. "
+        "Slots: tabs on the lid go into slots behind it; the lid's back wall tips up to 2 mm into the case as it opens. "
+        "Hooks: on the lid, under ledges on the base; they stick out more, but stay clear of the inside. "
         "Screws: the lid stays on, and turns on a screw and nut in each hinge. "
         "Slots inside: the slots are in the wall, which is a little thicker for them, and nothing sticks out",
     ),
