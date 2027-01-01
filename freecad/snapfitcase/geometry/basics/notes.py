@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 """Warnings that are common and often harmless, so that the user can turn them off by kind."""
 
-TILT, SEAL, STIFF, THIN, RAISED, UNCOMMON, PARALLEL, LARGER = "Tilt", "Seal", "Stiff", "ThinWall", "Raised", "Screws", "Parallel", "Larger"
+TILT, SEAL, STIFF, THIN, RAISED, UNCOMMON, PARALLEL, LARGER, DROPS = "Tilt", "Seal", "Stiff", "ThinWall", "Raised", "Screws", "Parallel", "Larger", "Drops"
 KINDS = {
     TILT: ("The board may tilt", "A board with fewer than three mounting holes"),
     SEAL: ("The gasket's sealing lip is short or missing", "With a thin gasket or a thin side wall"),
@@ -11,6 +11,7 @@ KINDS = {
     UNCOMMON: ("There are no common screws of the right length", "For the board; with a suggestion for a distance that has some"),
     PARALLEL: ("Batteries in parallel must be alike", "Of the same type and equally charged"),
     LARGER: ("The case is larger than the contents need", "And the reason for that"),
+    DROPS: ("The board and batteries are loose in the lid", "If only ribs hold them, in a case that stands on its lid"),
 }
 
 

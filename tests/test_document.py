@@ -1138,6 +1138,15 @@ def upright():
     expect(not case.Proxy.shown(case)["TraySqueeze"], "no squeeze to choose")
     loose = doc.Base.Shape.Volume
     become(TrayHeldBy=sketch_case.FRICTION)
+    before = {name: getattr(case, name) for name in ("TrayHeldBy", "Closure", "StandsOn")}
+    for held, closure, stands, told in (
+        (sketch_case.LOOSE, kinds.LATCHES, sketch_case.ON_LID, True), (sketch_case.FRICTION, kinds.LATCHES, sketch_case.ON_LID, False),
+        (sketch_case.LOOSE, kinds.LATCHES, sketch_case.ON_BASE, False), (sketch_case.LOOSE, kinds.SNAP, sketch_case.ON_LID, False),
+    ):
+        case.TrayHeldBy, case.Closure, case.StandsOn = held, closure, stands
+        arrange.update(doc)
+        expect(case.isValid() and ("drop out" in case.Notes) == told, f"{held}, {closure}, {stands}: {case.Notes}")
+    become(**before)
     expect(case.Proxy.shown(case)["TraySqueeze"] and doc.Base.Shape.Volume > loose + 1 and any(n.startswith("Grip1") for n in doc.Base.Shape.ElementMap), f"ridges, with names: {doc.Base.Shape.Volume - loose:.1f}, {[n for n in doc.Base.Shape.ElementMap if 'Grip' in n][:4]}")
     case.TrayHeldBy, case.BoardScrews = usual, boards.POSTS
     arrange.update(doc)
@@ -1229,6 +1238,7 @@ def standing():
     check("the batteries on the side where the outline has room", plan_up, -1)
     shown, greyed = case.Proxy.shown(case), case.Proxy.unsuitable(case)
     expect(case.Chosen.get("UpperEnd") in ("front", "back"), f"the panel tells the upper end: {case.Chosen}")
+    expect({"Left", "Right"} <= greyed and not {"Front", "Back"} & greyed, f"only two ends can be up: {greyed}")
     expect(not shown["BoardToBottom"] and boards.STACKED in greyed and boards.UPRIGHT not in greyed, f"what the panel offers: {greyed}")
     mark = build_on(doc.Base, "Inner_g1")
     case.UpperEnd = "Back"  # of the board seen from the other side: that is at -Y

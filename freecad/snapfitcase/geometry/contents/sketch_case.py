@@ -315,8 +315,7 @@ def _squeezing(p, spot, room):
 def _keep_down(p, result):
     """Pads in the lid, just above the corners of the walls around the batteries."""
     shell, low = result.shell, result.levels.walls + unit.ABOVE
-    unit.note_play(p, result, result.levels.walls)
-    if shell.sideways or shell.lidless or shell.total_height < low + 2 * shell.layer:
+    if not unit.lid_has_pads(p, result, result.levels.walls):
         return
     r, pads = result.layout.inside, []
     wide = max(PAD_WIDTH, p.cells.side)

@@ -56,7 +56,10 @@ class Sizes:
 
         # Between which heights there is something at the walls
         self.rib_heights = -1.0, (self.hook + c + e if self.hooked else p.under)
-        self.held_heights = (0.0 if self.free else p.under - 15, p.under) if self.holder else (p.under - (p.squeeze is not None), self.ridge + 1)
+        if self.holder:
+            self.held_heights = 0.0 if self.free else p.under - 15, p.under
+        else:
+            self.held_heights = p.under - (1.0 if p.ribs_only else 0.0), self.ridge + 1  # a friction ridge starts below the tray
 
         self.across = max(self.zone, self.beside)  # from the wall to behind what holds the tray
         self.held_widths = [2 * self.holder.half] if self.holder else [min(p.shell.tab_width, 12.0) if p.shell.tabbed else 12.0, 8.0, 6.0, 5.0]  # the first that fits

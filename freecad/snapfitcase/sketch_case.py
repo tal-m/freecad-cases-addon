@@ -11,6 +11,7 @@ from . import assembly, faces, joints, naming, parameters, preferences, source
 from .battery_cells import CELLS, CHANNELS, CONNECTIONS, FORMULAS, THROUGH_FLOOR, UNWIRED, WIRES, CellCase, cells
 from .case import is_loading
 from .closures import CLOSING, HINGE, PIVOT_PARAMETERS, ShellCase, shell, unsuitable
+from .geometry.basics.notes import DROPS, Note
 from .geometry.basics.outline import Outline
 from .geometry.basics.solids import V, CaseError
 from .geometry.closures import rim_snaps
@@ -21,7 +22,7 @@ from .geometry.closures.kinds import (
 from .geometry.contents import board_shape, sketch_case, upright
 from .geometry.contents.batteries import BatteryParams
 from .geometry.contents.boards import (
-    ALONE, IN_ONE, LAYOUTS, LYING, NUT_BELOW, ONE_LID, ROUTES, STACKED, TWO_LIDS, UPRIGHT, Blocked, BoardParams, Drawing, Hole,
+    ALONE, IN_ONE, LAYOUTS, LYING, NUT_BELOW, ONE_LID, ROUTES, SIDES, STACKED, TWO_LIDS, UPRIGHT, Blocked, BoardParams, Drawing, Hole,
 )
 from .geometry.on_walls.site import is_circle
 from .parameters import DISTANCE, FASTENERS, HIDDEN, INSERTS, NUTS, NUT_CLEARANCE, PRINTING, READ_ONLY, WALLS, Parameter, insert_sizes
@@ -317,13 +318,14 @@ class SketchCase(CellCase, ShellCase):
     def fit_choices(self, obj):
         """Offer only what the layout can have."""
         for name, (every, limited) in FITTING.items():
+            instead = [fewer[0] for fewer in limited.values()]  # what such a layout has put in the place of another choice
             now, before, usual = getattr(obj, name), getattr(obj, "Usual" + name), "Usual" + name
             choices = limited.get(obj.Layout, every)
             setattr(obj, name, choices)
             if now not in choices:
                 setattr(obj, name, choices[0])
                 setattr(obj, usual, now)
-            elif before in choices and now in [fewer[0] for fewer in limited.values()]:  # as it was before a layout that had no such choice
+            elif before in choices and now in instead:
                 setattr(obj, name, before)
                 setattr(obj, usual, "")
             else:
@@ -424,10 +426,11 @@ class SketchCase(CellCase, ShellCase):
 
     def drawing(self, obj):
         """(Drawing, frame that it is in or None without a sketch, warnings)"""
-        outline, board = (source.read(link, obj.Reversed) if link else None for link in (obj.Outline, obj.Board))
+        board = source.read(obj.Board, obj.Reversed) if obj.Board else None
+        outline = source.read(obj.Outline, False) if obj.Outline else None
         stands = outline and board and outline.crosses(board.frame)
-        if stands:
-            outline = source.read(obj.Outline, False)  # its direction is that in which the case opens; only the board turns over
+        if outline and obj.Reversed and not stands:  # otherwise its direction is that in which the case opens, and only the board turns over
+            outline = source.read(obj.Outline, True)
         first = board or outline
         if not first:
             return Drawing(), None, []
@@ -455,37 +458,41 @@ class SketchCase(CellCase, ShellCase):
             result.holes = [_hole(wire, board.edges) for wire in circles]
         return result, frame, warnings
 
-    def compute(self, obj, drawing):
-        """(parameters, result); self.lines are those for the outline sketches."""
-        params = self.params(obj)
+    def compute(self, drawing, params):
+        """The result; self.lines are those for the outline sketches."""
         result = sketch_case.build(drawing, params)
         self.lines = {face: dict(lines) for face, (_placement, lines) in result.faces.items()}
-        return params, result
+        return result
 
     def lines_on(self, obj, face):
         """{name: geometry} for an outline sketch."""
         if not hasattr(self, "lines"):  # after loading a file, if the case itself has not been recomputed
-            self.compute(obj, self.drawing(obj)[0])
+            self.compute(self.drawing(obj)[0], self.params(obj))
         return self.lines[face]
 
     def execute(self, obj):
-        drawing, frame, warnings = self.drawing(obj)
+        (drawing, frame, warnings), params = self.drawing(obj), self.params(obj)
         # Known even if the case cannot be built, so that the panel tells what can be chosen instead.
+        barred = upright.barred_ends(drawing)
+        parameters.put(obj, "Unsuitable", [*(name for name in obj.Unsuitable if name not in SIDES), *barred])
         if drawing.outline:
-            shape = upright.hollow_around(drawing, self.params(obj).up, None) or Outline(drawing.outline)
+            shape = upright.hollow_around(drawing, params.up, None) or Outline(drawing.outline)
         else:
             shape = drawing.board and board_shape.shape_of(drawing.board)
-        self.find_unsuitable(obj, shape)
+        self.find_unsuitable(obj, shape, barred)
         try:
-            params, result = self.compute(obj, drawing)
+            result = self.compute(drawing, params)
         except (Part.OCCError, ZeroDivisionError) as exc:
             raise CaseError(f"The case cannot be built with these sizes. Try values closer to the usual ones. ({exc})") from exc
         if not drawing.outline:
-            self.find_unsuitable(obj, result.shape)
+            self.find_unsuitable(obj, result.shape, barred)
         if obj.Closure == INSIDE_SNAP and rim_snaps.breaks_on_slots(result.shell, result.depth):
             parameters.put(obj, "Unsuitable", [*obj.Unsuitable, SLOTS_INSIDE])
         if frame:  # otherwise the user can move it
             obj.Frame = frame * result.stand  # the sketch is on the side of the board that faces the bottom, or the front if it is upright
+        if params.ribs_only and not params.squeeze and self.shown(obj)["StandsOn"] and self.on_its_lid(obj):
+            text = "The case stands on its lid, so the loose board and batteries stay in that or drop out when you lift the base off. "
+            result.warnings.append(Note(DROPS, text + f"Hold them by \"{FRICTION}\", or let it stand on its base."))
         x, y = result.offset
         beside = f"{result.battery_side} of the board, " if result.battery_side else ""
         obj.TrayAt = "" if params.layout == ALONE or not frame else beside + f"{result.rotation:g} degrees, X {x:.2f} mm, Y {y:.2f} mm"
@@ -493,9 +500,9 @@ class SketchCase(CellCase, ShellCase):
             setattr(obj, face + "Plane", placement)
         self.store(obj, result, warnings, naming.for_sketch_case(result, params))
 
-    def find_unsuitable(self, obj, shape):
-        """shape: the Outline that the case follows, or None for a rectangle, which has sides for everything."""
-        parameters.put(obj, "Unsuitable", unsuitable(shape, shell(obj), obj.Closure) if shape else [])
+    def find_unsuitable(self, obj, shape, barred):
+        """shape: the Outline that the case follows, or None for a rectangle, which has sides for everything; barred: other choices"""
+        parameters.put(obj, "Unsuitable", [*(unsuitable(shape, shell(obj), obj.Closure) if shape else []), *barred])
 
 
 def _find_board(found):

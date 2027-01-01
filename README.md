@@ -340,7 +340,7 @@ screws beside the board hold it instead, from above into heat-set inserts in pos
 case about 10 mm longer or wider, so if you want no snaps, first consider screws into the case.
 
 With *Ribs* there is nothing to bend or unscrew: you just lift the unit out, and pads in the lid end 0.3 mm above it to
-keep it down while the case is closed. *Ribs, loose* leaves the usual fit clearance around it. *Ribs, friction* adds small
+keep it down while the case is closed. *Ribs, loose* leaves the usual fit clearance around it, so in a case that stands on its lid the unit can drop out when you lift the base off. *Ribs, friction* adds small
 ridges that reach 0.15 mm into each side of the tray (**Squeeze per side**), so that it does not rattle and stays in with the lid
 off. Both need the base to reach up past the tray's floor. Without a lid, or with one that slides, nothing keeps the unit down; a note says so.
 
@@ -407,6 +407,8 @@ To change the batteries, take the whole unit out.
 - The wall behind the batteries keeps them in the tray, so put them in before the unit goes in.
 - **Board to bottom** is then the distance from the board to the front wall. In the sketch planes *Left*, *Right*, *Bottom* and *Top* you
   see the board from its edge, and in *Front* and *Back* its outline and holes. A connector from the library is turned to the board.
+- **Connectors and soft plugs:** the whole unit slides past the inside of the walls, so nothing may reach inward from a wall at its height. A connector on the board's edge can face
+  the bottom or the top; one on the board's face can face the front, if it stops before the wall. Soft plugs reach inward, so in the side walls put them in front of the board, clear of the channels and the unit.
 - With a hinged lid, keep tall parts on the front side of the board below the base's rim, or check that the lid passes them: it only knows the board, its screws and the batteries.
 
 It needs a board. Without an outline the case is a rectangle, as small as possible. *Total length* is along its front, and *Total width* from front to back.
@@ -416,7 +418,7 @@ It needs a board. Without an outline the case is a rectangle, as small as possib
 **For another shape**, such as a tube, draw the **Outline** on a plane that is *perpendicular* to the board's sketch: it is the inside of the walls, seen from above.
 The layout then changes to *Stacked, upright* by itself, also if you turn a sketch later.
 
-- The two sketches tell where the board stands in the case, so *Board to bottom*, *Total length* and *Total width* are not used. If the unit does not fit there, the error says how far to move the board, or how much room it needs.
+- The two sketches tell where the board stands in the case, so *Board to bottom*, *Total length* and *Total width* are not used. If the unit does not fit there, the error says how far to move the board, or how much room it needs. It also tells if the unit may fit with another side of the board up.
 - The case opens toward the side that the outline's sketch faces; **Upper end** can turn that around. *Bottom of the case on the other side* puts the batteries on the other side of the board.
 - Two sides of the board have to be perpendicular to the outline's plane. The walls can have any direction, and can be round. The tray becomes as wide as the outline is there.
 - If the back wall is more than 3 mm from the batteries, ribs on it keep them in the tray. They reach up to the base's rim, so don't split such a case low.

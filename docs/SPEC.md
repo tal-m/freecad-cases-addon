@@ -164,12 +164,13 @@ There is one kind of case object, `SketchCase`, with an optional outline, an opt
 - An outline has to be perpendicular to the board, and to two of its sides. `Drawing.plan` is its plane. Choosing such sketches, or turning them, changes the layout to this one, and back for parallel ones.
   The outline's normal is up, unless *Upper end* is the opposite side. The case follows it exactly; it is not made larger for anything.
 - In an outline the channels are where its walls are closest to each other at the tray's floor, and are filled up to a slanted or round wall. It is an error if the board, screws, tray or batteries are not
-  inside it; the text says how to move the board, if it fits elsewhere.
+  inside it; the text says how to move the board, if it fits elsewhere, or else whether it may fit with another side up.
 - The tray's floor is as wide as the case, and its edges run in channels up to the rim. Above the rim it is only as wide as the unit needs, for the lid. A channel stops at an opening and starts again with a slope above it.
 - The unit stands on the bottom with the tray's edge. The lid's top, or pads below it, end 0.3 mm above.
 - The split is 15 mm below the unit's upper end, or as asked for, but at least 10 mm above the floor (or half of the unit's height, if that is less), and not above the unit. Less than 5 mm to take hold of gives a note.
 - A hinged lid gets room to turn past the unit: in front and behind as far as it needs there, or for a hinge on a side wall the same on both sides, so that the channels stay symmetrical. Only what the add-on knows counts: the board, screws, spacers, tray and batteries.
   In an outline there is no more room, so the unit stands out by 10, 5 or 0 mm instead, whichever is the first that the lid does not touch.
+  If a rectangle gets more than 4 mm larger for this, a note tells from which split height it would not.
 - The back wall is close to the batteries, also if *Total width* makes the case larger, so that they cannot leave the tray. If it is more than 3 mm away, in an outline or for a lid that is hinged at the front,
   there are ribs on it behind each standing battery, or two behind lying ones. They end at the rim; if the middle of a battery is above that, a note tells.
 

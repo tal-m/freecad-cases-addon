@@ -32,7 +32,7 @@ def prepare(drawing, p, result):
     lay = Layout(p.cells, result.warnings)
     fixings = [Fixing(hole, p) for hole in drawing.holes]
     least = round_up(max((f.beneath + BESIDE_HEAD for f in fixings if f.beneath), default=0.0), 10)
-    if p.below < least - 1e-6:
+    if not drawing.plan and p.below < least - 1e-6:  # an outline that is perpendicular to the board tells how much there is
         what = "screws and nuts" if p.route == NUT_BELOW else "screw heads"
         result.note_least("Board to bottom", p.below, least, f"for the {what} below the board")
         p = replace(p, below=least)
@@ -61,13 +61,14 @@ def squeezing(root, tip, low, high, face=0.0):
     return [(root, low - tip + root), (tip, low), (tip, high), (face, above), (root, above)]
 
 
-def note_play(p, result, top):
-    """top: of what the lid should keep down"""
+def lid_has_pads(p, result, top):
+    """Whether pads in the lid have to keep the unit down, and can; with a note if nothing does.  top: of what they are above"""
     play = result.shell.total_height - top
     if p.shell.lidless:
         result.warnings.append("Without a lid, nothing but the ribs holds the board and batteries in the case.")
     elif p.shell.sideways and play > MUCH_PLAY:
         result.warnings.append(f"This kind of lid has nothing that keeps the board and batteries down, so they can lift by {play:.1f} mm.")
+    return not p.shell.sideways and not p.shell.lidless and play >= ABOVE + 2 * p.shell.layer
 
 
 # --------------------------------------------------------------------------

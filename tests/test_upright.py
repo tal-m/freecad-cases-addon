@@ -2,6 +2,7 @@
 """Checks of cases in which the board and the batteries stand upright.  Run: freecadcmd tests/test_upright.py  (VARIANTS=a,b limits)."""
 
 import time
+from dataclasses import replace
 
 import FreeCAD as App
 import Part
@@ -99,10 +100,10 @@ def check(name):
     (outline, holes), kind, count, sh, other = VARIANTS[name]
     began, other = time.time(), dict(other)
     wire, place = other.pop("plan", (None, None))
-    d = drawn(outline, holes, wire)
-    d.plan = place
+    drawing = drawn(outline, holes, wire)
+    drawing.plan = place
     p = bo.BoardParams(cells=params(kind, count=count), shell=shell(**sh), layout=bo.UPRIGHT, **other)
-    r = sketch_case.build(d, p)
+    r = sketch_case.build(drawing, p)
     took, bad = time.time() - began, []
 
     def expect(ok, text):
@@ -187,6 +188,10 @@ def check(name):
     if name == "fixed":
         expect(r.rotation == 90 and abs(r.offset[0] - 5) + abs(r.offset[1] + 8) < 1e-6, f"the tray is at {r.rotation}, {r.offset}")
     if name == "low":
+        high = float(next(w for w in r.warnings if "turn past" in w).split("split height of ")[1].split()[0])
+        for split, larger in ((high, False), (high - 2, True)):
+            again = sketch_case.build(drawing, replace(p, split=split))
+            expect(any("turn past" in w for w in again.warnings) == larger, f"another split is enough: {split}, {again.size}")
         expect(abs(r.shell.split_height - 30) < 1e-6, "another split height")
     if name == "wanted":
         expect(max(abs(a - b) for a, b in zip(r.size, (80, 60, 90))) < 1e-4, f"not the wanted size {r.size}")
@@ -215,10 +220,10 @@ def near_all(some, others):
     return max(abs(a - b) for a, b in zip(some, others)) < 1e-4
 
 
-def refused(text, plan=(None, None), **changes):
+def refused(text, plan=(None, None), on=TALL, **changes):
     """What is not possible, and says so"""
     def run():
-        d = drawn(*TALL, plan[0])
+        d = drawn(*on, plan[0])
         d.plan = plan[1]
         p = bo.BoardParams(cells=params("AA", count=2), shell=shell(), **{"layout": bo.UPRIGHT, **LOOSE, **changes})
         try:
@@ -237,6 +242,7 @@ if started(__file__):
         "snaps": refused("only ribs", squeeze=None), "posts": refused("one unit", route=bo.POSTS),
         "aside": refused("mm to the left", plan=box(-32, 32, -12, 40, off=12)),
         "small": refused("along the board", plan=box(-26, 26, -12, 30)),
+        "other_side": refused("faces the left or right side", on=WIDE, plan=box(-32, 32, -12, 40)),
         "parallel": refused("perpendicular", plan=(IN_BOX[0], None)),
         "other_end": refused("Upper end cannot be Left", plan=IN_BOX, up="Left"),
         "flat": refused("Stacked, upright", plan=IN_BOX, layout=bo.STACKED, squeeze=None),
