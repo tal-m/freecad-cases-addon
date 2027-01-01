@@ -8,29 +8,19 @@ from .case import Case
 from .geometry.basics.screws import counted, usual_insert
 from .geometry.basics.solids import UP, V
 from .geometry.closures import enclosure, rim_lip
-from .geometry.closures.shell import OUTSIDE, PLACES, Params
+from .geometry.closures.kinds import (
+    BARE_SIDES, BOTTOM, CLIPS, CLOSURES, COVER, CURVED, DRAW, HINGE_SCREWS, HINGE_STYLES, HINGED, HOOKS, INSIDE_SNAP, INSIDE_SPRING, LATCH_STYLES, LATCHES, LIDLESS,
+    OPEN, OUTSIDE_SNAP, PINS, PLACED, SCREW_PLACES, SCREWED, SCREWS, SCREWS_OUTSIDE, SIDE, SLIDING, SLOTS_INSIDE, SNAP, SPRINGS, UNSPLIT,
+)
+from .geometry.closures.shell import Params
 from .geometry.contents.boards import SIDES
 from .parameters import FASTENERS, LIP_PARAMETERS, NUTS, READ_ONLY, Parameter, insert_sizes
 
-SNAP, CLIPS, LATCHES, SPRINGS, SCREWS = "Snap tabs", "Separate clips", "Hooks and latches", "Hinge and spring catch", "Screws"
-INSIDE = INSIDE_SNAP, INSIDE_SPRING = "Hinge and inside snap", "Hinge and inside spring catch"
-OUTSIDE_SNAP, HINGE_SCREWS = "Hinge and outside snap", "Hinge and screws"
-SLIDING = SLIDE_SNAP, SLIDE_SCREW = "Sliding lid, snap", "Sliding lid, screw"
-COVER = "Cover over the box"
-LIDLESS = OPEN, CURVED = "No lid", "No lid, curved sides"
-CLOSURES = [SNAP, CLIPS, LATCHES, SPRINGS, *INSIDE, OUTSIDE_SNAP, HINGE_SCREWS, *SLIDING, COVER, SCREWS, *LIDLESS]
-UNSPLIT = (COVER, *LIDLESS, *SLIDING)  # the base is as high as the inside
-HOOKS, SLOTS, PINS, SLOTS_INSIDE = HINGE_STYLES = ["Hooks", "Slots", "Screws", "Slots inside"]
-FLAT, PULL_LIP, DRAW = LATCH_STYLES = ["Flat", "Pull lip", "Draw latch"]
 COUNTERSUNK, SOCKET = HEADS = ["Countersunk (Phillips)", "Socket cap (hex)"]
-HINGED = (LATCHES, SPRINGS, *INSIDE, OUTSIDE_SNAP, HINGE_SCREWS)
-SCREWED = (SCREWS, HINGE_SCREWS, SLIDE_SCREW)
-PLACED = (SCREWS, HINGE_SCREWS)  # those whose screws have a choice of places
 FASTENED_BY = {
     SNAP: "tab", CLIPS: "clip", LATCHES: "latch", SPRINGS: "spring catch", INSIDE_SNAP: "snap", INSIDE_SPRING: "spring catch", OUTSIDE_SNAP: "snap",
     SCREWS: "screw", HINGE_SCREWS: "screw", COVER: "snap",
 }
-BOTTOM, SIDE = BARE_SIDES = ["Bottom", "Side"]
 
 HINGE, LID_SCREWS = "Hinge and latches", "Lid screws"  # groups
 SCREW_SIZE = "Nominal screw diameter, e.g. 2 for M2 or 3 for M3."
@@ -107,7 +97,7 @@ CLOSING = [
         "instead of ending them in a short bridge",
     ),
     Parameter(
-        "LidScrewPlaces", LID_SCREWS, PLACES, "Position",
+        "LidScrewPlaces", LID_SCREWS, SCREW_PLACES, "Position",
         "Outside: the case is smallest. Posts use the space that the contents leave free, and stick out of the walls. "
         "Through the wall: the wall is thicker around each screw, partly inside and partly outside, so that less sticks out. "
         "With a gasket this is the same as outside. "
@@ -126,27 +116,6 @@ CLOSING = [
 PIVOT_PARAMETERS = ("ScrewDiameter", "ScrewLength", "NutClearance", "TeardropHoles")
 
 
-def kind(closure, style):
-    """The fields for a closure and a hinge style."""
-    return dict(
-        clips=closure == CLIPS,
-        hooks=closure in HINGED,
-        spring=closure == SPRINGS,
-        inside_snap=closure == INSIDE_SNAP,
-        inside_spring=closure == INSIDE_SPRING,
-        outside_snap=closure == OUTSIDE_SNAP,
-        hinge_screws=closure == HINGE_SCREWS,
-        slide=closure in SLIDING,
-        slide_screw=closure == SLIDE_SCREW,
-        cover=closure == COVER,
-        lidless=closure in LIDLESS,
-        screws=closure == SCREWS,
-        slots=style == SLOTS,
-        slots_inside=style == SLOTS_INSIDE,
-        pins=style == PINS,
-    )
-
-
 def shell(obj, **more):
     """The parameters of the base and lid.  Their heights are still unknown."""
     return Params(
@@ -161,15 +130,15 @@ def shell(obj, **more):
             hinge_side="HingeSide", count="FastenerCount", screw_diameter="ScrewDiameter", screw_length="ScrewLength",
             nut_clearance="NutClearance", teardrop="TeardropHoles",
         ),
-        **kind(obj.Closure, obj.HingeStyle),
+        closure=obj.Closure,
+        hinge=obj.HingeStyle,
+        latch=obj.LatchStyle,
+        bare_side=obj.BareSide,
         **parameters.edges(obj),
-        drawer=obj.Closure == COVER and obj.BareSide == SIDE,
         flush_back=obj.FlushBack,
         curved_tabs=obj.HingeStyle == SLOTS_INSIDE and obj.CurvedTabs,
         open_slots=obj.HingeStyle == SLOTS_INSIDE and obj.OpenSlots,
-        flat_latch=obj.LatchStyle == FLAT,
-        draw_latch=obj.LatchStyle == DRAW,
-        screw_place=obj.LidScrewPlaces if obj.Closure in PLACED else OUTSIDE,
+        screw_place=obj.LidScrewPlaces if obj.Closure in PLACED else SCREWS_OUTSIDE,
         lid_screw_length=obj.LidScrewLength.Value,
         **lid_screws(obj),
     )
@@ -205,7 +174,7 @@ class ShellCase(Case):
         }) | parameters.chosen(obj, {"FastenerCount": obj.TabCount}, unit="")
         if height and abs(height - obj.LipHeight.Value) > 0.005:
             found["LipHeight"] = f"{height:.1f} mm"
-        if p.hooks and result.hooks:
+        if p.hinged and result.hooks:
             found["HingeSide"] = side_name(result.hooks[0].placement.Rotation.multVec(V(0, -1, 0)))
         if p.sideways:
             found["ExitSide"] = side_name(result.lid_motion.Rotation.multVec(UP) * (-1 if p.drawer else 1))
@@ -221,9 +190,11 @@ class ShellCase(Case):
     def clip_carrier(self, obj):
         if obj.Closure != LATCHES:
             return "Base"
-        # The usual latch turns on the lid and is pulled at its lower end; the lever of a draw latch is on the base.
-        turned_over = obj.FlipLatches != (self.on_its_lid(obj) and obj.LatchStyle != DRAW)
-        return "Base" if (obj.LatchStyle == DRAW) != turned_over else "Lid"
+        if obj.LatchStyle == DRAW:  # its lever is on the base
+            return "Lid" if obj.FlipLatches else "Base"
+        # The others turn on the lid, and are pulled at their lower end; so they turn on the base in a case that stands on its lid.
+        on_base = self.on_its_lid(obj) != obj.FlipLatches
+        return "Base" if on_base else "Lid"
 
     def hinged(self, obj, lid="Lid"):
         return obj.Closure in HINGED
@@ -320,10 +291,11 @@ _KNOWN = {}  # what unsuitable() has found
 
 
 def _find_unsuitable(outline, p, closure):
-    suits = lambda q: enclosure.suits(outline, q)
-    found = [c for c in CLOSURES if c != CURVED and not any(suits(replace(p, drawer=False, **kind(c, s))) for s in (HINGE_STYLES if c in HINGED else [HOOKS]))]
+    suits = lambda **kind: enclosure.suits(outline, replace(p, **kind))
+    hinges = lambda c: HINGE_STYLES if c in HINGED else [HOOKS]
+    found = [c for c in CLOSURES if c != CURVED and not any(suits(closure=c, hinge=h, bare_side=BOTTOM) for h in hinges(c))]
     if closure in HINGED:
-        found += [style for style in HINGE_STYLES if not suits(replace(p, **kind(closure, style)))]
-    if closure == COVER and not suits(replace(p, drawer=True)):
+        found += [h for h in HINGE_STYLES if not suits(hinge=h)]
+    if closure == COVER and not suits(bare_side=SIDE):
         found.append(SIDE)
     return found

@@ -12,7 +12,7 @@ import Part
 from . import joints, wall_features
 from .case import Case, all_of
 from .geometry.basics.solids import FAR, UP
-from .geometry.on_walls.cutouts import ANTENNA
+from .geometry.on_walls.site import ANTENNA
 from .openings import Openings
 from .rain_cover import RainCover
 from .wall_features import WallFeature

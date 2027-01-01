@@ -38,10 +38,10 @@ def build(drawing, p, result):
     high = max(p.under, p.height_total - enclosure.height(replace(shell, total_height=0.0)))
     low = high - p.above - p.thickness if p.on_lid else p.below  # of the board
     # When a hinged lid turns, a board on it must not hang into the base, nor one in the base stand up into the lid.
-    heads = _heads_at_walls(result) if shell.hooks else 0.0
+    heads = _heads_at_walls(result) if shell.hinged else 0.0
     if not drawing.board:
         split = round(high / 2 / shell.layer) * shell.layer
-    elif p.on_lid and shell.hooks:
+    elif p.on_lid and shell.hinged:
         split = low - heads
     else:
         split = low + p.thickness + heads
@@ -97,5 +97,5 @@ def _heads_at_walls(result):
 
 
 def _notes(p, result):
-    if p.on_lid and p.shell.hooks and touches_as_it_opens(result, result.contents, result.base, STEPS):
+    if p.on_lid and p.shell.hinged and touches_as_it_opens(result, result.contents, result.base, STEPS):
         yield "The board touches the base while the lid opens; use a lower split height, or more height below the board."

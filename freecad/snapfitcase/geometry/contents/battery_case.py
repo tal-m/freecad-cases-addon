@@ -70,7 +70,7 @@ def _around(lay, p):
     if lay.grip:  # it is a part of the wall
         more = max(0.0, lay.grip.thick - shell.side)
         room = room.grown(front=more, back=more)
-    if shell.hooks:
+    if shell.hinged:
         angle = enclosure.hinge_angle(room, shell)
         shell = replace(shell, hinge_angle=angle)
         least = enclosure.least_beside(shell)
@@ -80,8 +80,8 @@ def _around(lay, p):
 
 def _leave_right(shell):
     """Whether the wires leave at the right end: where the hinge or the front of a drawer is, but not where a lid slides off."""
-    if shell.hooks or shell.drawer:
-        return (shell.hinge_angle if shell.hooks else shell.exit_angle) == 0
+    if shell.hinged or shell.drawer:
+        return (shell.hinge_angle if shell.hinged else shell.exit_angle) == 0
     return shell.slide and shell.exit_angle == 180
 
 
@@ -220,7 +220,7 @@ class _Case:
             angle = shell.exit_angle
             beside = -lay.trench_x if angle == 90 else lay.trench_x
             free = beside, beside
-        at_hinge = shell.hooks and shell.hinge_angle == angle
+        at_hinge = shell.hinged and shell.hinge_angle == angle
         toward = self._toward(angle)
         along, across = toward.multVec(V(1, 0)), toward.multVec(V(0, 1))
         wall = lay.inside.reach(along)

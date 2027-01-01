@@ -37,7 +37,7 @@ class Wall:
 # A bracket over two posts
 # --------------------------------------------------------------------------
 
-LOOSE = 0.5  # beside the posts
+BESIDE = 0.5  # beside the posts
 
 
 def bracket_thickness(distance):
@@ -50,7 +50,7 @@ def bracket(wall, distance, height, held, f, clearance):
     In the middle it reaches down between the posts.  It prints upside down."""
     thick, half = bracket_thickness(distance), distance / 2
     low, wide = wall.inside + height, f.around
-    pad = half - f.around - LOOSE
+    pad = half - f.around - BESIDE
     need(pad >= 1.5, "The two circles are too close together for something between the posts.")
     bar = block(-half, half, -wide, wide, low, low + thick).fuse([cylinder(x, 0, low, low + thick, wide) for x in (-half, half)])
     # It is one layer too deep, so that it presses.
@@ -124,7 +124,7 @@ def relief(wall, cable, f, clearance):
     wedge = lambda sign: z_prism([(-corner - 1, sign), (0, -sign * corner), (corner + 1, sign)], z, end + 1)
     middle = (z + end) / 2
     bores = lambda radius, start, length: [Part.makeCylinder(radius, length, V(x, start, middle), V(0, -1, 0)) for x in (-side, side)]
-    clamp = block(-half, half, -top, -top + thick, z + LOOSE, end)
+    clamp = block(-half, half, -top, -top + thick, z + BESIDE, end)
     return Relief(
         block=solid,
         cuts=[wedge(1), *bores(f.radius, top + 0.01, f.deep)],

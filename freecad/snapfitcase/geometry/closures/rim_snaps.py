@@ -8,6 +8,7 @@ from ..basics.snaps import (
 )
 from ..basics.solids import block, need_split, shifted, wall_prism, x_prism
 from . import hinges
+from .kinds import SLOTS_INSIDE
 
 STOP = 3.0  # width of the stops beside a tab
 STOP_HIGH = 2.5  # how far those outside go up
@@ -140,7 +141,7 @@ def breaks_on_slots(p, deep):
     """Whether snaps inside are likely to break as the lid opens on slots inside the wall, which swing it forward.
 
     deep: from the hinge to the wall opposite.  Even if the case is high enough for tabs that bend gently"""
-    p = replace(p, slots_inside=True)
+    p = replace(p, hinge=SLOTS_INSIDE)
     skirt, e, tongue = 3 * p.nozzle, p.engagement, hinges.Tongue(p)
     out, high = tongue.axis(deep + pocket_depth(p) + 2 * p.nozzle + p.clearance)
     length = max(p.gasket + 2 * e, length_for(skirt, e))

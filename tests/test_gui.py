@@ -192,32 +192,32 @@ def battery_cases():
 
 
 def battery_closures():
-    from freecad.snapfitcase import closures
+    from freecad.snapfitcase.geometry.closures import kinds
 
     Gui.runCommand("BatteryCase_Create")
     wait(500)
     doc = App.ActiveDocument
     case = doc.BatteryCase
-    for closure in closures.CLOSURES:
+    for closure in kinds.CLOSURES:
         field("Closure").setCurrentText(closure)
         settle()
         expect(case.isValid() and case.Closure == closure, closure)
     expect(not doc.Clip.ViewObject.Visibility and not doc.Lid.ViewObject.Visibility, "no latch and lid with curved sides")
     expect(not field("HingeSide").isVisible() and not field("TopThickness").isVisible() and field("SnapEngagement").isVisible(), "nor their fields")
     shot("battery_curved", "viewIsometric")
-    field("Closure").setCurrentText(closures.COVER)
-    field("BareSide").setCurrentText(closures.SIDE)
+    field("Closure").setCurrentText(kinds.COVER)
+    field("BareSide").setCurrentText(kinds.SIDE)
     settle()
     expect(case.isValid() and field("ExitSide").isVisible() and not field("GasketThickness").isEnabled() and "solder tabs" in case.Notes, "a cover that opens at a side")
     shot("battery_drawer", "viewIsometric")
-    field("Closure").setCurrentText(closures.INSIDE_SPRING)
+    field("Closure").setCurrentText(kinds.INSIDE_SPRING)
     field("HingeStyle").setCurrentText("Slots inside")
     field("HingeSide").setProperty("value", 2)
     settle()
     expect(doc.Lid.ViewObject.Visibility, "the lid is back")
     expect(case.isValid() and case.HingeSide == 2 and field("HingeSide").isVisible(), "slot hinge at the left end")
     shot("battery_spring", "viewIsometric")
-    field("Closure").setCurrentText(closures.LATCHES)
+    field("Closure").setCurrentText(kinds.LATCHES)
     settle()
     expect(doc.Clip.ViewObject.Visibility and field("ScrewLength").isVisible() and not field("LidScrewLength").isVisible(), "latch shown")
     shot("battery_latch", "viewIsometric")
@@ -225,7 +225,7 @@ def battery_closures():
 
 def outline_closures():
     """All closures around an outline, and those greyed out where the outline has no sides for them."""
-    from freecad.snapfitcase import closures
+    from freecad.snapfitcase.geometry.closures import kinds
 
     Gui.activateWorkbench("CaseWorkbench")
     doc = App.newDocument("GuiOutline")
@@ -244,21 +244,21 @@ def outline_closures():
     select_and_run(sk)
     case = doc.SketchCase
     settle()
-    expect(usable("Closure") == set(closures.CLOSURES) - {closures.CURVED}, "everything can be chosen for a rectangle")
-    for closure in (c for c in closures.CLOSURES if c != closures.CURVED):
+    expect(usable("Closure") == set(kinds.CLOSURES) - {kinds.CURVED}, "everything can be chosen for a rectangle")
+    for closure in (c for c in kinds.CLOSURES if c != kinds.CURVED):
         field("Closure").setCurrentText(closure)
         settle()
         expect(case.isValid() and case.Closure == closure, closure)
         shot("outline_" + "".join(c for c in closure if c.isalnum()), "viewIsometric")
     expect(not doc.Lid.ViewObject.Visibility and not field("SplitHeight").isVisible() and not field("TopThickness").isVisible(), "no lid, and no fields for it")
-    field("Closure").setCurrentText(closures.COVER)
+    field("Closure").setCurrentText(kinds.COVER)
     expect(field("BareSide").isVisible() and not field("ExitSide").isVisible() and field("GripLip").isVisible(), "a cover can lift off, and has a lip to hold on to")
-    field("BareSide").setCurrentText(closures.SIDE)
+    field("BareSide").setCurrentText(kinds.SIDE)
     settle()
     expect(case.isValid() and field("ExitSide").isVisible() and not field("GasketThickness").isEnabled(), "or the box comes out at a side")
     expect(not field("GripLip").isVisible(), "which needs no such lip")
-    field("Closure").setCurrentText(closures.INSIDE_SPRING)
-    field("HingeStyle").setCurrentText(closures.SLOTS_INSIDE)
+    field("Closure").setCurrentText(kinds.INSIDE_SPRING)
+    field("HingeStyle").setCurrentText(kinds.SLOTS_INSIDE)
     settle()
     expect(case.isValid() and field("FastenerCount").isVisible() and field("SplitHeight").isVisible(), "an inside spring catch with slots inside")
     button(QtWidgets.QDialogButtonBox.Ok)
@@ -267,7 +267,7 @@ def outline_closures():
     settle()
     case = next(o for o in doc.Objects if o.Name.startswith("SketchCase") and o.Outline[0] == circle)
     left = usable("Closure")
-    expect(case.isValid() and not set(closures.INSIDE) & left and {closures.SNAP, closures.COVER, closures.OPEN} <= left, f"for a circle only {sorted(left)}")
+    expect(case.isValid() and not set(kinds.IN_WALLS) & left and {kinds.SNAP, kinds.COVER, kinds.OPEN} <= left, f"for a circle only {sorted(left)}")
     shot("outline_circle", "viewIsometric")
     button(QtWidgets.QDialogButtonBox.Ok)
 
@@ -506,7 +506,7 @@ def defaults():
 
 def cut_open():
     from freecad.snapfitcase import sketch_case
-    from freecad.snapfitcase.geometry.on_walls import cutouts
+    from freecad.snapfitcase.geometry.on_walls import site
 
     Gui.getMainWindow().resize(1300, 1150)
     doc = App.newDocument("GuiOpenings")
@@ -600,29 +600,29 @@ def cut_open():
     Gui.runCommand("CaseOpenings_Create")
     wait(500)
     pair = doc.Openings001
-    field("CirclesAre").setCurrentText(cutouts.HOLD)
+    field("CirclesAre").setCurrentText(site.HOLD)
     settle()
     bracket = doc.getObject("Bracket")
     expect(pair.isValid() and bracket and bracket.isValid() and bracket.ViewObject.Visibility, f"a bracket of its own {pair.getStatusString()}")
     expect(field("HeldThickness").isVisible() and field("PostHeight").isVisible() and not field("WireDiameter").isVisible(), "with its fields")
     shot("openings_bracket", "viewRear")
-    field("CirclesAre").setCurrentText(cutouts.LOOPS)
+    field("CirclesAre").setCurrentText(site.LOOPS)
     settle()
     expect(pair.isValid() and not bracket.ViewObject.Visibility and field("WireWay").isVisible() and not field("PostHeight").isVisible(), "loops need no bracket")
-    field("CirclesAre").setCurrentText(cutouts.HOLD)
+    field("CirclesAre").setCurrentText(site.HOLD)
     settle()
     expect(bracket.ViewObject.Visibility and bracket.Shape.Volume > 50, "it comes back")
     expect(not field("PlugSlit").isVisible(), "a slit is only for a plug")
-    field("Style").setCurrentText(cutouts.PLUG)
+    field("Style").setCurrentText(site.PLUG)
     settle()
     expect(field("PlugSlit").isVisible() and "cannot share" in pair.getStatusString(), f"a plug needs its own sketch {pair.getStatusString()}")
-    field("Style").setCurrentText(cutouts.OPEN)
+    field("Style").setCurrentText(site.OPEN)
     settle()
     expect(pair.isValid(), "and it works again without")
     button(QtWidgets.QDialogButtonBox.Ok)
     bracket.Tip.ViewObject.Proxy.doubleClicked(bracket.Tip.ViewObject)
     wait(300)
-    expect(field("CirclesAre").currentText() == cutouts.HOLD, "a double click on the bracket opens the same panel")
+    expect(field("CirclesAre").currentText() == site.HOLD, "a double click on the bracket opens the same panel")
     button(QtWidgets.QDialogButtonBox.Cancel)
     wait(300)
     doc.undo()

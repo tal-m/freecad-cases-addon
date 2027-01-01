@@ -13,14 +13,15 @@ import traceback
 import FreeCAD as App
 import FreeCADGui as Gui
 import Part
-from freecad.snapfitcase import arrange, closures, sketch_case
+from freecad.snapfitcase import arrange, sketch_case
+from freecad.snapfitcase.geometry.closures import kinds
 from freecad.snapfitcase.geometry.contents import boards
 from PySide import QtCore, QtGui, QtWidgets
 
 V = App.Vector
 OUT = os.environ.get("SHOTS", "/tmp")
 WHICH = os.environ.get("WHICH", "latch")
-KIND = {"snap": closures.SNAP, "clips": closures.CLIPS, "latch": closures.LATCHES, "spring": closures.SPRINGS}.get(WHICH)
+KIND = {"snap": kinds.SNAP, "clips": kinds.CLIPS, "latch": kinds.LATCHES, "spring": kinds.SPRINGS}.get(WHICH)
 TILT = os.environ.get("TILT", "") == "1"
 START = time.time()
 log = open(os.path.join(OUT, "gui.log"), "w")
@@ -93,12 +94,12 @@ def run():
     case = sketch_case.create(doc, sk)
     case.GasketThickness, case.Closure, case.FastenerCount = 1.6, KIND, 2
     case.LatchStyle = "Pull lip"  # a flat one is pulled in below()
-    if KIND == closures.SPRINGS:
+    if KIND == kinds.SPRINGS:
         case.HingeStyle = "Slots"
     doc.recompute()
     wait(500)  # the further clips are added by themselves
     links = [o for o in doc.Objects if o.TypeId == "App::Link"]
-    expect(len(links) == (case.TabCount - 1 if KIND in (closures.CLIPS, closures.LATCHES) else 0), f"{len(links)} copies")
+    expect(len(links) == (case.TabCount - 1 if KIND in (kinds.CLIPS, kinds.LATCHES) else 0), f"{len(links)} copies")
     expect(all(o.isValid() for o in doc.Objects), "everything is valid")
 
     def at(x, y, z):
@@ -128,7 +129,7 @@ def run():
     side = ((0, 0, 1), -60), ((1, 0, 0), 80)
     Gui.ActiveDocument.setEdit(doc.CaseAssembly.Name)
     closed = App.Placement()
-    if KIND not in closures.HINGED:
+    if KIND not in kinds.HINGED:
         look(*front)
         y = doc.SketchCase.LidShape.BoundBox.YMin
 
@@ -148,13 +149,13 @@ def run():
     doc.recompute()
     wait(200)
 
-    if KIND in (closures.CLIPS, closures.LATCHES):
-        carrier = doc.Lid if KIND == closures.LATCHES else doc.Base
+    if KIND in (kinds.CLIPS, kinds.LATCHES):
+        carrier = doc.Lid if KIND == kinds.LATCHES else doc.Base
         home = case.ClipPlacements[0]
         s = doc.Clip.Shape.copy()
         s.Placement = case.Frame.inverse().multiply(doc.Clip.Placement)
         box = s.BoundBox
-        if KIND == closures.CLIPS:
+        if KIND == kinds.CLIPS:
             look(*front)
             x, y, z = box.Center.x, box.YMin, box.ZMin + 5
             off, on = drag(at(x, y, z), [at(x + 20, y, z), at(x - 20, y, z)], lambda: move(doc.Clip, home, carrier).Base.x, "clip")
@@ -173,7 +174,7 @@ def battery_cases():
     Gui.getMainWindow().resize(1300, 900)
     doc = App.newDocument("DragTest")
     case = sketch_case.create_for_batteries(doc)
-    case.Closure = {"slide": closures.SLIDE_SNAP, "slots": closures.INSIDE_SPRING}.get(WHICH, closures.OUTSIDE_SNAP)
+    case.Closure = {"slide": kinds.SLIDE_SNAP, "slots": kinds.INSIDE_SPRING}.get(WHICH, kinds.OUTSIDE_SNAP)
     if WHICH == "slots":
         case.HingeStyle = "Slots inside"
     elif WHICH == "pins":
@@ -219,7 +220,7 @@ def below():
     Gui.getMainWindow().resize(1300, 900)
     case = new_board()
     doc = case.Document
-    case.Closure = closures.LATCHES
+    case.Closure = kinds.LATCHES
     arrange.update(doc)
     wait(500)
     axis = case.Frame * case.ClipPlacements[0] * case.ClipMotion

@@ -11,6 +11,7 @@ from draw import draw_latch_works
 from helpers import chosen, common, holding, moved, overhang, run_checks, started
 from test_battery import params
 
+from freecad.snapfitcase.geometry.closures import kinds
 from freecad.snapfitcase.geometry.closures import enclosure
 from freecad.snapfitcase.geometry.closures.shell import Params
 from freecad.snapfitcase.geometry.contents import sketch_case
@@ -19,12 +20,12 @@ from freecad.snapfitcase.geometry.contents import boards as bo
 V = App.Vector
 UP = V(0, 0, 1)
 N06 = dict(nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=2.4)
-HOOKS = dict(hooks=True)
-SPRING = dict(hooks=True, spring=True)
-INSIDE = dict(hooks=True, inside_snap=True)
-CATCH = dict(hooks=True, inside_spring=True)
-SCREWS = dict(screws=True)
-FLUSH = dict(screws=True, screw_place="Inside")
+HOOKS = dict(closure=kinds.LATCHES)
+SPRING = dict(closure=kinds.SPRINGS)
+INSIDE = dict(closure=kinds.INSIDE_SNAP)
+CATCH = dict(closure=kinds.INSIDE_SPRING)
+SCREWS = dict(closure=kinds.SCREWS)
+FLUSH = dict(closure=kinds.SCREWS, screw_place="Inside")
 
 
 def board(w, h, inset, d=3.2, more=(), corners=4):
@@ -53,7 +54,7 @@ ELL = polygon([(0, 0), (100, 0), (100, 45), (45, 45), (45, 90), (0, 90)], [(4, 4
 SLIM = polygon([(0, 0), (90, 0), (90, 25), (25, 25), (25, 70), (0, 70)], [(4, 4), (86, 4), (4, 66), (86, 21), (21, 66)])
 SKEW = polygon([(0, 0), (90, 0), (110, 60), (20, 60)], [(8, 5), (84, 5), (102, 55), (26, 55)])
 LEAST = dict(least_tray=True)
-DRAW = dict(draw_latch=True, latch_on_base=True, **HOOKS)
+DRAW = dict(latch=kinds.DRAW, latch_on_base=True, **HOOKS)
 
 
 def drawn(board, holes=(), outline=None):
@@ -73,18 +74,18 @@ VARIANTS = {
     "usual": (board(70, 50, 3.5), "AA", 2, {}, {}),
     "usual_nuts": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6), dict(nuts=True)),
     "hooks": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, **HOOKS), {}),
-    "hooks_down": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, latch_on_base=True, flat_latch=True, **HOOKS), {}),
-    "pins_down": (board(70, 50, 3.0), "AA", 2, dict(latch_on_base=True, flat_latch=True, pins=True, count=2, **HOOKS), {}),
+    "hooks_down": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, latch_on_base=True, latch=kinds.FLAT, **HOOKS), {}),
+    "pins_down": (board(70, 50, 3.0), "AA", 2, dict(latch_on_base=True, hinge=kinds.PINS, latch=kinds.FLAT, count=2, **HOOKS), {}),
     "in_snap": (board(70, 50, 3.5), "AA", 2, INSIDE, {}),
-    "in_snap_slots": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, slots_inside=True, **INSIDE), {}),
-    "in_snap_pins": (board(70, 50, 3.5), "AA", 2, dict(pins=True, hinge_side=2, **INSIDE), {}),
-    "in_snap_wanted": (board(60, 40, 3), "AA", 2, dict(slots_inside=True, **INSIDE), dict(length_total=90, width_total=100)),
-    "in_snap_n06": (board(80, 60, 4), "AA", 2, dict(slots=True, **N06, **INSIDE), {}),
-    "in_latch": (board(70, 50, 3.5), "AA", 2, dict(slots_inside=True, latch_on_base=True, flat_latch=True, **HOOKS), {}),
-    "in_spring": (board(70, 50, 3.5), "AA", 2, dict(slots_inside=True, gasket=1.6, hinge_side=1, **SPRING), {}),
+    "in_snap_slots": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, hinge=kinds.SLOTS_INSIDE, **INSIDE), {}),
+    "in_snap_pins": (board(70, 50, 3.5), "AA", 2, dict(hinge=kinds.PINS, hinge_side=2, **INSIDE), {}),
+    "in_snap_wanted": (board(60, 40, 3), "AA", 2, dict(hinge=kinds.SLOTS_INSIDE, **INSIDE), dict(length_total=90, width_total=100)),
+    "in_snap_n06": (board(80, 60, 4), "AA", 2, dict(hinge=kinds.SLOTS, **N06, **INSIDE), {}),
+    "in_latch": (board(70, 50, 3.5), "AA", 2, dict(hinge=kinds.SLOTS_INSIDE, latch=kinds.FLAT, latch_on_base=True, **HOOKS), {}),
+    "in_spring": (board(70, 50, 3.5), "AA", 2, dict(hinge=kinds.SLOTS_INSIDE, gasket=1.6, hinge_side=1, **SPRING), {}),
     "in_catch": (board(70, 50, 3.5), "AA", 2, CATCH, {}),
-    "in_catch_slots": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, slots_inside=True, **CATCH), {}),
-    "in_catch_pins": (board(70, 50, 3.5), "AA", 2, dict(pins=True, hinge_side=1, **CATCH), {}),
+    "in_catch_slots": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, hinge=kinds.SLOTS_INSIDE, **CATCH), {}),
+    "in_catch_pins": (board(70, 50, 3.5), "AA", 2, dict(hinge=kinds.PINS, hinge_side=1, **CATCH), {}),
     "in_catch_n06": (board(80, 60, 4), "AA", 2, dict(**N06, **CATCH), {}),
     "channels": (board(70, 50, 3.5), "AA", 2, {}, {}),
     "channels_three": (board(100, 80, 4), "AA", 3, dict(gasket=1.6, **HOOKS), {}),
@@ -99,13 +100,13 @@ VARIANTS = {
     "flush_nuts": (board(70, 50, 3.0), "AA", 2, dict(nuts=True, **FLUSH), {}),
     "flush_n06": (board(80, 60, 4), "AA", 2, dict(**N06, **FLUSH), {}),
     "flush_wanted": (board(60, 40, 3), "AA", 2, FLUSH, dict(length_total=100, width_total=80)),
-    "pins": (board(70, 50, 3.0), "AA", 2, dict(gasket=1.6, pins=True, **HOOKS), {}),
-    "pins_springs": (board(70, 50, 3.0), "AA", 2, dict(pins=True, **SPRING), {}),
-    "screwed": (board(70, 50, 3.0), "AA", 2, dict(gasket=1.6, screws=True), {}),
-    "hooks_slots": (board(80, 60, 4), "AA", 3, dict(slots=True, **HOOKS), {}),
+    "pins": (board(70, 50, 3.0), "AA", 2, dict(gasket=1.6, hinge=kinds.PINS, **HOOKS), {}),
+    "pins_springs": (board(70, 50, 3.0), "AA", 2, dict(hinge=kinds.PINS, **SPRING), {}),
+    "screwed": (board(70, 50, 3.0), "AA", 2, dict(gasket=1.6, closure=kinds.SCREWS), {}),
+    "hooks_slots": (board(80, 60, 4), "AA", 3, dict(hinge=kinds.SLOTS, **HOOKS), {}),
     "springs": (board(70, 50, 3.5), "AA", 2, SPRING, {}),
-    "springs_slots": (board(90, 60, 4), "18650", 2, dict(gasket=1.6, slots=True, **SPRING), {}),
-    "clips": (board(70, 50, 3.5), "AA", 2, dict(clips=True, gasket=1.6), {}),
+    "springs_slots": (board(90, 60, 4), "18650", 2, dict(gasket=1.6, hinge=kinds.SLOTS, **SPRING), {}),
+    "clips": (board(70, 50, 3.5), "AA", 2, dict(closure=kinds.CLIPS, gasket=1.6), {}),
     "n06": (board(80, 60, 4), "AA", 2, N06, {}),
     "n06_nuts_spring": (board(80, 60, 4), "AA", 2, dict(**N06, **SPRING), dict(nuts=True)),
     # Little room
@@ -123,12 +124,12 @@ VARIANTS = {
     "two_holes": (board(80, 50, 4, 4.3, corners=2), "C", 1, {}, {}),
     "d_cells": (board(120, 80, 5, 4.3), "D", 2, {}, dict(nuts=True)),
     "lip": (board(70, 50, 3.5), "AA", 2, dict(lip=1.2), {}),
-    "lip_slots": (board(70, 50, 3.5), "AA", 2, dict(lip=1.2, hooks=True, outside_snap=True, slots=True), {}),
-    "slots_stops": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, hooks=True, outside_snap=True, slots=True), {}),
-    "lip_in": (board(70, 50, 3.5), "AA", 2, dict(lip=1.2, slots_inside=True, **INSIDE), {}),
+    "lip_slots": (board(70, 50, 3.5), "AA", 2, dict(lip=1.2, closure=kinds.OUTSIDE_SNAP, hinge=kinds.SLOTS), {}),
+    "slots_stops": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, closure=kinds.OUTSIDE_SNAP, hinge=kinds.SLOTS), {}),
+    "lip_in": (board(70, 50, 3.5), "AA", 2, dict(lip=1.2, hinge=kinds.SLOTS_INSIDE, **INSIDE), {}),
     "corner": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, corner=4.0), {}),
     "corner_small": (board(70, 50, 3.5), "AA", 2, dict(corner=0.5, **HOOKS), {}),
-    "corner_in": (board(70, 50, 3.5), "AA", 2, dict(corner=4.0, slots_inside=True, **INSIDE), {}),
+    "corner_in": (board(70, 50, 3.5), "AA", 2, dict(corner=4.0, hinge=kinds.SLOTS_INSIDE, **INSIDE), {}),
     "corner_posts": (board(70, 50, 3.5), "AA", 2, dict(corner=3.5), dict(route=bo.POSTS)),
     "wanted_height": (board(60, 40, 3), "AA", 2, {}, dict(height_total=80)),
     "wanted_size": (board(60, 40, 3), "AA", 2, {}, dict(length_total=90, width_total=70)),
@@ -137,9 +138,9 @@ VARIANTS = {
     "low": (board(70, 50, 3.5), "AA", 2, {}, dict(split=10.0)),
     "low_least": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6), dict(split=1.0)),
     "low_hooks": (board(70, 50, 3.5), "AA", 2, HOOKS, dict(split=14.0)),
-    "low_slots": (board(70, 50, 3.5), "AA", 2, dict(slots_inside=True, **INSIDE), dict(split=14.0)),
-    "low_side": (board(70, 50, 3.5), "AA", 2, dict(pins=True, hinge_side=1, **SPRING), dict(split=14.0)),
-    "low_n06": (board(80, 60, 4), "AA", 2, dict(slots=True, **N06, **HOOKS), dict(split=14.0)),
+    "low_slots": (board(70, 50, 3.5), "AA", 2, dict(hinge=kinds.SLOTS_INSIDE, **INSIDE), dict(split=14.0)),
+    "low_side": (board(70, 50, 3.5), "AA", 2, dict(hinge=kinds.PINS, hinge_side=1, **SPRING), dict(split=14.0)),
+    "low_n06": (board(80, 60, 4), "AA", 2, dict(hinge=kinds.SLOTS, **N06, **HOOKS), dict(split=14.0)),
     "low_deep": (board(70, 50, 3.5), "AA", 2, HOOKS, dict(above=30.0, below=20.0, split=30.0)),
     "low_screws": (board(70, 50, 3.5), "AA", 2, {}, dict(holder=2.0, split=10.0)),
     "low_posts": (board(70, 50, 3.5), "AA", 2, HOOKS, dict(route=bo.POSTS, split=12.0)),
@@ -148,7 +149,7 @@ VARIANTS = {
     # Draw latches
     "draw": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, **DRAW), {}),
     "draw_over": (board(70, 50, 3.5), "AA", 2, {**DRAW, "latch_on_base": False}, {}),
-    "draw_low": (board(80, 60, 4), "AA", 2, dict(slots=True, lip=1.2, **N06, **DRAW), dict(split=20.0)),
+    "draw_low": (board(80, 60, 4), "AA", 2, dict(hinge=kinds.SLOTS, lip=1.2, **N06, **DRAW), dict(split=20.0)),
     # Other ways to screw it together
     "posts": (board(70, 50, 3.5), "AA", 2, {}, dict(route=bo.POSTS)),
     "posts_nuts": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, **HOOKS), dict(route=bo.POSTS, nuts=True)),
@@ -159,7 +160,7 @@ VARIANTS = {
     "through": (board(70, 50, 3.5), "AA", 2, {}, dict(route=bo.THROUGH)),
     "through_nuts": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, **SPRING), dict(route=bo.THROUGH, nuts=True)),
     "through_small": (board(30, 30, 3, 2.2), "AAA", 2, {}, dict(route=bo.THROUGH, nuts=True)),
-    "through_n06": (board(85, 56, 3.5, 2.7), "AA", 3, dict(clips=True, **N06), dict(route=bo.THROUGH)),
+    "through_n06": (board(85, 56, 3.5, 2.7), "AA", 3, dict(closure=kinds.CLIPS, **N06), dict(route=bo.THROUGH)),
     "nut_below": (board(70, 50, 3.5), "AA", 2, {}, dict(route=bo.NUT_BELOW)),
     "nut_below_screws": (board(60, 40, 3), "AA", 2, HOOKS, dict(route=bo.NUT_BELOW, holder=3.0)),
     "screws": (board(70, 50, 3.5), "AA", 2, {}, dict(holder=3.0)),
@@ -173,12 +174,12 @@ VARIANTS = {
     "shape_round": (round_board(45), "AA", 2, {}, {}),
     "shape_round_least": (round_board(45), "AA", 2, dict(lip=1.2), LEAST),
     "shape_round_posts": (round_board(45), "AA", 2, dict(gasket=1.6), dict(route=bo.POSTS, nuts=True, **LEAST)),
-    "shape_round_screws": (round_board(45), "AA", 1, dict(screws=True), dict(holder=2.0)),
+    "shape_round_screws": (round_board(45), "AA", 1, dict(closure=kinds.SCREWS), dict(holder=2.0)),
     "shape_hexagon": (HEXAGON, "AA", 2, dict(lip=1.2, **SPRING), {}),
     "shape_hexagon_least": (HEXAGON, "AA", 1, dict(gasket=1.6, **HOOKS), LEAST),
     "shape_hexagon_through": (HEXAGON, "AA", 2, dict(**N06), dict(route=bo.THROUGH)),
     "shape_ell": (ELL, "AA", 2, {}, {}),
-    "shape_ell_least": (ELL, "AAA", 2, dict(clips=True), LEAST),
+    "shape_ell_least": (ELL, "AAA", 2, dict(closure=kinds.CLIPS), LEAST),
     "shape_ell_posts": (ELL, "AA", 2, dict(corner=4.0), dict(route=bo.POSTS, **LEAST)),
     "shape_ell_in": (ELL, "AA", 2, INSIDE, {}),
     "shape_ell_flush": (ELL, "AA", 2, FLUSH, dict(nuts=True)),
@@ -390,15 +391,15 @@ def check(name, spec):
             q.Placement = r.turn.multiply(App.Placement(UP * d, App.Rotation())).multiply(q.Placement)
             expect(common(q, r.tray) < 0.02 or d == 0 and common(q, r.tray) < 0.05, f"battery at {y:.1f} stuck at {d}")
     # The lid opens without touching what is inside.
-    for step in (1, 2, 4, 8, 15, 30, 60, 85) if p.shell.hooks else (0.5, 2, 5, 12, 30):
+    for step in (1, 2, 4, 8, 15, 30, 60, 85) if p.shell.hinged else (0.5, 2, 5, 12, 30):
         q = r.lid.copy()
-        if p.shell.hooks:
+        if p.shell.hinged:
             q.Placement = r.lid_motion.multiply(App.Placement(V(), App.Rotation(UP, step))).multiply(r.lid_motion.inverse()).multiply(q.Placement)
         else:
             q.translate(UP * step)
         for n, s in unit:
             expect(common(q, s) < 0.02, f"lid hits {n} when opened by {step}: {common(q, s):.2f}")
-    if p.shell.hooks and not (p.shell.spring or p.shell.inside_snap or p.shell.inside_spring or p.shell.outside_snap):
+    if p.shell.hinged and not (p.shell.spring or p.shell.inside_snap or p.shell.inside_spring or p.shell.outside_snap):
         draw_latch_works(r, r.shell, expect) if p.shell.draw_latch else latch_works(r, p, expect)
     if p.shell.outside_snap:
         out = r.hooks[0].placement.Rotation.multVec(V(0, -1, 0))

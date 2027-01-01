@@ -8,12 +8,13 @@ from xml.etree import ElementTree
 
 import FreeCAD as App
 import Part
-from helpers import expect, run_parts
+from helpers import board_sketch, expect, rectangle, run_parts
 
-from freecad.snapfitcase import arrange, closures, openings, printing, rain_cover, sketch_case, wall_features
+from freecad.snapfitcase import arrange, openings, printing, rain_cover, sketch_case, wall_features
+from freecad.snapfitcase.geometry.closures import kinds
 from freecad.snapfitcase.geometry.basics.solids import DOWN, UP
 from freecad.snapfitcase.geometry.contents import boards
-from freecad.snapfitcase.geometry.on_walls import cutouts
+from freecad.snapfitcase.geometry.on_walls import site
 
 V = App.Vector
 NS = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}"
@@ -43,20 +44,11 @@ def hanging(shape, up):
     return over, flat
 
 
-def outline(doc, a=70, b=50, holes=False):
-    sk = doc.addObject("Sketcher::SketchObject", "Outline")
-    p = [V(0, 0), V(a, 0), V(a, b), V(0, b)]
-    for i in range(4):
-        sk.addGeometry(Part.LineSegment(p[i], p[(i + 1) % 4]))
-    for x, y in ((3.5, 3.5), (a - 3.5, 3.5), (a - 3.5, b - 3.5), (3.5, b - 3.5)) if holes else ():
-        sk.addGeometry(Part.Circle(V(x, y), UP, 1.6))
-    doc.recompute()
-    return sk
-
-
 def new_case(name, holes=False, **values):
     doc = App.newDocument(name)
-    case = sketch_case.create(doc, outline(doc, 110, 60, holes))
+    sketch = (board_sketch if holes else rectangle)(doc, 110, 60)
+    doc.recompute()
+    case = sketch_case.create(doc, sketch)
     for key, value in values.items():
         setattr(case, key, value)
     arrange.update(doc)
@@ -79,7 +71,7 @@ def names(found):
 
 
 def by_closure():
-    for closure in some(closures.CLOSURES):
+    for closure in some(kinds.CLOSURES):
         doc, case = new_case("Closure", Closure=closure, GasketThickness=2)
         found, notes = printing.pieces(case)
         want = {"Base"} | ({"Lid"} if case.Proxy.uses(case, "Lid") else set()) | ({"Gasket"} if case.Proxy.uses(case, "Gasket") else set())
@@ -88,15 +80,15 @@ def by_closure():
         expect([q.name for q in found if q.soft] == [n for n in ["Gasket"] if n in want], f"{closure}: only the gasket is soft")
         well_laid([q for q in found if not q.soft], closure)
         App.closeDocument(doc.Name)
-        if closure == closures.COVER:
-            doc, case = new_case("Drawer", Closure=closure, BareSide=closures.SIDE)
+        if closure == kinds.COVER:
+            doc, case = new_case("Drawer", Closure=closure, BareSide=kinds.SIDE)
             well_laid(printing.pieces(case)[0], "drawer")
             App.closeDocument(doc.Name)
 
 
 def styles():
     for style, over in some([(s, t) for s in ("Flat", "Pull lip", "Draw latch") for t in (False, True)]):
-        doc, case = new_case("Latch", Closure=closures.LATCHES, LatchStyle=style, FlipLatches=over, FastenerCount=2)
+        doc, case = new_case("Latch", Closure=kinds.LATCHES, LatchStyle=style, FlipLatches=over, FastenerCount=2)
         found, notes = printing.pieces(case)
         latch = next(q for q in found if q.name == "Latch")
         solids = 2 if style == "Draw latch" else 1
@@ -134,11 +126,11 @@ def drawn(body, face, shapes):
 
 
 def loose():
-    doc, case = new_case("Loose", Closure=closures.SCREWS, InsideHeight=45, SplitHeight=36)
-    kinds = [("Front", [(20, 14, 1.1), (50, 14, 1.1)], dict(CirclesAre=cutouts.HOLD)), ("Right", [(25, 14, 2.5)], dict(CirclesAre=cutouts.RELIEF))]
-    kinds += [("Bottom", [(20, -30, 1.1), (50, -30, 1.1)], dict(CirclesAre=cutouts.HOLD)), ("Back", [(-45, 27, 20, 1.6)], dict(Style=cutouts.PLUG))]
-    kinds += [("Left", [(-25, 20, 2.5)], dict(CirclesAre=cutouts.ANTENNA, AntennaFrequency=868.3))]
-    for face, shapes, values in kinds:
+    doc, case = new_case("Loose", Closure=kinds.SCREWS, InsideHeight=45, SplitHeight=36)
+    uses = [("Front", [(20, 14, 1.1), (50, 14, 1.1)], dict(CirclesAre=site.HOLD)), ("Right", [(25, 14, 2.5)], dict(CirclesAre=site.RELIEF))]
+    uses += [("Bottom", [(20, -30, 1.1), (50, -30, 1.1)], dict(CirclesAre=site.HOLD)), ("Back", [(-45, 27, 20, 1.6)], dict(Style=site.PLUG))]
+    uses += [("Left", [(-25, 20, 2.5)], dict(CirclesAre=site.ANTENNA, AntennaFrequency=868.3))]
+    for face, shapes, values in uses:
         cut = openings.create(drawn(doc.Base, face, shapes))
         for key, value in values.items():
             setattr(cut, key, value)
@@ -151,7 +143,7 @@ def loose():
     printing.save(printing.collect([case])[1], path)
     expect(read(path)[0] == {"Plug": 1, "Antenna seal": 1}, "and in the file for soft parts")
     well_laid(found, "loose parts")
-    wall_features.loose_parts(doc)[0].Source.CirclesAre = cutouts.POSTS
+    wall_features.loose_parts(doc)[0].Source.CirclesAre = site.POSTS
     arrange.update(doc)
     expect(sum(n.startswith("Bracket") for n in names(printing.pieces(case)[0])) == 1, "a bracket out of use is left out")
 
@@ -207,7 +199,7 @@ def read(path):
 
 
 def files():
-    doc, case = new_case("Files", Closure=closures.LATCHES, LatchStyle="Draw latch", GasketThickness=2, FastenerCount=2)
+    doc, case = new_case("Files", Closure=kinds.LATCHES, LatchStyle="Draw latch", GasketThickness=2, FastenerCount=2)
     doc.Lid.Label = 'Lid "A" & <B>'
     path = os.path.join(os.environ.get("OUT") or tempfile.mkdtemp(), "box.3mf")
     soft_path = path.replace("box", "box-TPU")

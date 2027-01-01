@@ -126,7 +126,7 @@ class Proxy:
 class Printable(Proxy):
     """What has parts to print, see printing.py."""
 
-    PARTS = ()  # each has a Body, and a property with its shape
+    PARTS = ()  # each has a Body, and a property with its shape. "Clip" is for whatever is hung on a base or lid: clips, latches or draw latches
     LIDS = ()  # the parts among them that open by themselves
     LOOSE = {}  # {further shape to print, that has no Body: name for each of its solids}
 

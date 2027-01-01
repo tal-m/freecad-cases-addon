@@ -11,6 +11,7 @@ from helpers import chosen, common, moved, overhang, poly, run_checks, started
 from test_battery import params
 from test_board import board, drawn, shell
 
+from freecad.snapfitcase.geometry.closures import kinds
 from freecad.snapfitcase import naming
 from freecad.snapfitcase.geometry.basics.outline import Outline
 from freecad.snapfitcase.geometry.basics.solids import CaseError
@@ -19,17 +20,16 @@ from freecad.snapfitcase.geometry.contents import boards, sketch_case
 
 V = App.Vector
 UP = V(0, 0, 1)
-HINGE = dict(hooks=True, lip=1.2)
 CLOSURES = {
-    "snaps": dict(gasket=1.6), "clips": dict(clips=True, gasket=1.6), "latch": dict(gasket=1.6, **HINGE),
-    "draw": dict(gasket=1.6, draw_latch=True, latch_on_base=True, **HINGE), "spring": dict(spring=True, **HINGE),
-    "in_snap": dict(inside_snap=True, **HINGE), "in_spring": dict(inside_spring=True, slots_inside=True, **HINGE),
-    "out_snap": dict(outside_snap=True, **HINGE), "hinge_screws": dict(hinge_screws=True, **HINGE),
-    "slide": dict(slide=True), "slide_screw": dict(slide=True, slide_screw=True), "cover": dict(cover=True, grip=2.5), "cover_gasket": dict(cover=True, gasket=1.6),
-    "drawer": dict(cover=True, drawer=True), "screws": dict(screws=True, lip=1.2), "open": dict(lidless=True),
-    "screws_wall": dict(screws=True, screw_place="Through the wall"), "screws_in": dict(screws=True, screw_place="Inside"),
-    "hinge_screws_wall": dict(hinge_screws=True, screw_place="Through the wall", **HINGE),
-    "hinge_screws_in": dict(hinge_screws=True, screw_place="Inside", **HINGE),
+    "snaps": dict(gasket=1.6), "clips": dict(closure=kinds.CLIPS, gasket=1.6), "latch": dict(gasket=1.6, closure=kinds.LATCHES, lip=1.2),
+    "draw": dict(gasket=1.6, latch=kinds.DRAW, latch_on_base=True, closure=kinds.LATCHES, lip=1.2), "spring": dict(closure=kinds.SPRINGS, lip=1.2),
+    "in_snap": dict(closure=kinds.INSIDE_SNAP, lip=1.2), "in_spring": dict(closure=kinds.INSIDE_SPRING, hinge=kinds.SLOTS_INSIDE, lip=1.2),
+    "out_snap": dict(closure=kinds.OUTSIDE_SNAP, lip=1.2), "hinge_screws": dict(closure=kinds.HINGE_SCREWS, lip=1.2),
+    "slide": dict(closure=kinds.SLIDE_SNAP), "slide_screw": dict(closure=kinds.SLIDE_SCREW), "cover": dict(closure=kinds.COVER, grip=2.5), "cover_gasket": dict(closure=kinds.COVER, gasket=1.6),
+    "drawer": dict(closure=kinds.COVER, bare_side=kinds.SIDE), "screws": dict(closure=kinds.SCREWS, lip=1.2), "open": dict(closure=kinds.OPEN),
+    "screws_wall": dict(closure=kinds.SCREWS, screw_place="Through the wall"), "screws_in": dict(closure=kinds.SCREWS, screw_place="Inside"),
+    "hinge_screws_wall": dict(closure=kinds.HINGE_SCREWS, screw_place="Through the wall", lip=1.2),
+    "hinge_screws_in": dict(closure=kinds.HINGE_SCREWS, screw_place="Inside", lip=1.2),
 }
 BIG = lambda: poly((-20, -15), (125, -15), (125, 85), (-20, 85))
 SMALL_ELL = lambda: poly((-25, -20), (100, -20), (100, 70), (40, 70), (40, 90), (-25, 90))
@@ -47,7 +47,7 @@ WHAT = {
     "on_lid": (lambda: drawn(*BARE), boards.ALONE, dict(above=10.0, on_lid=True)),
     "stacked": (lambda: drawn(*BARE), boards.STACKED, {}),
     "one_lid": (lambda: drawn(*BARE), boards.ONE_LID, {}),
-    "two_lids": (lambda: drawn(*BARE), boards.TWO_LIDS, dict(battery_shell=shell(screws=True))),
+    "two_lids": (lambda: drawn(*BARE), boards.TWO_LIDS, dict(battery_shell=shell(closure=kinds.SCREWS))),
     "in_alone": (lambda: drawn(*BARE, BIG()), boards.ALONE, dict(above=10.0)),
     "in_on_lid": (lambda: drawn(*BARE, SMALL_ELL()), boards.ALONE, dict(above=10.0, on_lid=True)),
     "in_stacked": (lambda: drawn(*BARE, BIG()), boards.STACKED, {}),
@@ -82,7 +82,7 @@ def refused(p, drawing):
 def ways(r):
     """The lid on its way."""
     motion = r.lid_motion
-    if r.shell.hooks:
+    if r.shell.hinged:
         for angle in (2, 5, 10, 20, 40, 80):
             yield f"by {angle} degrees", motion * App.Placement(V(), App.Rotation(UP, angle)) * motion.inverse()
     else:

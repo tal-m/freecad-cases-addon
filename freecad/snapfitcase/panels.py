@@ -134,7 +134,7 @@ class CasePanel:
     """Edits a case live.  OK keeps the changes, Cancel undoes all of them."""
 
     def __init__(self, obj):
-        self.case, self.doc = obj, obj.Document
+        self.obj, self.doc = obj, obj.Document
         self.form = QtWidgets.QWidget()
         self.form.setWindowTitle(obj.Proxy.TITLE)
         layout = QtWidgets.QVBoxLayout(self.form)
@@ -182,12 +182,12 @@ class CasePanel:
 
     def add_sketch(self, name):
         """A row to pick the outline or the board."""
-        label, _unset, tip = self.case.Proxy.SKETCHES[name]
+        label, _unset, tip = self.obj.Proxy.SKETCHES[name]
         self.sketches[name], row = self.picker(
             name, tip, ("Use" + name, "Use selected", "Select a sketch, a flat face or closed edges, and click here", lambda: self.use_sketch(name)),
             ("Clear" + name, "Clear", "Do without", lambda: self.set(name, None)),
         )
-        self.group(self.case.Proxy.REVERSED[0]).addRow(label, row)
+        self.group(self.obj.Proxy.REVERSED[0]).addRow(label, row)
         self.show_sketches()
 
     @staticmethod
@@ -210,7 +210,7 @@ class CasePanel:
 
     def use_sketch(self, name):
         picked = Gui.Selection.getSelectionEx()
-        if len(picked) == 1 and not depends_on(picked[0].Object, self.case):
+        if len(picked) == 1 and not depends_on(picked[0].Object, self.obj):
             obj = picked[0].Object
             subs = [] if obj.isDerivedFrom("Sketcher::SketchObject") else list(picked[0].SubElementNames)
             self.set(name, (obj, subs or [""]))
@@ -219,15 +219,15 @@ class CasePanel:
 
     def show_sketches(self):
         for name, label in self.sketches.items():
-            link = getattr(self.case, name)
-            label.setText(", ".join([link[0].Label, *filter(None, link[1])]) if link else self.case.Proxy.SKETCHES[name][1])
+            link = getattr(self.obj, name)
+            label.setText(", ".join([link[0].Label, *filter(None, link[1])]) if link else self.obj.Proxy.SKETCHES[name][1])
 
     def field(self, p):
         widget, signal, value = make_field(p)
-        widget.setProperty(value, for_field(getattr(self.case, p.name)))
+        widget.setProperty(value, for_field(getattr(self.obj, p.name)))
         if value == "value":  # a number, which also takes formulas
             binding = Gui.ExpressionBinding(widget)
-            binding.bind(self.case, p.name)
+            binding.bind(self.obj, p.name)
             binding.setAutoApply(True)
             connect(widget, signal, lambda _value: self.changed(p.name))
         else:
@@ -249,20 +249,20 @@ class CasePanel:
     def show_beside(self):
         """Only where it differs from the field, and is up to date."""
         for name, label in self.beside.items():
-            text = self.case.Proxy.beside(self.case, name) if self.case.isValid() else ""
+            text = self.obj.Proxy.beside(self.obj, name) if self.obj.isValid() else ""
             label.setText(text)
             label.setVisible(bool(text))
 
     def enable(self):
-        proxy = self.case.Proxy
-        unsuitable = proxy.unsuitable(self.case)
+        proxy = self.obj.Proxy
+        unsuitable = proxy.unsuitable(self.obj)
         for widget in self.inputs.values():
             if isinstance(widget, QtWidgets.QComboBox):
                 for i in range(widget.count()):
                     widget.model().item(i).setEnabled(widget.itemText(i) not in unsuitable)
-        for name, on in proxy.enabled(self.case).items():
+        for name, on in proxy.enabled(self.obj).items():
             self.inputs[name].setEnabled(on)
-        for name, on in proxy.shown(self.case).items():
+        for name, on in proxy.shown(self.obj).items():
             if name in self.groups:
                 self.groups[name].setVisible(on)
             else:
@@ -273,7 +273,7 @@ class CasePanel:
     # Changes
 
     def set(self, name, value):
-        setattr(self.case, name, value)
+        setattr(self.obj, name, value)
         self.show_changes()
         self.show_sketches()
         self.enable()
@@ -281,10 +281,10 @@ class CasePanel:
 
     def changed(self, name):
         """A number was typed, or a formula gave another one."""
-        if not has_formula(self.case, name):
+        if not has_formula(self.obj, name):
             value = number(self.inputs[name].property("value"))  # because a property without a unit takes no quantity
-            if abs(value - number(getattr(self.case, name))) > 1e-9:
-                setattr(self.case, name, value)
+            if abs(value - number(getattr(self.obj, name))) > 1e-9:
+                setattr(self.obj, name, value)
                 self.show_changes(name)
         self.timer.start()
 
@@ -298,13 +298,13 @@ class CasePanel:
                 self.show_choices(widget, name)
                 continue
             kind = "checked" if isinstance(widget, QtWidgets.QCheckBox) else "value"
-            now = getattr(self.case, name)
+            now = getattr(self.obj, name)
             if abs(number(now) - number(widget.property(kind))) > 1e-9:
                 set_silently(widget, kind, for_field(now))
 
     def show_choices(self, widget, name):
         """Some depend on another choice."""
-        choices, now = self.case.getEnumerationsOfProperty(name), getattr(self.case, name)
+        choices, now = self.obj.getEnumerationsOfProperty(name), getattr(self.obj, name)
         widget.blockSignals(True)
         if choices != [widget.itemText(i) for i in range(widget.count())]:
             widget.clear()
@@ -324,17 +324,17 @@ class CasePanel:
 
     def report(self):
         """What is wrong or worth knowing, each in a paragraph of its own."""
-        if self.case.isValid():
-            parts = [("", "", self.summary()), *(("Warning", WARNING, note) for note in self.case.Notes.splitlines())]
+        if self.obj.isValid():
+            parts = [("", "", self.summary()), *(("Warning", WARNING, note) for note in self.obj.Notes.splitlines())]
         else:
-            parts = [("Error, so this cannot be built", ERROR, self.case.getStatusString())]
+            parts = [("Error, so this cannot be built", ERROR, self.obj.getStatusString())]
         lines = [_paragraph(*part) for part in parts if part[-1]]
         self.message.setText("".join(lines))
         self.message.setVisible(bool(lines))
         self.show_beside()
 
     def summary(self):
-        return self.case.Proxy.summary(self.case)
+        return self.obj.Proxy.summary(self.obj)
 
     # Buttons
 
@@ -344,7 +344,7 @@ class CasePanel:
             widget.clearFocus()  # commits a half-typed value
         self.timer.stop()
         self.recompute()
-        if not self.case.isValid():
+        if not self.obj.isValid():
             self.status.setText("<b>Correct the error below, or press Cancel to undo all changes.</b>")
             return False
         self.doc.commitTransaction()
@@ -417,19 +417,19 @@ class OpeningsPanel(CasePanel):
         if name not in library.components():
             return
         old = self.sketch.Preset
-        presets.apply(self.case, name)
-        if without_number(self.case.Label) == without_number(old):  # not renamed by the user
-            self.case.Label = name
+        presets.apply(self.obj, name)
+        if without_number(self.obj.Label) == without_number(old):  # not renamed by the user
+            self.obj.Label = name
         self.show_changes()
         self.enable()
         self.timer.start()
 
     def save(self):
-        name, chosen = QtWidgets.QInputDialog.getText(self.form, "Save to library", "Name of the component:", text=self.case.Label)
+        name, chosen = QtWidgets.QInputDialog.getText(self.form, "Save to library", "Name of the component:", text=self.obj.Label)
         if not chosen:
             return
         try:
-            path = library.save(self.case, name)
+            path = library.save(self.obj, name)
         except (CaseError, OSError) as exc:
             QtWidgets.QMessageBox.warning(self.form, "Save to library", str(exc))
             return
@@ -458,14 +458,14 @@ class CoverPanel(CasePanel):
 
     def use_line(self):
         line = picked_line(Gui.Selection.getSelectionEx())
-        if line and not depends_on(line[0], self.case):
+        if line and not depends_on(line[0], self.obj):
             self.turn(line)
         else:
             self.direction.setText("Select a straight edge or a sketch first")
 
     def turn(self, line):
-        self.case.Direction = line
-        self.direction.setText(rain_cover.direction_text(self.case))
+        self.obj.Direction = line
+        self.direction.setText(rain_cover.direction_text(self.obj))
         self.timer.start()
 
 
@@ -483,14 +483,14 @@ class HolderPanel(CasePanel):
 
     def use(self):
         picked = Gui.Selection.getSelectionEx()
-        if len(picked) == 1 and component_holder.suitable(picked[0].Object, picked[0].SubElementNames, self.case.Case):
+        if len(picked) == 1 and component_holder.suitable(picked[0].Object, picked[0].SubElementNames, self.obj.Case):
             self.set("Faces", (picked[0].Object, list(picked[0].SubElementNames)))
             self.show_component()
         else:
             self.faces.setText("Select a flat face of a component first")
 
     def show_component(self):
-        self.faces.setText(self.case.Whole.Label if self.case.Whole else "None")
+        self.faces.setText(self.obj.Whole.Label if self.obj.Whole else "None")
 
 
 PANELS = {Openings: OpeningsPanel, RainCover: CoverPanel, component_holder.ComponentHolder: HolderPanel}

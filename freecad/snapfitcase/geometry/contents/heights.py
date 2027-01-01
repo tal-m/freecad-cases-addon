@@ -17,7 +17,7 @@ def with_lid(shell, split, room):
     shell = replace(shell, split_height=split)
     parting = shell.parting
     total = max(room, parting + 6 * shell.nozzle + shell.clearance - shell.top + 0.1, parting + 0.5)
-    if shell.hooks and shell.slots_inside:
+    if shell.slots_inside:
         total = max(total, parting + hinges.Tongue(shell).crest - shell.top)
     if shell.latches:  # hung lower than the lid's edge if that is far up
         total, drop = latches.hang_beside(shell, total)

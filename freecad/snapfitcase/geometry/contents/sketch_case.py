@@ -63,8 +63,8 @@ def build(drawing, p):
             result.note_least(f"The case {name}", wanted, least, "for what is inside and the closure")
     result.faces = board_faces.faces(drawing, p, result)
 
-    ears = result.ears(p.shell.slots_inside) if p.shell.hooks else []
-    if result.battery_box and p.battery_shell.hooks:
+    ears = result.ears(p.shell.slots_inside) if p.shell.hinged else []
+    if result.battery_box and p.battery_shell.hinged:
         ears += result.battery_box.ears(p.battery_shell.slots_inside, result.turn)
     enclosure.trim(result, whole=p.layout != TWO_LIDS, ears=ears)
     result.whole = _whole(p, result)
@@ -140,7 +140,7 @@ def _stacked(drawing, p, result):
     turn = App.Rotation(UP, place.rotation)
     result.turn = App.Placement(V(centre.x + place.x, centre.y + place.y, result.levels.floor) - turn.multVec(lay.inside.centre), turn)
 
-    if not result.shape:
+    if not result.shape:  # posts for the lid's screws keep out of the contents; a case with a shape keeps to its outline, whatever is in it
         taken = _contents(p, sizes, rect_around(drawing.board), result)
         shell = replace(place.shell, contents=taken, least_size=(p.length_total, p.width_total))
     for_lid = base_and_lid(result.room, shell, split, high, p, result, limit=limit)
@@ -152,7 +152,7 @@ def _stacked(drawing, p, result):
     _advise(p, drawing.board, place, result)
     result.spacers = Part.makeCompound([_spacer(p, f) for f in fixings])
     result.contents = contents(p, drawing.board, battery_inside.contents(p.cells, lay), screws, result)
-    if sizes.free and shell.hooks:
+    if sizes.free and shell.hinged:
         _note_opening(result)
     result.hardware = hardware(screws, for_lid)
     return p
@@ -237,7 +237,7 @@ def _heights(p, sizes, lay, result):
     result.levels = Levels(p.under, floor, walls)
 
     split = max(sizes.usual, floor + lay.axis)
-    if shell.hooks and (shell.slots or shell.slots_inside):
+    if shell.slots or shell.slots_inside:
         split = max(split, walls + 0.2)  # as it opens, the lid's back tips inward
     if p.split and not shell.full_height:
         if p.split < sizes.least - 1e-6:

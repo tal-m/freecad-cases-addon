@@ -15,11 +15,10 @@ from ..basics.outline import Outline
 from ..basics.places import Sampled, outward
 from ..basics.solids import UP, V, CaseError, round_up
 from . import tray_plate
+from .board_shape import SLACK, grid
 from .boards import SIDES, Spot, Wall
 from .tray_place import RIB_WIDTHS, Place, layers_at
 
-STEP = 0.5  # of the search, or more in a large case
-SLACK = 0.05  # between the batteries' walls and those of the case, more than the clearance
 MAX_SAG = 0.4  # of a curved wall behind a rib or finger
 KINK = 5.0  # degrees between points of the outline, at a corner
 TRIES = 5  # places for each direction of the batteries
@@ -102,7 +101,7 @@ class _Search:
 
     def _places(self, angle):
         """The best few with the batteries in this direction."""
-        spots = self.grid
+        spots = self.spots
         spots = spots[self._fits(spots, angle)] if len(spots) else spots
         if not len(spots):
             return []
@@ -116,24 +115,20 @@ class _Search:
             order = np.lexsort((np.round(off, 3), np.where(left, layers, np.inf)))
             best = next(i for i in order if left[i])
             x, y = (spots[best] - self.middle).tolist()
-            place = Place(angle, "", box.wide, box.high, [], [], x=x, y=y, needed=round(float(layers[best]) * self.p.shell.layer, 6), inside=box)
+            place = Place(angle, box.wide, box.high, x=x, y=y, needed=round(float(layers[best]) * self.p.shell.layer, 6), inside=box)
             place.culprit = self.fixings[int(each[:, best].argmax())] if self.fixings else None
             found.append(place)
             left &= np.hypot(*(spots - spots[best]).T) > APART
         return found
 
     @cached_property
-    def grid(self):
+    def spots(self):
         """Middles of the batteries to try, inside the outline."""
         p, box = self.p, self.hollow.bounds
         if p.rotation is not None:
             spots = np.array([self.middle + (p.x, p.y)])
         else:
-            step = max(STEP, max(box.wide, box.high) / 160)
-            count = lambda size: math.ceil(size / 2 / step)
-            xs = self.middle[0] + step * np.arange(-count(box.wide), count(box.wide) + 1)
-            ys = self.middle[1] + step * np.arange(-count(box.high), count(box.high) + 1)
-            spots = np.concatenate((self.centres, np.stack([a.ravel() for a in np.meshgrid(xs, ys, indexing="ij")], axis=1)))
+            spots = np.concatenate((self.centres, grid(box, self.middle)))
         return spots[self.edge.encloses(spots)]
 
     def _fits(self, spots, angle):

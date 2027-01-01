@@ -10,7 +10,8 @@ from ..basics.notes import THIN, Note
 from ..basics.outline import Outline
 from ..basics.solids import UP, V, CaseError, finished, need, need_positive, need_total
 from . import clips, draw_latch, gasket, hinges, latches, outline_covers, outline_rim, pivots, screw_posts, skirt_snaps, springs
-from .shell import OUTSIDE, Blanks, Result, check_printing, note_rounding
+from .kinds import SCREWS_OUTSIDE
+from .shell import Blanks, Result, check_printing, note_rounding
 
 THICK_GASKET = 8.0  # one this thick still works with every closure
 
@@ -34,7 +35,7 @@ def pinned(room, p):
 
 def skin(room, p):
     """The Rect that is one side wall inside the outside of the case, or of its base, for a Rect or Outline of the hollow."""
-    if p.screws and screw_posts.placed_as(p) != OUTSIDE:
+    if p.screws and screw_posts.placed_as(p) != SCREWS_OUTSIDE:
         found = screw_posts.arrange(_outline(room, p), p)[1]
         return found.bounds if isinstance(found, Outline) else found
     if isinstance(room, Outline):
@@ -62,7 +63,7 @@ def sized(room, p, length, width):
 
 def least_beside(p):
     """Width of a hollow that the closure needs, along the wall with the hinge."""
-    if not p.hooks:
+    if not p.hinged:
         return 0.0
     latch, catch = draw_latch.room(p) if p.latches and p.draw_latch else 2 * pivots.Pivot(p).half + 2, p.tab_width + 12 * p.nozzle + 4
     needs = outline_rim.least_front(p) if p.rim else catch if p.spring else latch
@@ -102,7 +103,7 @@ def build(room, p):
         lid=outline.prism(p.side, p.parting, p.roof),
         dome=dome,
     )
-    if p.hooks:
+    if p.hinged:
         side = hinges.place(outline, p)
         hinge = hinges.build(p, result, side.hooks)
         (springs if p.spring else latches).build(outline, p, result, blanks, side, hinge)
@@ -147,6 +148,8 @@ def _check(p, result):
         Tab_width=p.tab_width, Tab_spacing=p.tab_spacing, Snap_engagement=p.engagement,
     )
     check_printing(p)
+    need(p.hinge_side >= 0 or not p.hinged, "Hinge side cannot be negative.")
+    need(p.exit_side >= 0 or not p.sideways, "Exit side cannot be negative.")
     if not p.full_height:
         need_total(p.parting + 0.5 - p.total_height, p.total_height, "this split height and gasket")
     # Only refuse what cannot exist; a merely weak wall gets a warning.

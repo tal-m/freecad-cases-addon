@@ -11,7 +11,7 @@ from helpers import expect, moved, run_parts, steep, tub
 from freecad.snapfitcase.geometry.basics import screws
 from freecad.snapfitcase.geometry.basics.solids import CaseError, block
 from freecad.snapfitcase.geometry.on_walls import antenna_jig, antenna_tuning, grill
-from freecad.snapfitcase.geometry.on_walls import cutouts as op
+from freecad.snapfitcase.geometry.on_walls import cutouts as op, site
 
 V, UP = App.Vector, App.Vector(0, 0, 1)
 L, W, H = 80.0, 60.0, 40.0
@@ -79,22 +79,22 @@ def walls():
             at, thick = frame(name), floor if name == "Bottom" else wall
             level = name == "Bottom"
             wires = placed([rect(12, 7, -12, 0), ell(4, 0), slot(16, 0), ring(2.5, -12, 10)], at)
-            for style in [q for q in op.STYLES if q != op.PLUG]:
-                r = op.build(body, wires, at, V(0, 0, 1), op.Params(style=style))
+            for style in [q for q in site.STYLES if q != site.PLUG]:
+                r = op.build(body, wires, at, V(0, 0, 1), site.Params(style=style))
                 tag = f"{style}, {name}, wall {thick}"
                 good = r.shape.isValid() and len(r.shape.Solids) == 1 and abs(r.wall - thick) < 1e-6 and not r.warnings
                 left = [through(r.shape, at, *q) for q in ((-12, 0), (2, -2), (16, 0), (-12, 10))]
-                if style == op.GRILL:
+                if style == site.GRILL:
                     left = []  # it has a test of its own
-                want = 0.0 if style != op.SKIN else (0.4)
+                want = 0.0 if style != site.SKIN else (0.4)
                 good = good and all(abs(v - want) < 1e-3 for v in left)
                 over = steep(r.shape, V(0, 0, 1), 0)
                 # Only the short ceilings of the openings themselves may be bridged
-                roof = {op.OPEN: thick, op.BEVELLED: 0.41, op.SKIN: 0.05, op.WINDOW: 0.85, op.GRILL: 2 * thick}[style] * 40
+                roof = {site.OPEN: thick, site.BEVELLED: 0.41, site.SKIN: 0.05, site.WINDOW: 0.85, site.GRILL: 2 * thick}[style] * 40
                 limit = 0.05 if level else roof
                 expect(good and over <= limit, f"{tag}: left {[round(v, 2) for v in left]}, overhang {over:.1f} of {limit:.1f} {r.warnings or ''} {r.hardware}")
                 expect(r.shape.cut(Part.makeBox(L, W, H)).Volume < 1e-3, f"{tag}: nothing sticks out")
-                if style == op.WINDOW:
+                if style == site.WINDOW:
                     lip = 0.8 if not level else 0.6
                     pane = Part.Face(rect(16, 11, -12, 0)).extrude(V(0, 0, -1))
                     pane.translate(V(0, 0, -lip))
@@ -121,7 +121,7 @@ def grills():
                 area = Part.Face(wire).Area
                 for pattern in grill.PATTERNS:
                     for gap, bar in ((3.0, 0.0), (2.0, 2.0)):
-                        r = op.build(body, placed([wire], at), at, V(0, 0, 1), op.Params(style=op.GRILL, pattern=pattern, gap=gap, bar=bar))
+                        r = op.build(body, placed([wire], at), at, V(0, 0, 1), site.Params(style=site.GRILL, pattern=pattern, gap=gap, bar=bar))
                         cut = body.cut(r.shape)
                         free = cut.Volume / thick / area
                         tag = f"{pattern} {gap:g}/{bar:g}, {shape} at {name} turned {turn}"
@@ -134,7 +134,7 @@ def grills():
                         good = good and apart > (bar or 1.2) - 1e-4 and inside < 1e-3 and wide < gap + 1e-3
                         expect(good and 0.2 < free < 0.85, f"{tag}: {len(cut.Solids)} holes, {free:.0%} open, {apart:.2f} apart, bridges {wide:.1f} {r.warnings or ''}")
     at = frame("Front")
-    r = op.build(body, placed([rect(70, 30)], at), at, V(0, 0, 1), op.Params(style=op.GRILL, pattern=grill.BARS))
+    r = op.build(body, placed([rect(70, 30)], at), at, V(0, 0, 1), site.Params(style=site.GRILL, pattern=grill.BARS))
     expect(max(s.BoundBox.ZLength for s in body.cut(r.shape).Solids) < grill.LONGEST, "long bars are tied together")
 
 
@@ -148,7 +148,7 @@ def posts():
                 for d in (2.2, 2.7, 3.2, 4.3):
                     spots = [(-14, -9), (14, -9), (14, 9), (-14, 9)]
                     wires = placed([rect(20, 10)] + [ring(d / 2, *q) for q in spots], at)
-                    r = op.build(body, wires, at, V(0, 0, 1), op.Params(circles=op.POSTS, inserts=inserts, height=8))
+                    r = op.build(body, wires, at, V(0, 0, 1), site.Params(circles=site.POSTS, inserts=inserts, height=8))
                     over = steep(r.shape, V(0, 0, 1), 0)
                     solid = all(through(r.shape, at, *q) >= 0.59 for q in spots)
                     carried(r, name)
@@ -167,14 +167,14 @@ def lowest():
             for thick in (1.2, 2.0, 3.0, 7.0):
                 for inserts in (True, False):
                     at, spot = frame(name), (3, 2)
-                    r = op.build(tub(L, W, H, thick, thick), placed([ring(1.25, *spot)], at), at, V(0, 0, 1), op.Params(circles=op.POSTS, inserts=inserts, **printer))
+                    r = op.build(tub(L, W, H, thick, thick), placed([ring(1.25, *spot)], at), at, V(0, 0, 1), site.Params(circles=site.POSTS, inserts=inserts, **printer))
                     edge = (screws.usual_insert(2)[0] if inserts else 1.8) / 2 + 0.4
                     closed, top = through(r.shape, at, *spot), through(r.shape, at, spot[0] + edge, spot[1])
                     carried(r, name)
                     deep = 3.0 if inserts else 4.0
                     least = max(0.8, 2 * printer.get("nozzle", 0.4)) if name != "Bottom" else max(0.6, 3 * printer.get("layer", 0.2))
                     good = r.shape.isValid() and len(r.shape.Solids) == 1 and not r.warnings and closed >= least - 0.01 and top - closed >= deep - 0.01
-                    expect(good and top <= max(thick + op.SHORTEST, deep + least + 0.1) + 0.01,
+                    expect(good and top <= max(thick + site.SHORTEST, deep + least + 0.1) + 0.01,
                            f"lowest posts in {name}, wall {thick}, {'insert' if inserts else 'screw'}: top at {top:.2f}, closed {closed:.2f}; {r.hardware} {r.warnings or ''}")
 
 
@@ -186,7 +186,7 @@ def behind():
             for height, longest in ((4.5, 0), (8, 0), (1.6, 1.6), (4.5, 1.6)):
                 at, wall, up = frame(name), 1.2 if name == "Bottom" else 2.0, V(0, 0, 1)
                 wires = placed([rect(24.4, 7.6)] + [ring(1.25, *q) for q in spots], at)
-                r = op.build(tub(L, W, H, 2.0, 1.2), wires, at, up, op.Params(style=op.BEVELLED, circles=op.POSTS, inserts=False, height=height, longest=longest, **printer))
+                r = op.build(tub(L, W, H, 2.0, 1.2), wires, at, up, site.Params(style=site.BEVELLED, circles=site.POSTS, inserts=False, height=height, longest=longest, **printer))
                 way = placed([Part.Face(rect(24.39, 7.59)).extrude(V(0, 0, -20))], at)[0]
                 # Beside a post and a slope: the wall's depth there, and that of the post
                 thick, top = (far_side(r.shape, at, *q) for q in ((2.49, 8.5), (spots[1][0], spots[1][1] + 1.4)))
@@ -204,7 +204,7 @@ def holders():
         body = tub(L, W, H, wall, floor)
         for name in os.environ.get("WALLS", "Bottom,Front,Back,Left,Right").split(","):
             at, thick, level = frame(name), floor if name == "Bottom" else wall, name == "Bottom"
-            make = lambda wires, **k: op.build(body, placed(wires, at), at, up, op.Params(**{**printer, **k}))
+            make = lambda wires, **k: op.build(body, placed(wires, at), at, up, site.Params(**{**printer, **k}))
 
             def good(r, tag, limit, parts):
                 over = steep(r.shape, up, 0)
@@ -217,7 +217,7 @@ def holders():
             for inserts in (True, False):
                 pocket = screws.usual_insert(2)[0] if inserts else 1.8
                 for held in (1.6, 4.0, 9.0):
-                    r = make([ring(1.1, -14), ring(1.1, 14)], circles=op.HOLD, held=held, height=6, inserts=inserts)
+                    r = make([ring(1.1, -14), ring(1.1, 14)], circles=site.HOLD, held=held, height=6, inserts=inserts)
                     carried(r, name)
                     # The part that is held: it fits, but for the last layer, which is squeezed
                     lift = printer.get("layer", 0.2)
@@ -229,7 +229,7 @@ def holders():
                     good(r, f"bracket on {held} mm", 0.05 if level else 2 * 10 * 0.75 * pocket, True)
                     expect(r.bracket.common(part).Volume < 1e-3 and abs(pressed - lift) < 0.05, f"it presses {pressed:.2f} mm on the part")
                 for cable in (3.0, 5.0, 8.0):
-                    r = make([ring(cable / 2)], circles=op.RELIEF, inserts=inserts)
+                    r = make([ring(cable / 2)], circles=site.RELIEF, inserts=inserts)
                     good(r, f"strain relief for {cable} mm", 2 * 8 * pocket + 2 * cable * thick, True)
                     line = Part.makeCylinder(0.35 * cable, 18, V(0, 0, -17.9), V(0, 0, 1))
                     line.Placement = at.multiply(line.Placement)
@@ -238,10 +238,10 @@ def holders():
                     expect(line.common(r.shape.fuse(r.bracket)).Volume < 1e-3, "the cable passes")
                     expect(whole.common(r.bracket).Volume > 0.05 and whole.common(r.shape).Volume > 0.05, "and is held on both sides")
             for wire in (1.5, 3.0, 6.0):
-                for way in op.WAYS:
-                    r = make([ring(wire / 2, -12), ring(wire / 2, 12)], circles=op.LOOPS, way=way)
+                for way in site.WAYS:
+                    r = make([ring(wire / 2, -12), ring(wire / 2, 12)], circles=site.LOOPS, way=way)
                     good(r, f"loops for {wire} mm, {way}", 0.05, False)
-                    out = V(0, 1, 0) if way == op.UPWARD else V(1, 0, 0)
+                    out = V(0, 1, 0) if way == site.UPWARD else V(1, 0, 0)
                     rods = [Part.makeCylinder(wire / 2, 12, V(x, 0, -thick - wire / 2 - 0.3) - out * 6, out) for x in (-12, 12)]
                     for rod in rods:
                         rod.Placement = at.multiply(rod.Placement)
@@ -263,7 +263,7 @@ def antennas():
             for coil in kinds if level else kinds[::3]:
                 for inserts, turn in ((True, 0), (False, 90)):
                     c = antenna_jig.Coil(**coil)
-                    p = op.Params(**printer, circles=op.ANTENNA, coil=c, inserts=inserts, turn=turn)
+                    p = site.Params(**printer, circles=site.ANTENNA, coil=c, inserts=inserts, turn=turn)
                     r = op.build(body, placed([ring(3)], at), at, up, p)
                     tag = f"{coil} in {name}, wall {thick}, turned by {turn}"
                     pocket, step = 2.7 if inserts else 1.8, printer.get("layer", 0.2)
@@ -309,11 +309,11 @@ def antennas():
         ([ring(3, -9), ring(3, 9)], {}, "exactly one circle"), ([ring(3)], dict(pitch=0.8), "pitch must be at least"), ([ring(3)], dict(inside=1.5), "too narrow"),
     ):
         try:
-            op.build(body, placed(wires, at), at, up, op.Params(circles=op.ANTENNA, coil=antenna_jig.Coil(**coil)))
+            op.build(body, placed(wires, at), at, up, site.Params(circles=site.ANTENNA, coil=antenna_jig.Coil(**coil)))
             expect(False, why)
         except CaseError as exc:
             expect(why in str(exc), str(exc))
-    r = op.build(body, placed([ring(3, 36)], at), at, up, op.Params(circles=op.ANTENNA))
+    r = op.build(body, placed([ring(3, 36)], at), at, up, site.Params(circles=site.ANTENNA))
     expect(any("flange is not all" in w for w in r.warnings), f"beyond the edge: {r.warnings}")
     # The numbers of the OpenSCAD jig that the formulas are from, with a core, and with a sheath as well
     close = antenna_tuning.Cover(math.log(5.5 / 4.3))
@@ -334,7 +334,7 @@ def antennas():
     board = Part.makeBox(50, 40, 1.6, V(15, 10, 20))
     for mhz in (315, 433.92, 868.3, 915):
         for name in ("Bottom", "Front"):
-            p = op.Params(circles=op.ANTENNA, antenna=antenna_tuning.Antenna(frequency=mhz), board=board, nozzle=0.6, layer=0.3)
+            p = site.Params(circles=site.ANTENNA, antenna=antenna_tuning.Antenna(frequency=mhz), board=board, nozzle=0.6, layer=0.3)
             r = op.build(body, placed([ring(3)], frame(name)), frame(name), up, p)
             straight = 18.8 + 1.2 + 4.35 if name == "Bottom" else 8 + 2 + 4.35
             ok = r.bracket.isValid() and len(r.bracket.Solids) == 1 and not r.warnings and f"{straight:.0f} mm of it straight" in r.coil
@@ -361,7 +361,7 @@ def snapped():
             at, level = frame(name), name == "Bottom"
             for kind in kinds:
                 c = antenna_jig.Coil(**{"turns": 5, "wire": 1.5, "pitch": 2.4, **kind, "snaps": True})
-                r = op.build(body, placed([ring(3)], at), at, up, op.Params(**printer, circles=op.ANTENNA, coil=c, turn=30 if level else 0))
+                r = op.build(body, placed([ring(3)], at), at, up, site.Params(**printer, circles=site.ANTENNA, coil=c, turn=30 if level else 0))
                 tag = f"{kind} snapped into {name}, wall {floor if level else wall}"
                 over = steep(r.shape, up, 0)
                 limit = 0.05 if level else 12 * (wall + 1)  # the short roof of the hole
@@ -390,10 +390,10 @@ def snapped():
                     free = pushed(seal, squeeze)
                     expect(free.common(jig).Volume < 1e-3 and free.cut(r.shape).isValid(), "and its foot lies on the flange, around the collar")
     body, at = tub(L, W, H, 2, 1.2), frame("Front")
-    r = op.build(body, placed([ring(3)], at), at, up, op.Params(circles=op.ANTENNA, coil=antenna_jig.Coil(turns=40, snaps=True), turn=20))
+    r = op.build(body, placed([ring(3)], at), at, up, site.Params(circles=site.ANTENNA, coil=antenna_jig.Coil(turns=40, snaps=True), turn=20))
     expect(any("goes in from inside" in w for w in r.warnings) and any("side by side" in w for w in r.warnings), f"too long, and turned: {r.warnings}")
     try:
-        op.build(body, placed([ring(3, 0, 14)], at), at, up, op.Params(circles=op.ANTENNA, coil=antenna_jig.Coil(snaps=True)))
+        op.build(body, placed([ring(3, 0, 14)], at), at, up, site.Params(circles=site.ANTENNA, coil=antenna_jig.Coil(snaps=True)))
         expect(False, "beyond the edge")
     except CaseError as exc:
         expect("do not fit" in str(exc), str(exc))
@@ -441,7 +441,7 @@ def plugs():
             shape = shape.copy()
             shape.translate(V(x, y))
             wires = placed([shape], at)
-            r = op.build(body, wires, at, V(0, 0, 1), op.Params(style=op.PLUG, nozzle=nozzle, layer=layer, slit=slit))
+            r = op.build(body, wires, at, V(0, 0, 1), site.Params(style=site.PLUG, nozzle=nozzle, layer=layer, slit=slit))
             tag = f"plug, {name}, wall {wall}, at {x}, {y}, slit {slit}"
             case, plug = r.shape, r.bracket
             expect(not r.warnings and case.isValid() and len(case.Solids) == 1 and plug.isValid() and len(plug.Solids) == 1, f"{tag}: one part each {r.warnings}")
@@ -467,16 +467,16 @@ def plugs():
                 expect(len(pressed.Solids) >= 2 and 0.9 * want < pressed.Volume < 1.01 * want, f"{tag}: only two ridges press on the board, {pressed.Volume:.2f} of {want:.2f} mm3")
 
     body, at = tub(L, W, H, 2.4, 1.6), frame("Front")
-    one, two = (op.build(body, placed([rect(20, 1.6, 0, 14)], at), at, V(0, 0, 1), op.Params(style=op.PLUG, play=q)) for q in (0.1, 0.3))
+    one, two = (op.build(body, placed([rect(20, 1.6, 0, 14)], at), at, V(0, 0, 1), site.Params(style=site.PLUG, play=q)) for q in (0.1, 0.3))
     same = one.shape.cut(two.shape).Volume + two.shape.cut(one.shape).Volume
     expect(same < 1e-6 and two.bracket.Volume < one.bracket.Volume - 5, f"more clearance changes only the plug {same:.4f}")
-    make = lambda wires, where=at, b=body, **k: op.build(b, placed(wires, where), where, V(0, 0, 1), op.Params(style=op.PLUG, **k))
+    make = lambda wires, where=at, b=body, **k: op.build(b, placed(wires, where), where, V(0, 0, 1), site.Params(style=site.PLUG, **k))
     for text, args, k in (
         ("too close to the rim", ([rect(20, 1.6, 0, 19)],), {}),
         ("too deep into the case", ([rect(20, 1.6, 0, -16)],), {}),
         ("exactly one slot", ([rect(5, 1.6, -10, 5), rect(5, 1.6, 10, 5)],), {}),
         ("in the way of the plug's flange", ([rect(20, 1.6, 23, 14)],), {}),
-        ("cannot share", ([rect(20, 1.6, 0, 14), ring(1.6, -30, 0), ring(1.6, 30, 0)],), dict(circles=op.HOLD)),
+        ("cannot share", ([rect(20, 1.6, 0, 14), ring(1.6, -30, 0), ring(1.6, 30, 0)],), dict(circles=site.HOLD)),
         ("between the slot and the rim", ([rect(20, 1.6)], at, body.cut(Part.makeBox(5, 10, 5, V(L / 2, -2, H - 12)))), {}),
         ("not straight", ([rect(20, 1.6)], at, body.cut(Part.makeBox(9, 10, 5, V(L / 2 + 1, -2, H - 5)))), {}),
     ):
@@ -488,7 +488,7 @@ def plugs():
     for name, refused in (("lid", True), ("board", False)):  # what is there cannot move away, or can
         behind = block(L / 2 - 5, L / 2 + 5, 2.5, 9, H - 14, H - 11)
         try:
-            r = op.build(body, placed([rect(20, 1.6, 0, 14)], at), at, V(0, 0, 1), op.Params(style=op.PLUG), [(name, behind)])
+            r = op.build(body, placed([rect(20, 1.6, 0, 14)], at), at, V(0, 0, 1), site.Params(style=site.PLUG), [(name, behind)])
             expect(not refused and any(name in text for text in r.warnings), f"only a note about the {name} {r.warnings}")
         except CaseError as exc:
             expect(refused and name in str(exc), f"refuses a plug that runs into the {name}: {exc}")
@@ -501,7 +501,7 @@ def flat_plugs():
     for wall, nozzle, layer in ((1.2, 0.4, 0.2), (1.8, 0.6, 0.3)):
         body = tub(L, W, H, 2.0, wall)
         for name, shape, slit in (("board", rect(20, 1.6), True), ("upright", rect(1.6, 16), False), ("cable", slot(), True), ("round", ring(3), True), ("L", ell, False)):
-            r = op.build(body, placed([shape], at), at, up, op.Params(style=op.PLUG, nozzle=nozzle, layer=layer, slit=slit, circles=op.CUT))
+            r = op.build(body, placed([shape], at), at, up, site.Params(style=site.PLUG, nozzle=nozzle, layer=layer, slit=slit, circles=site.CUT))
             tag, case, plug = f"flat plug, {name}, {wall}", r.shape, r.bracket
             expect(not r.warnings and case.isValid() and len(case.Solids) == 1 and plug.isValid() and len(plug.Solids) == 1, f"{tag}: one part each {r.warnings}")
             expect(steep(case, up, 0) < 0.05, f"{tag}: the case has no overhang {steep(case, up, 0):.2f}")
@@ -516,7 +516,7 @@ def flat_plugs():
 def limits():
     body = tub(L, W, H, 2, 1.2)
     at = frame("Right")
-    make = lambda wires, where=at, b=body, others=(), **k: op.build(b, placed(wires, where), where, V(0, 0, 1), op.Params(**k), others)
+    make = lambda wires, where=at, b=body, others=(), **k: op.build(b, placed(wires, where), where, V(0, 0, 1), site.Params(**k), others)
 
     def refused(text, *args, **k):
         try:
@@ -528,13 +528,13 @@ def limits():
     refused("inside one another", [rect(20, 10), ring(2)])
     refused("not on a wall", [rect(5, 5, 200, 0)])
     refused("not on a wall", [rect(5, 5)], at.multiply(App.Placement(V(0, 0, 7), App.Rotation())))
-    refused("too small", [ring(0.8)], circles=op.POSTS)
-    refused("changes nothing", [rect(5, 5)], style=op.SKIN, skin=2.5)
+    refused("too small", [ring(0.8)], circles=site.POSTS)
+    refused("changes nothing", [rect(5, 5)], style=site.SKIN, skin=2.5)
     r = make([rect(10, 10, 0, 18)])
     expect(any("flat, closed wall" in w for w in r.warnings), f"beyond the edge: {r.warnings}")
-    r = make([rect(8, 6)], style=op.BEVELLED, bevel=5)
+    r = make([rect(8, 6)], style=site.BEVELLED, bevel=5)
     expect(any("limited" in w for w in r.warnings), f"wide bevel: {r.warnings}")
-    r = make([ring(1.6)], circles=op.POSTS, height=1)
+    r = make([ring(1.6)], circles=site.POSTS, height=1)
     expect(any("too short" in w for w in r.warnings), f"short posts: {r.warnings}")
     # Rib behind, another part behind, another in front
     rib = body.fuse(Part.makeBox(3, 2, H, V(L - 5, W / 2 - 1, 0)))
@@ -543,27 +543,27 @@ def limits():
     tray, latch = Part.makeBox(60, 50, 3, V(17.5, 5, H / 2)), Part.makeBox(3, 6, 6, V(L, W / 2, H / 2))
     r = make([rect(10, 6)], others=[("battery tray", tray), ("latch", latch)])
     expect(any("battery tray is right behind" in w for w in r.warnings) and any("latch is in front" in w for w in r.warnings), f"others: {r.warnings}")
-    refused("runs into the battery tray", [ring(1.6)], others=[("battery tray", tray)], circles=op.POSTS)
+    refused("runs into the battery tray", [ring(1.6)], others=[("battery tray", tray)], circles=site.POSTS)
     # Into the walls beside, or out of the case
     for name, x in (("Bottom", 38.5), ("Front", 38.5)):
-        refused("mounting post", [ring(1.6, x, 0)], frame(name), circles=op.POSTS)
-    refused("does not fit on this wall", [ring(1.6, 0, 18.5)], circles=op.POSTS)
-    refused("too close to an opening", [rect(10, 6), ring(1.6, 0, 5)], circles=op.POSTS)
+        refused("mounting post", [ring(1.6, x, 0)], frame(name), circles=site.POSTS)
+    refused("does not fit on this wall", [ring(1.6, 0, 18.5)], circles=site.POSTS)
+    refused("too close to an opening", [rect(10, 6), ring(1.6, 0, 5)], circles=site.POSTS)
     spots = [(q * 30, w) for q in (-1, 1) for w in (-24, 24)]
     for x, close in ((0, False), (5.5, True)):  # the posts are clear of the wall, but the edge of the display is not
-        r = make([ring(1.6, a + x, b) for a, b in spots], frame("Bottom"), circles=op.POSTS, inserts=False)
+        r = make([ring(1.6, a + x, b) for a, b in spots], frame("Bottom"), circles=site.POSTS, inserts=False)
         expect(bool(r.warnings) == close and all("What is screwed" in w for w in r.warnings), f"a display {x} mm from the middle: {r.warnings}")
-    for kind in (op.LOOPS, op.RELIEF):
+    for kind in (site.LOOPS, site.RELIEF):
         r = make([ring(2, 37)], frame("Bottom"), circles=kind)
         expect(any("runs into a wall" in w for w in r.warnings), f"{kind} at a wall: {r.warnings}")
-    refused("exactly two circles", [ring(1.6)], circles=op.HOLD)
-    refused("at the same place", [ring(1.6), ring(1.6)], circles=op.HOLD)
-    refused("cannot share its sketch", [rect(20, 2), ring(2, 25)], style=op.PLUG, circles=op.ANTENNA)
-    refused("too close together", [ring(1.6, -3), ring(1.6, 3)], circles=op.HOLD)
-    refused("exactly one circle", [ring(1.6, -3), ring(1.6, 3)], circles=op.RELIEF)
+    refused("exactly two circles", [ring(1.6)], circles=site.HOLD)
+    refused("at the same place", [ring(1.6), ring(1.6)], circles=site.HOLD)
+    refused("cannot share its sketch", [rect(20, 2), ring(2, 25)], style=site.PLUG, circles=site.ANTENNA)
+    refused("too close together", [ring(1.6, -3), ring(1.6, 3)], circles=site.HOLD)
+    refused("exactly one circle", [ring(1.6, -3), ring(1.6, 3)], circles=site.RELIEF)
     # Posts and frames near the floor and corner stay inside the case
     for name in ("Right", "Front", "Bottom"):
-        for k in (dict(circles=op.POSTS, height=12), dict(style=op.WINDOW, pane=3)):
+        for k in (dict(circles=site.POSTS, height=12), dict(style=site.WINDOW, pane=3)):
             q = (-25, 0) if name == "Bottom" else (-24, -14)
             r = make([ring(1.6, *q)], frame(name), **k)
             tight = [w for w in r.warnings if "pane does not fit" in w]
@@ -571,23 +571,23 @@ def limits():
             whole = Part.makeBox(L, W, H).cut(Part.makeBox(L - 0.8, W - 0.8, H, V(0.4, 0.4, 0.4))).Volume
             expect(whole - sealed < 0.4 * 3.2 ** 2 * 0.79 + 1e-3, f"only the opening itself breaks the skin {tight}")
             expect(r.shape.isValid() and len(r.shape.Solids) == 1 and r.shape.cut(Part.makeBox(L, W, H)).Volume < 1e-3, f"near a corner of {name}: {k}")
-    r = make([rect(6, 6, -24, -15)], style=op.WINDOW)
+    r = make([rect(6, 6, -24, -15)], style=site.WINDOW)
     expect(any("pane does not fit" in w for w in r.warnings), f"window at the floor: {r.warnings}")
     # A window between posts: the pane can be put in from inside, and a post too close to it is reported
     for name in ("Bottom", "Right"):
         for x, close in ((14, False), (11.2, False), (9.5, True)):
-            r = make([rect(12, 8)] + [ring(1.6, a, b) for a in (-x, x) for b in (-6, 6)], frame(name), style=op.WINDOW, circles=op.POSTS)
+            r = make([rect(12, 8)] + [ring(1.6, a, b) for a in (-x, x) for b in (-6, 6)], frame(name), style=site.WINDOW, circles=site.POSTS)
             lip = 0.6 if name == "Bottom" else 0.8
             way = Part.Face(rect(16, 12)).extrude(V(0, 0, -15))
             way.translate(V(0, 0, -lip - 0.001))
             way.Placement = frame(name).multiply(way.Placement)
             expect(r.shape.common(way).Volume < 1e-3 and len(r.shape.Solids) == 1 and any("weakened" in w for w in r.warnings) == close, f"pane past posts at {x}, {name} {r.warnings}")
     for name in ("Bottom", "Right"):
-        r = make([rect(12, 8)] + [ring(1.6, a, b) for a in (-9, 9) for b in (-6, 6)], frame(name), style=op.WINDOW, circles=op.POSTS, insert_hole=3.7, insert_length=5)
+        r = make([rect(12, 8)] + [ring(1.6, a, b) for a in (-9, 9) for b in (-6, 6)], frame(name), style=site.WINDOW, circles=site.POSTS, insert_hole=3.7, insert_length=5)
         expect(len(r.shape.Solids) == 1 and r.shape.isValid(), f"the pane's way does not cut off a post on {name}, even one with a large insert")
     # The same from a sketch on the inside of the wall
     inner = at.multiply(App.Placement(V(0, 0, -2), App.Rotation()))
-    a, b = make([rect(8, 6)], style=op.BEVELLED), make([rect(8, 6)], inner, style=op.BEVELLED)
+    a, b = make([rect(8, 6)], style=site.BEVELLED), make([rect(8, 6)], inner, style=site.BEVELLED)
     expect(abs(a.shape.Volume - b.shape.Volume) < 1e-6 and a.shape.cut(b.shape).Volume < 1e-6, "a sketch on the inside face gives the same")
 
 

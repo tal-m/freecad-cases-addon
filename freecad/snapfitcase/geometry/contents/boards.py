@@ -231,6 +231,10 @@ class _Screw:
     def __init__(self, hole, d, p):
         n = p.shell.nozzle
         self.hole, self.d = hole, d
+        # None for what this kind of screw does not have
+        self.least = None  # where it must end at least, in a nut or insert
+        self.tip = self.reach = None  # where it ends, and how high what is in the tray reaches, for one from below
+        self.blind = self.nut_at = self.post_low = None  # in a post: the lowest for its hole, the top of its nut, and where the post starts
         self.head, self.head_height = socket_head(d)
         self.bore = clearance_radius(d, p.shell.clearance)
         self.seat = max(p.floor, 1.2, 3 * p.shell.layer)  # floor below the head, nut or insert

@@ -27,7 +27,7 @@ TAPER = math.tan(math.radians(3))  # of the notch's sides, so that it is easy to
 SLIT = 0.2
 LONG = 4  # a slot that is this many times as long as it is thick is for a board, and seals along its long sides
 SNUG = 0.05  # most clearance there
-BITE = 0.15  # how far a ridge on each of them presses into the board, if that were hard
+PRESS = 0.15  # how far a ridge on each of them presses into the board, if that were hard
 LEAD_IN = 0.5  # of the channel
 CATCH = 0.7  # how far the ridge in the ring reaches over the channel
 
@@ -159,7 +159,7 @@ def _passage(slot, way, back, layer):
         low, high, most, start, end, along = slot.YMin, slot.YMax, box.YMax, box.XMin - 1, box.XMax + 1, x_prism
     else:
         low, high, most, start, end, along = slot.XMin, slot.XMax, box.XMax, box.YMin - 1, box.YMax + 1, y_prism
-    gap, bite = min(SNUG, most - high), min(BITE, 0.1 * (high - low))
+    gap, bite = min(SNUG, most - high), min(PRESS, 0.1 * (high - low))
     tip = back - round(back / 2 / layer) * layer  # one whole layer, about halfway through
     ridges = []
     for face, inward in ((low - gap, 1), (high + gap, -1)):

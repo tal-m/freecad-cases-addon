@@ -13,7 +13,7 @@ EPS = 0.01
 BITE, PLAY, WIDTH = 0.6, 0.1, 8.0  # usual snaps for loose parts: how far they reach over them, room below the teeth, and their width
 GUSSET = 1.0  # at the foot of a snap
 WITHIN_AT = 0.2, 0.3, 0.4, 0.5, 0.6  # of the height of a base: where its walls are looked at
-ROOT = 0.2  # how far snaps start inside the wall
+ROOT = 0.2  # how far what stands on a wall starts inside it
 
 
 def thinnest(upright, nozzle, layer):
@@ -28,7 +28,7 @@ def arm_thickness(nozzle):
 
 def root_of(wall):
     """Depth at which what stands on a wall this thick starts, a little inside it."""
-    return max(0.1, wall - 0.2)
+    return max(0.1, wall - ROOT)
 
 
 def is_solid(body, spot):

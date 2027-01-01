@@ -74,7 +74,8 @@ class Sizes:
         self.root = max(0.0, min(self.split, self.hook - LEAST_SPRING))  # from there up they are free of the wall
         long = self.hook - self.root
         self.behind = c + e + 0.2  # room to bend
-        thick = long * (0.002 / e) ** (1 / 3)  # holds with about 8 N at a width of 8 mm
+        # A cantilever of PETG, E = 2 GPa, takes F = E w (t / l)^3 e / 4 to bend by e.  With F = 8 N and w = 8 mm that is (t / l)^3 = 0.002 / e.
+        thick = long * (0.002 / e) ** (1 / 3)
         self.edge = self.behind + min(4.5, max(1.8, 3 * p.shell.nozzle, thick))  # their inner side
         self.rib = self.beside = self.edge + c + 1.6
         self.zone = self.edge + 2 * c + e
@@ -83,7 +84,7 @@ class Sizes:
     def to_turn(self, p, depth, high):
         """Room that something of this height needs in front and behind, for a hinged lid to turn past it."""
         above = high - self.split - p.shell.gasket
-        if not self.free or not p.shell.hooks or above <= 0:
+        if not self.free or not p.shell.hinged or above <= 0:
             return self.clear
         rim = rim_slots.raised_wall(p.shell)[0] if p.shell.slots_inside else 0.0
         return max(self.clear, hinges.room_to_turn(hinges.axis_beyond(p.shell, rim), depth, above) + 0.2)
@@ -92,17 +93,18 @@ class Sizes:
 @dataclass
 class Place:
     rotation: int
-    pair: str  # the walls with ribs and fingers: "x" for left and right, "y" for front and back
     wide: float  # of the hollow
     high: float
-    slack: list  # how far the tray's centre can be from the board's, in x and y
-    tray: list  # size of the tray with what it needs around it
     x: float = 0.0  # the tray's centre from the board's
     y: float = 0.0
     needed: float = math.inf  # how far the batteries have to be raised
     culprit: object = None  # the Fixing that they are raised for
     inside: Rect = None
     shell: object = None  # the parameters of base and lid, pinned to this size of the case
+    # Only in a rectangle
+    pair: str = ""  # the walls with ribs and fingers: "x" for left and right, "y" for front and back
+    slack: tuple = ()  # how far the tray's centre can be from the board's, in x and y
+    tray: tuple = ()  # size of the tray with what it needs around it
 
     @property
     def area(self):
@@ -191,7 +193,7 @@ class _Search:
                 outer, shell = self._outer(*size)
                 size = [max(s, s + total - o) + e for s, total, o, e in zip(size, (p.length_total, p.width_total), outer, extra)]
                 slack = [max(0.0, s - (a + b) / 2) for s, a, b in zip(size, board, tray)]
-                found.append(Place(rotation, pair, *size, slack, tray, shell=shell))
+                found.append(Place(rotation, *size, shell=shell, pair=pair, slack=slack, tray=tray))
         return found
 
     def _to_turn(self, k, depth):
@@ -235,7 +237,7 @@ class _Search:
         """The walls that can have the ribs.  Those that stand free must not be where a hinged lid swings in."""
         if not self.p.in_one:
             return "x"
-        if self.sizes.free and self.p.shell.hooks:
+        if self.sizes.free and self.p.shell.hinged:
             return "x" if enclosure.hinge_angle(Rect(0, wide, 0, high), self.p.shell) % 180 else "y"
         return "xy"
 

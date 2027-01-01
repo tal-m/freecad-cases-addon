@@ -12,6 +12,7 @@ from draw import draw_latch_works
 from helpers import chosen, common, holding, in_motion, moved, overhang, poly, run_checks, started, turn
 from test_geometry import BASE, OUTLINES, enclosed, pinned
 
+from freecad.snapfitcase.geometry.closures import kinds
 from freecad.snapfitcase.geometry.basics.outline import Outline
 from freecad.snapfitcase.geometry.basics.screws import nut_size
 from freecad.snapfitcase.geometry.basics.solids import CaseError
@@ -37,82 +38,82 @@ SHAPES = {
     "tee": lambda: poly((0, 0), (80, 0), (80, 25), (55, 25), (55, 60), (25, 60), (25, 25), (0, 25)),
 }
 N06 = dict(nozzle=0.6, layer=0.3, engagement=0.6, clearance=0.2, side=2.4)
-DRAW = dict(hooks=True, draw_latch=True, latch_on_base=True, teardrop=True, screw_diameter=2, screw_length=12, split_height=20, total_height=36)
+DRAW = dict(closure=kinds.LATCHES, latch=kinds.DRAW, latch_on_base=True, teardrop=True, screw_diameter=2, screw_length=12, split_height=20, total_height=36)
 VARIANTS = {
-    "in_snap": dict(hooks=True, inside_snap=True),
-    "in_snap_slots": dict(hooks=True, inside_snap=True, slots_inside=True, gasket=0),
-    "in_spring": dict(hooks=True, inside_spring=True, gasket=0),
-    "in_spring_gasket": dict(hooks=True, inside_spring=True),
-    "in_spring_slots": dict(hooks=True, inside_spring=True, slots_inside=True, gasket=0),
-    "in_spring_slots_out": dict(hooks=True, inside_spring=True, slots=True, gasket=0),
-    "in_spring_pins": dict(hooks=True, inside_spring=True, pins=True, teardrop=True, gasket=0),
-    "in_spring_side1": dict(hooks=True, inside_spring=True, hinge_side=1, gasket=0),
-    "in_spring_n06": dict(hooks=True, inside_spring=True, gasket=0, **N06),
-    "out_snap": dict(hooks=True, outside_snap=True),
-    "out_snap_slots": dict(hooks=True, outside_snap=True, slots_inside=True, gasket=0),
-    "out_snap_pins": dict(hooks=True, outside_snap=True, pins=True, teardrop=True),
-    "hinge_screws": dict(hooks=True, hinge_screws=True),
-    "hinge_screws_slots": dict(hooks=True, hinge_screws=True, slots_inside=True, gasket=0),
-    "hinge_screws_pins": dict(hooks=True, hinge_screws=True, pins=True, teardrop=True, nuts=True, gasket=0),
-    "latch_slots": dict(hooks=True, slots_inside=True, gasket=0),
-    "catch_slots": dict(hooks=True, spring=True, slots_inside=True, gasket=0),
-    "flush": dict(hooks=True, inside_snap=True, slots_inside=True, flush_back=True, gasket=0),
-    "flush_spring": dict(hooks=True, inside_spring=True, slots_inside=True, flush_back=True),
-    "flush_latch": dict(hooks=True, slots_inside=True, flush_back=True),
-    "flush_screws": dict(hooks=True, hinge_screws=True, slots_inside=True, flush_back=True, gasket=0),
-    "flush_n06": dict(hooks=True, inside_spring=True, slots_inside=True, flush_back=True, gasket=0, **N06),
-    "flush_low": dict(hooks=True, inside_spring=True, slots_inside=True, flush_back=True, gasket=0, total_height=22),
-    "curved": dict(hooks=True, inside_snap=True, slots_inside=True, flush_back=True, gasket=0, curved_tabs=True),
-    "curved_n06": dict(hooks=True, inside_spring=True, slots_inside=True, flush_back=True, gasket=0, curved_tabs=True, **N06),
-    "curved_recessed": dict(hooks=True, slots_inside=True, curved_tabs=True),
-    "open": dict(hooks=True, inside_snap=True, slots_inside=True, flush_back=True, gasket=0, open_slots=True),
-    "open_recessed": dict(hooks=True, hinge_screws=True, slots_inside=True, open_slots=True),
-    "open_low": dict(hooks=True, inside_spring=True, slots_inside=True, flush_back=True, gasket=0, open_slots=True, total_height=22),
-    "open_curved_n06": dict(hooks=True, inside_spring=True, slots_inside=True, flush_back=True, gasket=0, curved_tabs=True, open_slots=True, **N06),
-    "open_wide": dict(hooks=True, inside_snap=True, slots_inside=True, gasket=0, open_slots=True, tab_width=20, **{**N06, "clearance": 0.15}),
-    "open_thick": dict(hooks=True, inside_snap=True, slots_inside=True, flush_back=True, gasket=0, open_slots=True, curved_tabs=True, side=4),
-    "slots_out": dict(hooks=True, outside_snap=True, slots=True),
-    "slots_out_nolip": dict(hooks=True, outside_snap=True, slots=True, gasket=0),
-    "slots_out_lip": dict(hooks=True, outside_snap=True, slots=True, gasket=0, lip=1.2),
-    "slots_out_lip_n06": dict(hooks=True, outside_snap=True, slots=True, gasket=0, lip=1.2, **{**N06, "side": 2, "clearance": 0.15}),
-    "lip_high": dict(hooks=True, outside_snap=True, slots=True, gasket=0, lip=3, lip_width=1.2),
-    "lip_hooks": dict(hooks=True, outside_snap=True, gasket=0, lip=1.2),
-    "lip_pins": dict(hooks=True, outside_snap=True, pins=True, teardrop=True, gasket=0, lip=1.2),
-    "lip_in_snap": dict(hooks=True, inside_snap=True, gasket=0, lip=1.2),
-    "lip_in_slots": dict(hooks=True, inside_snap=True, slots_inside=True, flush_back=True, gasket=0, lip=1.2),
-    "lip_spring": dict(hooks=True, inside_spring=True, slots_inside=True, flush_back=True, curved_tabs=True, open_slots=True, gasket=0, lip=1.2),
-    "lip_spring_out": dict(hooks=True, inside_spring=True, slots=True, gasket=0, lip=1.2),
-    "lip_screws": dict(hooks=True, hinge_screws=True, gasket=0, lip=1.2),
-    "lip_corner": dict(hooks=True, outside_snap=True, slots=True, gasket=0, lip=1.2, corner=4),
-    "corner": dict(hooks=True, inside_spring=True, slots_inside=True, flush_back=True, gasket=0, corner=4),
-    "corner_sharp": dict(hooks=True, inside_snap=True, corner=0.1),
-    "corner_out": dict(hooks=True, outside_snap=True, corner=3.5),
-    "corner_slide": dict(slide=True, gasket=0, corner=4),
-    "corner_slide_screw": dict(slide=True, slide_screw=True, gasket=0, corner=0.5),
-    "corner_cover": dict(cover=True, corner=4),
-    "corner_drawer": dict(cover=True, drawer=True, gasket=0, corner=3),
-    "corner_none": dict(lidless=True, gasket=0, corner=4),
-    "slide": dict(slide=True, gasket=0),
-    "slide_side1": dict(slide=True, exit_side=1, gasket=0),
-    "slide_n06": dict(slide=True, gasket=0, **N06),
-    "slide_screw": dict(slide=True, slide_screw=True, gasket=0),
-    "slide_screw_n06": dict(slide=True, slide_screw=True, gasket=0, **N06),
-    "slide_nuts": dict(slide=True, slide_screw=True, nuts=True, socket_head=True, gasket=0),
-    "cover": dict(cover=True),
-    "cover_grip": dict(cover=True, grip=2.5, gasket=0),
-    "cover_grip_n06": dict(cover=True, grip=2.5, corner=3, **N06),
-    "cover_grip_thick": dict(cover=True, grip=2.5, bottom=4.5),
-    "cover_nogasket": dict(cover=True, gasket=0),
-    "cover_n06": dict(cover=True, **N06),
-    "drawer": dict(cover=True, drawer=True, gasket=0),
-    "drawer_side1": dict(cover=True, drawer=True, exit_side=1, gasket=0),
-    "drawer_n06": dict(cover=True, drawer=True, gasket=0, **N06),
-    "none": dict(lidless=True, gasket=0),
+    "in_snap": dict(closure=kinds.INSIDE_SNAP),
+    "in_snap_slots": dict(closure=kinds.INSIDE_SNAP, hinge=kinds.SLOTS_INSIDE, gasket=0),
+    "in_spring": dict(closure=kinds.INSIDE_SPRING, gasket=0),
+    "in_spring_gasket": dict(closure=kinds.INSIDE_SPRING),
+    "in_spring_slots": dict(closure=kinds.INSIDE_SPRING, hinge=kinds.SLOTS_INSIDE, gasket=0),
+    "in_spring_slots_out": dict(closure=kinds.INSIDE_SPRING, hinge=kinds.SLOTS, gasket=0),
+    "in_spring_pins": dict(closure=kinds.INSIDE_SPRING, hinge=kinds.PINS, teardrop=True, gasket=0),
+    "in_spring_side1": dict(closure=kinds.INSIDE_SPRING, hinge_side=1, gasket=0),
+    "in_spring_n06": dict(closure=kinds.INSIDE_SPRING, gasket=0, **N06),
+    "out_snap": dict(closure=kinds.OUTSIDE_SNAP),
+    "out_snap_slots": dict(closure=kinds.OUTSIDE_SNAP, hinge=kinds.SLOTS_INSIDE, gasket=0),
+    "out_snap_pins": dict(closure=kinds.OUTSIDE_SNAP, hinge=kinds.PINS, teardrop=True),
+    "hinge_screws": dict(closure=kinds.HINGE_SCREWS),
+    "hinge_screws_slots": dict(closure=kinds.HINGE_SCREWS, hinge=kinds.SLOTS_INSIDE, gasket=0),
+    "hinge_screws_pins": dict(closure=kinds.HINGE_SCREWS, hinge=kinds.PINS, teardrop=True, nuts=True, gasket=0),
+    "latch_slots": dict(closure=kinds.LATCHES, hinge=kinds.SLOTS_INSIDE, gasket=0),
+    "catch_slots": dict(closure=kinds.SPRINGS, hinge=kinds.SLOTS_INSIDE, gasket=0),
+    "flush": dict(closure=kinds.INSIDE_SNAP, hinge=kinds.SLOTS_INSIDE, flush_back=True, gasket=0),
+    "flush_spring": dict(closure=kinds.INSIDE_SPRING, hinge=kinds.SLOTS_INSIDE, flush_back=True),
+    "flush_latch": dict(closure=kinds.LATCHES, hinge=kinds.SLOTS_INSIDE, flush_back=True),
+    "flush_screws": dict(closure=kinds.HINGE_SCREWS, hinge=kinds.SLOTS_INSIDE, flush_back=True, gasket=0),
+    "flush_n06": dict(closure=kinds.INSIDE_SPRING, hinge=kinds.SLOTS_INSIDE, flush_back=True, gasket=0, **N06),
+    "flush_low": dict(closure=kinds.INSIDE_SPRING, hinge=kinds.SLOTS_INSIDE, flush_back=True, gasket=0, total_height=22),
+    "curved": dict(closure=kinds.INSIDE_SNAP, hinge=kinds.SLOTS_INSIDE, flush_back=True, gasket=0, curved_tabs=True),
+    "curved_n06": dict(closure=kinds.INSIDE_SPRING, hinge=kinds.SLOTS_INSIDE, flush_back=True, gasket=0, curved_tabs=True, **N06),
+    "curved_recessed": dict(closure=kinds.LATCHES, hinge=kinds.SLOTS_INSIDE, curved_tabs=True),
+    "open": dict(closure=kinds.INSIDE_SNAP, hinge=kinds.SLOTS_INSIDE, flush_back=True, gasket=0, open_slots=True),
+    "open_recessed": dict(closure=kinds.HINGE_SCREWS, hinge=kinds.SLOTS_INSIDE, open_slots=True),
+    "open_low": dict(closure=kinds.INSIDE_SPRING, hinge=kinds.SLOTS_INSIDE, flush_back=True, gasket=0, open_slots=True, total_height=22),
+    "open_curved_n06": dict(closure=kinds.INSIDE_SPRING, hinge=kinds.SLOTS_INSIDE, flush_back=True, gasket=0, curved_tabs=True, open_slots=True, **N06),
+    "open_wide": dict(closure=kinds.INSIDE_SNAP, hinge=kinds.SLOTS_INSIDE, gasket=0, open_slots=True, tab_width=20, **{**N06, "clearance": 0.15}),
+    "open_thick": dict(closure=kinds.INSIDE_SNAP, hinge=kinds.SLOTS_INSIDE, flush_back=True, gasket=0, open_slots=True, curved_tabs=True, side=4),
+    "slots_out": dict(closure=kinds.OUTSIDE_SNAP, hinge=kinds.SLOTS),
+    "slots_out_nolip": dict(closure=kinds.OUTSIDE_SNAP, hinge=kinds.SLOTS, gasket=0),
+    "slots_out_lip": dict(closure=kinds.OUTSIDE_SNAP, hinge=kinds.SLOTS, gasket=0, lip=1.2),
+    "slots_out_lip_n06": dict(closure=kinds.OUTSIDE_SNAP, hinge=kinds.SLOTS, gasket=0, lip=1.2, **{**N06, "side": 2, "clearance": 0.15}),
+    "lip_high": dict(closure=kinds.OUTSIDE_SNAP, hinge=kinds.SLOTS, gasket=0, lip=3, lip_width=1.2),
+    "lip_hooks": dict(closure=kinds.OUTSIDE_SNAP, gasket=0, lip=1.2),
+    "lip_pins": dict(closure=kinds.OUTSIDE_SNAP, hinge=kinds.PINS, teardrop=True, gasket=0, lip=1.2),
+    "lip_in_snap": dict(closure=kinds.INSIDE_SNAP, gasket=0, lip=1.2),
+    "lip_in_slots": dict(closure=kinds.INSIDE_SNAP, hinge=kinds.SLOTS_INSIDE, flush_back=True, gasket=0, lip=1.2),
+    "lip_spring": dict(closure=kinds.INSIDE_SPRING, hinge=kinds.SLOTS_INSIDE, flush_back=True, curved_tabs=True, open_slots=True, gasket=0, lip=1.2),
+    "lip_spring_out": dict(closure=kinds.INSIDE_SPRING, hinge=kinds.SLOTS, gasket=0, lip=1.2),
+    "lip_screws": dict(closure=kinds.HINGE_SCREWS, gasket=0, lip=1.2),
+    "lip_corner": dict(closure=kinds.OUTSIDE_SNAP, hinge=kinds.SLOTS, gasket=0, lip=1.2, corner=4),
+    "corner": dict(closure=kinds.INSIDE_SPRING, hinge=kinds.SLOTS_INSIDE, flush_back=True, gasket=0, corner=4),
+    "corner_sharp": dict(closure=kinds.INSIDE_SNAP, corner=0.1),
+    "corner_out": dict(closure=kinds.OUTSIDE_SNAP, corner=3.5),
+    "corner_slide": dict(closure=kinds.SLIDE_SNAP, gasket=0, corner=4),
+    "corner_slide_screw": dict(closure=kinds.SLIDE_SCREW, gasket=0, corner=0.5),
+    "corner_cover": dict(closure=kinds.COVER, corner=4),
+    "corner_drawer": dict(closure=kinds.COVER, bare_side=kinds.SIDE, gasket=0, corner=3),
+    "corner_none": dict(closure=kinds.OPEN, gasket=0, corner=4),
+    "slide": dict(closure=kinds.SLIDE_SNAP, gasket=0),
+    "slide_side1": dict(closure=kinds.SLIDE_SNAP, exit_side=1, gasket=0),
+    "slide_n06": dict(closure=kinds.SLIDE_SNAP, gasket=0, **N06),
+    "slide_screw": dict(closure=kinds.SLIDE_SCREW, gasket=0),
+    "slide_screw_n06": dict(closure=kinds.SLIDE_SCREW, gasket=0, **N06),
+    "slide_nuts": dict(closure=kinds.SLIDE_SCREW, nuts=True, socket_head=True, gasket=0),
+    "cover": dict(closure=kinds.COVER),
+    "cover_grip": dict(closure=kinds.COVER, grip=2.5, gasket=0),
+    "cover_grip_n06": dict(closure=kinds.COVER, grip=2.5, corner=3, **N06),
+    "cover_grip_thick": dict(closure=kinds.COVER, grip=2.5, bottom=4.5),
+    "cover_nogasket": dict(closure=kinds.COVER, gasket=0),
+    "cover_n06": dict(closure=kinds.COVER, **N06),
+    "drawer": dict(closure=kinds.COVER, bare_side=kinds.SIDE, gasket=0),
+    "drawer_side1": dict(closure=kinds.COVER, bare_side=kinds.SIDE, exit_side=1, gasket=0),
+    "drawer_n06": dict(closure=kinds.COVER, bare_side=kinds.SIDE, gasket=0, **N06),
+    "none": dict(closure=kinds.OPEN, gasket=0),
     "draw": dict(**DRAW),
     "draw_over": {**DRAW, "latch_on_base": False, "total_height": 46},
-    "draw_slots_n06": {**DRAW, **N06, "slots": True, "gasket": 0, "lip": 1.2, "side": 2, "clearance": 0.15},
-    "draw_flush": dict(**DRAW, slots_inside=True, flush_back=True, gasket=0),
-    "draw_pins": dict(**DRAW, pins=True, gasket=0, hinge_side=1),
+    "draw_slots_n06": {**DRAW, **N06, "hinge": kinds.SLOTS, "gasket": 0, "lip": 1.2, "side": 2, "clearance": 0.15},
+    "draw_flush": dict(**DRAW, hinge=kinds.SLOTS_INSIDE, flush_back=True, gasket=0),
+    "draw_pins": dict(**DRAW, hinge=kinds.PINS, gasket=0, hinge_side=1),
 }
 
 
@@ -310,7 +311,7 @@ def check(name, wire, variant):
     for n, (s, up) in parts.items():
         expect(s.isValid() and len(s.Solids) == 1 and s.isClosed(), f"{n} is not a valid solid")
         roofs = sum(f.Area for f in s.Faces if f.Surface.TypeId == "Part::GeomPlane" and f.normalAt(0, 0).dot(up) < -0.5 and f.Area < 25)
-        most = roofs if p.pins or p.nuts or p.socket_head or p.draw_latch or p.open_slots and n == "base" or p.hooks and not p.snaps and p.slots_inside and n else 0
+        most = roofs if p.pins or p.nuts or p.socket_head or p.draw_latch or p.open_slots and n == "base" or p.hinged and not p.snaps and p.slots_inside and n else 0
         o = overhang(s, up)
         expect(o - most < 0.05, f"{n} overhang {o - most:.2f} mm2")
         expect(common(inner, s) < 0.01, f"{n} intrudes {common(inner, s):.3f}")
@@ -318,11 +319,11 @@ def check(name, wire, variant):
         expect(common(r.base, r.lid) < 0.02, f"base and lid collide {common(r.base, r.lid):.3f}")
     if p.gasket > 0:
         expect(common(r.base, r.gasket) < 0.02 and common(inner, r.gasket) < 0.01, "gasket collides")
-    if p.lip and p.hooks:
+    if p.lip and p.hinged:
         lip_fits(r, p, wire, expect)
     if p.corner:
         rounded_as_asked(r, p, wire, expect)
-    if p.hooks:
+    if p.hinged:
         hinged(r, p, wire, expect)
     elif not p.lidless:
         (sliding if p.slide else drawer if p.drawer else cover)(r, p, wire, expect)

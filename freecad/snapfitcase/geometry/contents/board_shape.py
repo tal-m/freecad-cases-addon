@@ -95,13 +95,19 @@ def to_edge(hole, room):
     return min(hole.x - room.x0, room.x1 - hole.x, hole.y - room.y0, room.y1 - hole.y)
 
 
+def grid(box, middle):
+    """Points to try in a Rect: from this one in steps, which are longer in a large one."""
+    step = max(STEP, max(box.wide, box.high) / 160)
+    lines = [np.arange(-math.ceil((m - low) / step), math.ceil((high - m) / step) + 1) * step + m for m, low, high in zip(middle, (box.x0, box.y0), (box.x1, box.y1))]
+    return np.stack([a.ravel() for a in np.meshgrid(*lines, indexing="ij")], axis=1)
+
+
 def nearest_place(hollow, size, point, allowed=None):
     """(how far from the point, x, y) of the middle of a Rect of this size where it is inside an Outline, or None.
 
     allowed: whether each of an array of middles will do"""
     box, edge = hollow.bounds, Sampled(hollow.face)
-    step = max(STEP, max(box.wide, box.high) / 160)
-    spots = np.stack([a.ravel() for a in np.meshgrid(np.arange(box.x0, box.x1, step), np.arange(box.y0, box.y1, step), indexing="ij")], axis=1)
+    spots = grid(box, (box.x0, box.y0))
     for good in (allowed, edge.encloses, lambda found: edge.clear_of(found, 0.0, size.around(SLACK))):
         spots = spots[good(spots)] if good and len(spots) else spots
     if not len(spots):

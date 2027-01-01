@@ -12,11 +12,11 @@ import Part
 
 from ..basics.outline import Outline, points_around, stretching_line
 from ..basics.places import Sampled
-from ..basics.solids import UP, V, finished, fused, need, need_total, turned
+from ..basics.solids import UP, V, fused, need, need_total
 from . import gasket, hinges, latches, rim_slots, rim_snaps, screw_posts, springs
 from .hinges import Tongue, straight_sides
 from .rim_snaps import BESIDE, pocket_depth
-from .shell import BESIDE_GASKET, Blanks, Params, Result, below_bed, note_rounding
+from .shell import BESIDE_GASKET, Blanks, Params, Result, below_bed, finish, note_rounding
 
 
 @dataclass
@@ -155,18 +155,3 @@ def _squeeze_stop(rim, outline):
     r = inner.grown(room(inner.x0 - s.x0), room(s.x1 - inner.x1), room(inner.y0 - s.y0), room(s.y1 - inner.y1))
     plate = outline.prism(side, p.split_height - 1, p.parting)
     return plate.cut(r.block(p.split_height - 2, p.parting + 1)).Solids
-
-
-def finish(result, to):
-    """Check the parts, and turn everything back."""
-    result.base, result.lid = finished(result.base, "base"), finished(result.lid, "lid")
-    if result.clip is None:
-        result.without_clip()
-    back = to.inverse()
-    result.base, result.lid, result.gasket = (turned(shape, back) for shape in (result.base, result.lid, result.gasket))
-    if not back.isIdentity():
-        result.clip_placements = [back * placement for placement in result.clip_placements]
-        result.lid_motion = back * result.lid_motion
-    result.hooks, result.tabs = ([replace(t, placement=back * t.placement) for t in tabs] for tabs in (result.hooks, result.tabs))
-    result.posts = [post.turned(back) for post in result.posts]
-    result.skin = result.skin.turned(back)

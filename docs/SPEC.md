@@ -196,7 +196,7 @@ and stretches by about 0.25 mm past the screw, so it stays shut. All of them can
 These are features in the Body of a base or lid, on any flat outside wall, including the bottom and top. They measure the wall that is there, so they also work on
 walls that the user changed. Which side of a wall is outside follows from the shape of the case, so the walls of a notch count as well. `walls` has the slope below everything that stands on a wall.
 
-### 7.1 Openings (`cutouts`)
+### 7.1 Openings (`cutouts`, `site`, `styles`, `posts`, `wires`, `antenna`)
 
 - **Styles** of closed shapes in a sketch: open, bevelled, window with a ledge, thin skin, grill, slot with a soft plug.
 - **Circles** in it become openings, mounting posts, posts with a bracket, wire loops, a strain relief or an antenna jig.
@@ -260,7 +260,7 @@ Case, or Battery case (assembly)
 ```
 
 - One object computes all shapes, and the features in the Bodies only pick up theirs. So the parts always fit each other.
-- Proxies have no state of their own. Everything is in properties, so that undo, copies and files work.
+- Proxies have no state of their own, except for what can be worked out again. Everything is in properties, so that undo, copies and files work.
 - A Body cannot be empty. A part that is not used gets a small placeholder, is hidden, also in the tree, and is not exported.
 - Deleting the parameters of a case deletes the case with all its parts, after a question and as one step to undo.
 - The class names and modules of the proxies are part of the file format: `SketchCase`, `RainCover`, `Openings`, `ComponentHolder`, `ComponentCopy`, `PartFeature`, `Drawn`,
@@ -316,14 +316,14 @@ geometry/                                         numbers and outlines in, solid
 - **`geometry/` knows nothing about documents or the GUI.** It takes dataclasses such as `Params`, `BoardParams` and `BatteryParams`, and returns results with solids, warnings and what
   the document needs to know, for example how the lid moves.
 - **Packages only use those below them.** `basics` uses none, `closures` uses `basics`, and `contents` uses both. `on_walls` and `cover` use only `basics`. `tests/test_layers.py` checks this.
-- **Modules without a GUI** can be imported by `freecadcmd`. Only `commands`, `panels`, `preference_page` and `views` are imported when FreeCAD has a window.
+- **Modules without a GUI** can be imported by `freecadcmd`. Only `commands`, `panels`, `preference_page`, `views` and `arranger` are imported when FreeCAD has a window.
 - The modules of `geometry` are listed in its [`__init__.py`](../freecad/snapfitcase/geometry/__init__.py), and those of the document in the [README](../README.md#code).
 
 | To add | Change |
 |---|---|
 | A parameter | A `Parameter` in the list of its object, and its field where the parameters of `geometry` are made. The panel and preferences follow |
-| A closure | Its name in `closures.CLOSURES` and `kind()`, a flag in `shell.Params`, and a module in `geometry/closures`. `enclosure.build()` calls it, or `outline_rim` if it makes a wall thicker, or `outline_covers` if the base is as high as the case. Then its names in `naming` |
-| A style of openings | `cutouts.STYLES`, and a method of its builder |
+| A closure | Its name in `geometry/closures/kinds.py`, a property of `shell.Params` that asks for it, and a module in `geometry/closures`. `enclosure.build()` calls it, or `outline_rim` if it makes a wall thicker, or `outline_covers` if the base is as high as the case. Then its names in `naming` |
+| A style of openings | `site.STYLES`, and a function in `styles` that `cutouts.STYLED` names |
 | A component | A sketch in the library, no code |
 
 Conventions: sizes are in mm and angles in degrees. Profiles along a wall are lists of (out, z), with `out` from the wall's outer side.

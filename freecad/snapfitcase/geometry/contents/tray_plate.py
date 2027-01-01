@@ -23,8 +23,8 @@ def limits(p, sizes, result):
     """prism(low, high) of all that the tray may take."""
     whole = _hollow(p, result)
     way = result.lid_motion.Rotation.multVec(UP).cross(UP)  # to the hinge, or away from it
-    points = [v.Point.dot(way) for v in (result.shape.face if result.shape else result.inside.wire()).Vertexes] if p.shell.hooks else [0.0]
-    more = sizes.to_turn(p, max(points) - min(points), p.under + p.floor) - sizes.clear if p.shell.hooks else 0.0
+    points = [v.Point.dot(way) for v in (result.shape.face if result.shape else result.inside.wire()).Vertexes] if p.shell.hinged else [0.0]
+    more = sizes.to_turn(p, max(points) - min(points), p.under + p.floor) - sizes.clear if p.shell.hinged else 0.0
     if more <= 0:
         return whole
 

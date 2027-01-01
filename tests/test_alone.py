@@ -9,6 +9,7 @@ from helpers import chosen, common, moved, overhang, run_checks, started
 from test_battery import params
 from test_board import CATCH, ELL, FLUSH, HEXAGON, HOOKS, INSIDE, N06, SCREWS, SPRING, board, drawn, inside_snaps, inside_springs, lid_screws_fit, nut_goes_in, round_board, shell, sunk_roof
 
+from freecad.snapfitcase.geometry.closures import kinds
 from freecad.snapfitcase.geometry.closures import enclosure
 from freecad.snapfitcase.geometry.contents import boards, sketch_case
 
@@ -21,22 +22,22 @@ VARIANTS = {
     "nuts": (USUAL, dict(gasket=1.6), dict(nuts=True)),
     "lip": (USUAL, dict(lip=1.2), {}),
     "n06": (USUAL, dict(lip=1.2, **N06), {}),
-    "clips": (USUAL, dict(clips=True, gasket=1.6), {}),
-    "screws": (USUAL, dict(screws=True), {}),
+    "clips": (USUAL, dict(closure=kinds.CLIPS, gasket=1.6), {}),
+    "screws": (USUAL, dict(closure=kinds.SCREWS), {}),
     "compact": (USUAL, dict(lip=1.2, **SCREWS), {}),
     "flush": (USUAL, FLUSH, WANTED),
     "hooks": (USUAL, dict(gasket=1.6, **HOOKS), {}),
-    "pins": (USUAL, dict(pins=True, lip=1.2, **HOOKS), {}),
+    "pins": (USUAL, dict(hinge=kinds.PINS, lip=1.2, **HOOKS), {}),
     "spring": (USUAL, dict(lip=1.2, **SPRING), WANTED),
-    "slots": (USUAL, dict(slots=True, lip=1.2, **SPRING), {}),
-    "in_snap": (USUAL, dict(slots_inside=True, **INSIDE), dict(below=12.0)),
-    "in_catch": (USUAL, dict(slots_inside=True, lip=1.2, **CATCH), WANTED),
+    "slots": (USUAL, dict(hinge=kinds.SLOTS, lip=1.2, **SPRING), {}),
+    "in_snap": (USUAL, dict(hinge=kinds.SLOTS_INSIDE, **INSIDE), dict(below=12.0)),
+    "in_catch": (USUAL, dict(hinge=kinds.SLOTS_INSIDE, lip=1.2, **CATCH), WANTED),
     "wanted": (USUAL, dict(lip=1.2), WANTED),
     "flat": (USUAL, dict(lip=1.2, **SPRING), dict(below=5.5, above=6.0)),
     "middle": (board(70, 50, 3.5, more=[(35, 25)]), {}, dict(nuts=True)),
     "near": (board(60, 40, 2.5), dict(gasket=1.6, **HOOKS), dict(nuts=True)),
-    "near_spring": (board(60, 40, 2.5), dict(slots=True, **SPRING), dict(below=12.0)),
-    "near_in": (board(60, 40, 2.5), dict(slots_inside=True, **CATCH), dict(below=12.0)),
+    "near_spring": (board(60, 40, 2.5), dict(hinge=kinds.SLOTS, **SPRING), dict(below=12.0)),
+    "near_in": (board(60, 40, 2.5), dict(hinge=kinds.SLOTS_INSIDE, **CATCH), dict(below=12.0)),
     "round": (round_board(30), dict(lip=1.2), {}),
     "round_nuts": (round_board(30), dict(gasket=1.6), dict(nuts=True)),
     "hexagon": (HEXAGON, dict(lip=1.2, **SPRING), {}),
@@ -90,8 +91,8 @@ def check(name, on_lid):
     # The lid opens, with the board if that is on it, or there is a note
     noted = any("touches the base" in w for w in r.warnings)
     expect(noted == (name == "flat" and on_lid), "note about the way the lid opens")
-    for step in (1, 2, 4, 8, 15, 30, 60, 85) if p.shell.hooks else (0.5, 2, 5, 12, 30):
-        move = App.Placement(V(), App.Rotation(UP, step)) if p.shell.hooks else App.Placement(UP * step, App.Rotation())
+    for step in (1, 2, 4, 8, 15, 30, 60, 85) if p.shell.hinged else (0.5, 2, 5, 12, 30):
+        move = App.Placement(V(), App.Rotation(UP, step)) if p.shell.hinged else App.Placement(UP * step, App.Rotation())
         opened = r.contents.transformed((r.lid_motion * move * r.lid_motion.inverse()).toMatrix(), True) if on_lid else r.contents
         if on_lid:
             expect(noted or common(opened, r.base) < 0.05, f"board hits the base when opened by {step}: {common(opened, r.base):.2f}")

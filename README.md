@@ -783,7 +783,7 @@ In `freecad/snapfitcase/`:
   and holders), `assembly.py` (bodies), `joints.py` (moving parts), `faces.py` (planes to sketch on), `arrange.py` (what follows after a recompute), `naming.py` and `names.py` (stable
   names for faces and edges).
 - `picking.py` and `supports.py`: what was selected, and where on a wall something goes. `printing.py`: the export.
-- `commands.py`, `panels.py`, `views.py`: the buttons, the panels and the tree. `preferences.py`, `preference_page.py`: the user's own defaults, and the page to set them.
+- `commands.py`, `panels.py`, `views.py`: the buttons, the panels and the tree; `arranger.py` finishes what was changed outside the panels. `preferences.py`, `preference_page.py`: the user's own defaults, and the page to set them.
 
 ## Tests
 

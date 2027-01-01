@@ -12,6 +12,7 @@ basics: what every solid is made with
 - notes: the kinds of warnings that can be turned off
 
 closures: a base and lid around an outline or a rectangle
+- kinds: the names of the closures and of their styles, as the user chooses them
 - shell: the parameters and results that all of them have in common
 - enclosure: puts them together, from outline_rim (with a lid that lifts or turns) or outline_covers (with one that
   slides off, a cover over the base, or none; slide_off finds the side)
@@ -29,7 +30,8 @@ contents: the case itself, by what is in it
 
 on_walls: what is on the walls of a finished case
 - walls: the wall itself, and what can stand on it with a slope below
-- cutouts: openings and posts; grill, plug (a soft one around a slot) and holders (brackets, loops for wires, strain relief)
+- cutouts: what a sketch on a wall becomes. A site is the wall with what is added and cut there; styles (with grill, and plug: a soft
+  one around a slot), posts (also with a bracket), wires (loops and strain relief) and antenna add to it; holders: the shapes for some of them
 - antenna_jig: a rod outside to wind an antenna on; antenna_snap: one that clicks in from inside; antenna_tuning: the formulas for its wire
 - component: snaps or a bracket for a component of any shape, from its profile
 

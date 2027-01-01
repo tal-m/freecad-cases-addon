@@ -9,14 +9,14 @@ import Part
 from . import assembly, joints, naming, parameters
 from .case import Proxy, add_chosen, all_of, in_words, is_a, keep_notes, without_number
 from .geometry.basics.solids import DOWN, UP, is_upright, need, placeholder
-from .geometry.on_walls.cutouts import HALF_TURN
+from .geometry.on_walls.site import HALF_TURN
 from .geometry.on_walls.walls import is_within
 from .parameters import HIDDEN, READ_ONLY
 from .picking import whole
 
 IN_FRONT = 1.0  # of a wall, where it is more than the gap between a base and a cover around it
 SIDES = ("Base", "Lid")  # that can have them
-BRACKET, SEAL = LOOSE_PARTS = ["Bracket", "Seal"]  # that they can have, each with a shape
+BRACKET, SEAL = LOOSE_PARTS = ["Bracket", "Seal"]  # that they can have, each with a shape; "Bracket" is also a clamp, a plug or an antenna jig
 
 
 class WallFeature(Proxy):

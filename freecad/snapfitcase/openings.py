@@ -10,15 +10,15 @@ from . import parameters, source
 from .case import CASE_GONE
 from .geometry.basics.solids import need
 from .geometry.on_walls import antenna_jig, antenna_tuning, cutouts
-from .geometry.on_walls.cutouts import (
-    ANTENNA, BEVELLED, CIRCLES, GRILL, HOLD, JIG_HOLDS, LOOPS, PLUG, POSTS, RELIEF, SKIN, SNAPPED, STYLES, WAYS, WINDOW,
+from .geometry.on_walls.site import (
+    ANTENNA, BEVELLED, CIRCLES, GRILL, HOLD, JIG_HOLDS, LOOPS, PLUG, POSTS, RELIEF, SKIN, SNAPPED, STYLES, WAYS, WINDOW, Params,
 )
 from .geometry.on_walls.grill import PATTERNS
 from .names import Anchor
 from .parameters import ANGLE, HIDDEN, INSERTS, NUMBER, READ_ONLY, Parameter, insert_sizes
 from .wall_features import BRACKET, SEAL, WallFeature, add_to, others, outward, shell_of, up_of
 
-LOOSE = {HOLD: "Bracket", RELIEF: "Clamp", PLUG: "Plug", ANTENNA: "Antenna jig"}  # names of the part, by what the circles are or the style
+PART_NAMES = {HOLD: "Bracket", RELIEF: "Clamp", PLUG: "Plug", ANTENNA: "Antenna jig"}  # names of the part, by what the circles are or the style
 SEAL_NAME = "Antenna seal"
 POST_FASTENERS = [INSERTS, "Self-tapping screws"]
 OWN_COIL = {"CoilCopper": "copper", "CoilDiameter": "inside", "CoilPitch": "pitch", "CoilLength": "length"}  # and what they are in an Antenna
@@ -162,7 +162,7 @@ class Openings(WallFeature):
         need(obj.Sketch, "The sketch with the shapes is gone. Choose another one, or delete these openings.")
         shape, wires = obj.BaseFeature.Shape, obj.Sketch.Shape.Wires
         need(wires and all(w.isClosed() for w in wires), "The sketch may only have closed shapes.")
-        params = cutouts.Params(
+        params = Params(
             **parameters.values(
                 obj, style="Style", pane="PaneThickness", ledge="PaneLedge", longest="MaxPostLength", held="HeldThickness",
                 wire="WireDiameter", way="WireWay", circles="CirclesAre",
@@ -177,7 +177,7 @@ class Openings(WallFeature):
         cutter = cutouts.Cutter(shape, wires, outward(obj, obj.Sketch.Placement, wires[0].BoundBox.Center), up_of(obj), params, others(obj))
         self.keep_room(obj, cutter.rooms())  # even if there is something in the way, as that may then move
         result = cutter.run()
-        if obj.Style == PLUG and cutter.upright and not obj.Case.Proxy.uses(obj.Case, "Lid"):
+        if obj.Style == PLUG and cutter.site.upright and not obj.Case.Proxy.uses(obj.Case, "Lid"):
             result.warnings.append("Without a lid nothing holds the plug in its slot, so it can come out upward.")
         names = _wire_names(obj.Sketch, wires)
         spots = [Anchor(f"{obj.Name}_{names[i]}", *place) for i, *place in result.spots]
@@ -187,9 +187,9 @@ class Openings(WallFeature):
         parameters.put(obj, "CoilAxis", result.axis)
 
     def loose_names(self, obj):
-        name = LOOSE.get(obj.Style) or LOOSE.get(obj.CirclesAre)
+        name = PART_NAMES.get(obj.Style) or PART_NAMES.get(obj.CirclesAre)
         found = {BRACKET: name} if name else {}
-        if name == LOOSE[ANTENNA] and obj.JigSeal:
+        if name == PART_NAMES[ANTENNA] and obj.JigSeal:
             found[SEAL] = SEAL_NAME
         return found
 

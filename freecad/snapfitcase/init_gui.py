@@ -2,7 +2,7 @@
 import FreeCAD as App
 import FreeCADGui as Gui
 
-from . import commands, preference_page, views
+from . import arranger, commands, preference_page, views
 
 
 class CaseWorkbench(Gui.Workbench):
@@ -18,7 +18,7 @@ class CaseWorkbench(Gui.Workbench):
         return "Gui::PythonWorkbench"
 
 
-App.addDocumentObserver(views.Arranger())
+App.addDocumentObserver(arranger.Arranger())
 for name, command in commands.COMMANDS.items():
     Gui.addCommand(name, command())
 Gui.addIconPath(views.ICONS)

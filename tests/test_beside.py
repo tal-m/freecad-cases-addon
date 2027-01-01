@@ -10,6 +10,7 @@ from helpers import chosen, common, moved, overhang, run_checks, started
 from test_battery import CLOSURES, params
 from test_board import CATCH, FLUSH, HOOKS, INSIDE, N06, SCREWS, SPRING, board, drawn, inside_snaps, inside_springs, lid_screws_fit, nut_goes_in, shell, sunk_roof
 
+from freecad.snapfitcase.geometry.closures import kinds
 from freecad.snapfitcase.geometry.closures import enclosure
 from freecad.snapfitcase.geometry.contents import boards, sketch_case
 
@@ -27,19 +28,19 @@ VARIANTS = {
     "one": (USUAL, "AA", 2, {}, ONE, {}),
     "one_gasket": (USUAL, "AA", 3, dict(gasket=1.6), ONE, {}),
     "one_hooks": (USUAL, "AA", 2, dict(gasket=1.6, **HOOKS), ONE, {}),
-    "one_pins": (USUAL, "AA", 2, dict(gasket=1.6, pins=True, **HOOKS), ONE, {}),
-    "one_slots": (USUAL, "AA", 2, dict(slots=True, **SPRING), ONE, {}),
+    "one_pins": (USUAL, "AA", 2, dict(gasket=1.6, hinge=kinds.PINS, **HOOKS), ONE, {}),
+    "one_slots": (USUAL, "AA", 2, dict(hinge=kinds.SLOTS, **SPRING), ONE, {}),
     "one_springs": (USUAL, "AA", 2, SPRING, dict(**ONE, nuts=True), {}),
-    "one_clips": (USUAL, "AA", 1, dict(clips=True, gasket=1.6), ONE, {}),
+    "one_clips": (USUAL, "AA", 1, dict(closure=kinds.CLIPS, gasket=1.6), ONE, {}),
     "one_n06": (board(80, 60, 4), "AA", 2, N06, ONE, {}),
-    "one_screws": (USUAL, "AA", 2, dict(gasket=1.6, screws=True), ONE, {}),
+    "one_screws": (USUAL, "AA", 2, dict(gasket=1.6, closure=kinds.SCREWS), ONE, {}),
     "one_high": (USUAL, "AA", 2, {}, dict(**ONE, nuts=True, below=16.0), {}),
     "two_high": (USUAL, "AA", 2, {}, dict(**TWO, below=16.0), {}),
-    "one_in": (USUAL, "AA", 2, dict(slots_inside=True, **INSIDE), ONE, {}),
-    "two_in": (USUAL, "AA", 2, dict(gasket=1.6, slots_inside=True, **INSIDE), TWO, dict(lid="in_snap")),
+    "one_in": (USUAL, "AA", 2, dict(hinge=kinds.SLOTS_INSIDE, **INSIDE), ONE, {}),
+    "two_in": (USUAL, "AA", 2, dict(gasket=1.6, hinge=kinds.SLOTS_INSIDE, **INSIDE), TWO, dict(lid="in_snap")),
     "two_in_toward": (USUAL, "AA", 3, INSIDE, dict(**TWO, toward=True, length_total=130, width_total=80), dict(lid="in_snap")),
     "one_catch": (USUAL, "AA", 2, CATCH, ONE, {}),
-    "two_catch": (USUAL, "AA", 2, dict(gasket=1.6, slots_inside=True, **CATCH), TWO, dict(lid="in_catch")),
+    "two_catch": (USUAL, "AA", 2, dict(gasket=1.6, hinge=kinds.SLOTS_INSIDE, **CATCH), TWO, dict(lid="in_catch")),
     "one_compact": (USUAL, "AA", 2, SCREWS, ONE, {}),
     "one_flush": (USUAL, "AA", 2, dict(gasket=1.6, **FLUSH), ONE, {}),
     "one_flush_wanted": (USUAL, "AA", 2, FLUSH, dict(**ONE, length_total=130, width_total=80), {}),
@@ -47,7 +48,7 @@ VARIANTS = {
     "two_flush_wanted": (USUAL, "AA", 2, FLUSH, dict(**TWO, length_total=130, width_total=80), {}),
     "one_lip": (USUAL, "AA", 2, dict(lip=1.2), ONE, {}),
     "two_lip": (USUAL, "AA", 2, dict(lip=1.2), TWO, {}),
-    "two_lip_in": (USUAL, "AA", 2, dict(lip=1.2, slots_inside=True, **INSIDE), TWO, dict(lid="in_snap")),
+    "two_lip_in": (USUAL, "AA", 2, dict(lip=1.2, hinge=kinds.SLOTS_INSIDE, **INSIDE), TWO, dict(lid="in_snap")),
     "one_corner": (USUAL, "AA", 2, dict(gasket=1.6, corner=4.0), ONE, {}),
     "one_corner_small": (USUAL, "AA", 2, dict(corner=0.5, **HOOKS), ONE, {}),
     "two_corner": (USUAL, "AA", 2, dict(corner=4.0), TWO, {}),
@@ -64,16 +65,16 @@ VARIANTS = {
     "two": (USUAL, "AA", 2, {}, TWO, {}),
     "two_gasket": (USUAL, "AA", 2, dict(gasket=1.6, **HOOKS), TWO, dict(lid="screws")),
     "two_hooks": (USUAL, "AA", 2, HOOKS, TWO, dict(lid="in_catch")),
-    "two_pins": (USUAL, "AA", 2, dict(pins=True, **HOOKS), TWO, dict(lid="in_catch")),
-    "two_pins_toward": (USUAL, "AA", 3, dict(pins=True, **SPRING), dict(**TWO, toward=True), dict(lid="in_snap")),
-    "two_slots": (USUAL, "AA", 2, dict(slots=True, **SPRING), TWO, dict(lid="in_snap")),
+    "two_pins": (USUAL, "AA", 2, dict(hinge=kinds.PINS, **HOOKS), TWO, dict(lid="in_catch")),
+    "two_pins_toward": (USUAL, "AA", 3, dict(hinge=kinds.PINS, **SPRING), dict(**TWO, toward=True), dict(lid="in_snap")),
+    "two_slots": (USUAL, "AA", 2, dict(hinge=kinds.SLOTS, **SPRING), TWO, dict(lid="in_snap")),
     "two_side1": (USUAL, "AA", 2, dict(hinge_side=1, **SPRING), TWO, dict(lid="out_snap")),
     "two_slide_screw": (USUAL, "AA", 2, {}, TWO, dict(lid="slide_screw")),
     "two_hinge_screw": (USUAL, "AA", 2, {}, TWO, dict(lid="hinge_screws")),
     "two_nuts": (USUAL, "AA", 2, {}, dict(**TWO, nuts=True), dict(lid="screws", nuts=True)),
     "two_screws_toward": (USUAL, "AA", 3, {}, TWO, dict(lid="screws")),
-    "two_screws": (USUAL, "AA", 2, dict(screws=True), TWO, {}),
-    "two_screws_both": (USUAL, "AA", 2, dict(screws=True, gasket=1.6), dict(**TWO, toward=True), dict(lid="screws")),
+    "two_screws": (USUAL, "AA", 2, dict(closure=kinds.SCREWS), TWO, {}),
+    "two_screws_both": (USUAL, "AA", 2, dict(closure=kinds.SCREWS, gasket=1.6), dict(**TWO, toward=True), dict(lid="screws")),
     "two_n06": (board(80, 60, 4), "AA", 2, N06, TWO, {}),
     "two_behind": (USUAL, "AAA", 2, dict(gasket=1.6, **SPRING), dict(**TWO, nuts=True), {}),  # wires pass behind a post
     "two_long": (board(40, 30, 3), "18650", 1, {}, TWO, {}),
@@ -100,7 +101,7 @@ def check(name, spec):
     lid = {**CLOSURES[more.pop("lid")], "nuts": more.pop("nuts")}
     cells = replace(params(kind, count=count), tab_length=0.0, **more)
     walls = shell(**sh)
-    of_batteries = {**dict.fromkeys(("hooks", "spring", "inside_snap", "inside_spring", "screws", "clips"), False), "screw_place": walls.screw_place, **lid}
+    of_batteries = {"screw_place": walls.screw_place, **lid}
     p = boards.BoardParams(cells=cells, shell=walls, battery_shell=replace(walls, **of_batteries), **other)
     r = sketch_case.build(drawn(outline, holes), p)
     took = time.time() - t0
@@ -110,10 +111,10 @@ def check(name, spec):
         if not ok:
             bad.append(text)
 
-    two, hooks = p.layout == boards.TWO_LIDS, p.shell.hooks
+    two, hooks = p.layout == boards.TWO_LIDS, p.shell.hinged
     lids = [("lid", r.lid, r.lid_motion, hooks)]
     if two:
-        lids.append(("battery lid", r.battery_lid, r.battery_lid_motion, p.battery_shell.hooks))
+        lids.append(("battery lid", r.battery_lid, r.battery_lid_motion, p.battery_shell.hinged))
     parts = [("base", r.base), *((n, s) for n, s, _m, _h in lids)] + ([("gasket", r.gasket)] if p.shell.gasket else [])
     for n, s in parts:
         expect(s.isValid() and len(s.Solids) == 1 and s.isClosed(), f"{n} is not a valid solid")

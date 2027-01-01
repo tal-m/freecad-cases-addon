@@ -10,6 +10,7 @@ import traceback
 
 import FreeCAD as App
 import Part
+import Sketcher
 
 from freecad.snapfitcase.geometry.basics.solids import CaseError
 
@@ -175,3 +176,32 @@ def bridges(shape, up, bed):
             if e[0] < 4.2 and f.Area < 25 and abs(b.ZMin - bed) > 0.01:
                 found.append(f.Area)
     return found
+
+
+# --------------------------------------------------------------------------
+# Sketches
+# --------------------------------------------------------------------------
+
+
+def rectangle(doc, a, b):
+    sk = doc.addObject("Sketcher::SketchObject", "Outline")
+    p = [V(0, 0), V(a, 0), V(a, b), V(0, b)]
+    for i in range(4):
+        sk.addGeometry(Part.LineSegment(p[i], p[(i + 1) % 4]))
+    for i in range(4):
+        sk.addConstraint(Sketcher.Constraint("Coincident", i, 2, (i + 1) % 4, 1))
+        sk.addConstraint(Sketcher.Constraint("Horizontal" if i % 2 == 0 else "Vertical", i))
+    sk.addConstraint(Sketcher.Constraint("Coincident", 0, 1, -1, 1))
+    sk.renameConstraint(sk.addConstraint(Sketcher.Constraint("DistanceX", 0, 1, 0, 2, a)), "Length")
+    sk.renameConstraint(sk.addConstraint(Sketcher.Constraint("DistanceY", 1, 1, 1, 2, b)), "Width")
+    return sk
+
+
+def board_sketch(doc, a, b, inset=3.5, hole=3.2):
+    sk = rectangle(doc, a, b)
+    for i, (x, y) in enumerate(((0, 0), (a, 0), (a, b), (0, b))):
+        dx, dy = inset if x == 0 else -inset, inset if y == 0 else -inset
+        k = sk.addGeometry(Part.Circle(V(x + dx, y + dy, 0), V(0, 0, 1), hole / 2))
+        sk.addConstraint(Sketcher.Constraint("DistanceX", i, 1, k, 3, dx))
+        sk.addConstraint(Sketcher.Constraint("DistanceY", i, 1, k, 3, dy))
+    return sk

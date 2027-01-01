@@ -10,9 +10,8 @@ import Part
 from ..basics.edges import Edge
 from ..basics.outline import Rounding
 from ..basics.places import place_tabs
-from ..basics.solids import FAR, TooLow, block, need, need_not_negative, placeholder, turned, wall_prism
-
-OUTSIDE, IN_WALL, INSIDE = PLACES = ["Outside", "Through the wall", "Inside"]  # of the posts for a lid's screws
+from ..basics.solids import FAR, TooLow, block, finished, need, need_not_negative, placeholder, turned, wall_prism
+from . import kinds
 
 
 @dataclass
@@ -38,24 +37,11 @@ class Params:
     lip: float = 0.0  # height of the one on the base's rim, if there is no gasket
     lip_width: float = 0.0  # zero for the usual one
     grip: float = 0.0  # how far the base stands out below a cover that lifts off, if little of it is left bare
-    # How it closes.  With none of these, snap tabs all around hold the lid.
-    clips: bool = False
-    screws: bool = False  # all around
-    slide: bool = False  # a lid that slides off, held by a snap
-    slide_screw: bool = False  # with slide: held by a screw instead
-    cover: bool = False  # the lid goes over all of the base, and lifts off
-    drawer: bool = False  # with cover: the base pulls out sideways instead
-    lidless: bool = False
-    hooks: bool = False  # a hinge along one side, with latches opposite unless one of the next five is chosen
-    spring: bool = False  # spring catches outside the wall
-    inside_spring: bool = False  # spring catches inside a thicker wall
-    inside_snap: bool = False  # snap tabs inside a thicker wall
-    outside_snap: bool = False  # snap tabs outside the wall
-    hinge_screws: bool = False
-    # With a hinge: of which kind.  With none of these, hooks on the lid go under ledges on the base.
-    slots: bool = False  # tongues on the lid in slots behind it
-    pins: bool = False  # on screws, so that the lid stays on
-    slots_inside: bool = False  # with slots: they are in the wall itself, which is thicker for that
+    # How it closes, see kinds.  Ask with the properties below, which are only true for a closure that has such a thing.
+    closure: str = kinds.SNAP
+    hinge: str = kinds.HOOKS  # style, if it has one
+    latch: str = kinds.PULL_LIP  # style, if it has any
+    bare_side: str = kinds.BOTTOM  # of a cover
     flush_back: bool = False  # with slots inside: the lid is as deep as the base, except at the slots
     curved_tabs: bool = False  # with slots inside: tabs and slots are bent around the line that the lid turns about
     open_slots: bool = False  # with slots inside: they go through the wall, which is thinner for that
@@ -68,13 +54,11 @@ class Params:
     insert_hole: float = 2.7
     insert_length: float = 2.0
     clear_side: float = None  # direction in which no posts may stand out
-    screw_place: str = OUTSIDE  # inside, the outside of the case goes around the posts, so that they do not stand out
+    screw_place: str = kinds.SCREWS_OUTSIDE  # inside, the outside of the case goes around the posts, so that they do not stand out
     crowded: bool = False  # what is inside may be in the way of posts, so that the wall is thicker where they would reach in
     contents: list = None  # Rects inside that the posts must leave free; None for all of the hollow
     least_size: tuple = (0.0, 0.0)  # of the outside, if that goes around the posts
     hinge_side: int = 0
-    flat_latch: bool = False  # a tail to pull from behind instead of a lip
-    draw_latch: bool = False  # a lever that pulls a ring into a pocket, instead of either
     latch_on_base: bool = False  # the latches turn on the base and close over the lid's screws, or pull at a pocket on the lid
     screw_diameter: float = 2.0  # of latches and hinges
     screw_length: float = 12.0
@@ -91,9 +75,45 @@ class Params:
         """For the Outlines of the case."""
         return Rounding(self.corner, self.side) if self.corner > 0 else None
 
+    # The closure
+
     @property
     def snaps(self):
-        return not (self.hooks or self.clips or self.screws or self.full_height)
+        """Snap tabs all around."""
+        return self.closure == kinds.SNAP
+
+    @property
+    def clips(self):
+        return self.closure == kinds.CLIPS
+
+    @property
+    def screws(self):
+        """Screws all around."""
+        return self.closure == kinds.SCREWS
+
+    @property
+    def slide(self):
+        """A lid that slides off."""
+        return self.closure in kinds.SLIDING
+
+    @property
+    def slide_screw(self):
+        """Held by a screw instead of a snap."""
+        return self.closure == kinds.SLIDE_SCREW
+
+    @property
+    def cover(self):
+        """The lid goes over all of the base."""
+        return self.closure == kinds.COVER
+
+    @property
+    def drawer(self):
+        """The base pulls out of its cover sideways, instead of the cover lifting off."""
+        return self.cover and self.bare_side == kinds.SIDE
+
+    @property
+    def lidless(self):
+        return self.closure in kinds.LIDLESS
 
     @property
     def sideways(self):
@@ -102,22 +122,76 @@ class Params:
     @property
     def full_height(self):
         """Whether the base is as high as the inside, so that there is no split height to choose."""
-        return self.sideways or self.cover or self.lidless
+        return self.closure in kinds.UNSPLIT
+
+    # With a hinge along one side
 
     @property
-    def rim(self):
-        """Whether the hinged lid is that of a battery case, see outline_rim."""
-        return self.hooks and (self.in_walls or self.outside_snap or self.hinge_screws)
+    def hinged(self):
+        return self.closure in kinds.HINGED
 
     @property
     def latches(self):
-        """Whether latches hold the hinged lid."""
-        return self.hooks and not (self.spring or self.inside_snap or self.inside_spring or self.outside_snap or self.hinge_screws)
+        """Whether latches hold the lid."""
+        return self.closure == kinds.LATCHES
+
+    @property
+    def flat_latch(self):
+        """A tail to pull from behind instead of a lip."""
+        return self.latches and self.latch == kinds.FLAT
+
+    @property
+    def draw_latch(self):
+        """A lever that pulls a ring into a pocket, instead of either."""
+        return self.latches and self.latch == kinds.DRAW
+
+    @property
+    def spring(self):
+        """Spring catches outside the wall."""
+        return self.closure == kinds.SPRINGS
+
+    @property
+    def inside_spring(self):
+        return self.closure == kinds.INSIDE_SPRING
+
+    @property
+    def inside_snap(self):
+        return self.closure == kinds.INSIDE_SNAP
+
+    @property
+    def outside_snap(self):
+        return self.closure == kinds.OUTSIDE_SNAP
+
+    @property
+    def hinge_screws(self):
+        return self.closure == kinds.HINGE_SCREWS
+
+    @property
+    def slots(self):
+        """Tongues on the lid in slots behind it, instead of hooks under ledges on the base."""
+        return self.hinged and self.hinge == kinds.SLOTS
+
+    @property
+    def slots_inside(self):
+        """The slots are in the wall itself, which is thicker for that."""
+        return self.hinged and self.hinge == kinds.SLOTS_INSIDE
+
+    @property
+    def pins(self):
+        """On screws, so that the lid stays on."""
+        return self.hinged and self.hinge == kinds.PINS
+
+    @property
+    def rim(self):
+        """Whether the walls change for what holds the hinged lid, see outline_rim."""
+        return self.in_walls or self.outside_snap or self.hinge_screws
 
     @property
     def in_walls(self):
         """Whether the hinge or what holds the lid is inside, in thicker walls."""
-        return self.hooks and (self.inside_snap or self.inside_spring or self.slots_inside)
+        return self.closure in kinds.IN_WALLS or self.slots_inside
+
+    # Heights
 
     @property
     def parting(self):
@@ -281,3 +355,18 @@ def ridge_groove(start, high, clearance):
 def gasket_room(p, half):
     """What parts outside the base's wall must leave free over its rim, from the parting plane."""
     return wall_prism([(-9, -p.gasket), (p.clearance, -p.gasket), (p.clearance, 3), (-9, 3)], -half, half)
+
+
+def finish(result, to):
+    """Check the parts, and turn everything back."""
+    result.base, result.lid = finished(result.base, "base"), finished(result.lid, "lid")
+    if result.clip is None:
+        result.without_clip()
+    back = to.inverse()
+    result.base, result.lid, result.gasket = (turned(shape, back) for shape in (result.base, result.lid, result.gasket))
+    if not back.isIdentity():
+        result.clip_placements = [back * placement for placement in result.clip_placements]
+        result.lid_motion = back * result.lid_motion
+    result.hooks, result.tabs = ([replace(t, placement=back * t.placement) for t in tabs] for tabs in (result.hooks, result.tabs))
+    result.posts = [post.turned(back) for post in result.posts]
+    result.skin = result.skin.turned(back)

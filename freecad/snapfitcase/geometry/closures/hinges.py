@@ -106,7 +106,6 @@ def straight_sides(face, sampled, width):
 
 def place(outline, p):
     """The Side for the hinge."""
-    need(p.hinge_side >= 0, "Hinge side cannot be negative.")
     face = outline.at(p.side)
     sampled = Sampled(face)
     angle = p.hinge_angle

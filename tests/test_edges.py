@@ -13,6 +13,7 @@ import test_closures
 import test_geometry
 from test_geometry import BASE, enclosed
 
+from freecad.snapfitcase.geometry.closures import kinds
 from freecad.snapfitcase import naming
 from freecad.snapfitcase.geometry.basics.edges import CHAMFER, FILLET, Edge
 from freecad.snapfitcase.geometry.basics.outline import Outline, Rect
@@ -59,11 +60,11 @@ def compare(plain, made, edge, long, where, expect, around=0.75):
 
 
 OUTLINE = {
-    "snap": {}, "clips": dict(clips=True), "latch": dict(hooks=True, teardrop=True), "latch_low": dict(hooks=True, gasket=0, split_height=9, total_height=20),
-    "pins": dict(hooks=True, pins=True, teardrop=True), "spring": dict(hooks=True, spring=True), "screws": dict(screws=True),
-    "slots_low": dict(hooks=True, inside_spring=True, slots_inside=True, flush_back=False, gasket=0, total_height=22, split_height=18),
-    "flush_low": dict(hooks=True, inside_spring=True, slots_inside=True, flush_back=True, gasket=0, total_height=22, split_height=18),
-    "screws_in": dict(screws=True, screw_place="Inside", gasket=0, corner=4.0),
+    "snap": {}, "clips": dict(closure=kinds.CLIPS), "latch": dict(closure=kinds.LATCHES, teardrop=True), "latch_low": dict(closure=kinds.LATCHES, gasket=0, split_height=9, total_height=20),
+    "pins": dict(closure=kinds.LATCHES, hinge=kinds.PINS, teardrop=True), "spring": dict(closure=kinds.SPRINGS), "screws": dict(closure=kinds.SCREWS),
+    "slots_low": dict(closure=kinds.INSIDE_SPRING, hinge=kinds.SLOTS_INSIDE, flush_back=False, gasket=0, total_height=22, split_height=18),
+    "flush_low": dict(closure=kinds.INSIDE_SPRING, hinge=kinds.SLOTS_INSIDE, flush_back=True, gasket=0, total_height=22, split_height=18),
+    "screws_in": dict(closure=kinds.SCREWS, screw_place="Inside", gasket=0, corner=4.0),
     **{n: test_closures.VARIANTS[n] for n in ("corner", "corner_sharp", "slots_out", "lip_pins", "flush_screws", "slide", "slide_screw", "cover_grip", "drawer", "none")},
 }
 
@@ -104,7 +105,7 @@ def cells():
             yield f"{closure}/{edge.kind}", lambda expect, closure=closure, edge=edge: battery(closure, edge, expect)
     for closure in ("in_snap", "in_catch", "hinge_screws"):
         for edge in (Edge(CHAMFER, 0.8), Edge(FILLET, 1.5)):  # with a wall behind the lid that is as high
-            yield f"{closure}, slots/{edge.kind}", lambda expect, closure=closure, edge=edge: battery(closure, edge, expect, slots_inside=True)
+            yield f"{closure}, slots/{edge.kind}", lambda expect, closure=closure, edge=edge: battery(closure, edge, expect, hinge=kinds.SLOTS_INSIDE)
 
 
 def battery(closure, edge, expect, **more):
@@ -141,7 +142,7 @@ def on_boards():
 def board(where, sh, other, edge, expect):
     drawing = test_board.drawn(*where)
     p = boards.BoardParams(cells=test_battery.params("AA", count=2, channels=other.get("layout", boards.ALONE) != boards.ALONE), shell=test_board.shell(**sh), **other)
-    p = replace(p, battery_shell=replace(p.shell, hooks=False, screws=True))
+    p = replace(p, battery_shell=replace(p.shell, closure=kinds.SCREWS))
     q = replace(p, shell=replace(p.shell, bottom_edge=edge, top_edge=edge))
     plain, made = sketch_case.build(drawing, p), sketch_case.build(drawing, q)
     x, y, _z = made.size
@@ -162,7 +163,7 @@ def limits():
     def large(expect):
         for kind, bottom, top in ((FILLET, 3.35, 2.15), (CHAMFER, 2.05, 1.25)):
             edge = Edge(kind, 9.0)
-            r = enclosed(RECT(), Params(**{**BASE, "cover": True, "bottom_edge": edge, "top_edge": edge}))
+            r = enclosed(RECT(), Params(**{**BASE, "closure": kinds.COVER, "bottom_edge": edge, "top_edge": edge}))
             got = [r.trimmed[end][1] - r.trimmed[end][0] for end in ("Bottom", "Top")]
             expect(abs(got[0] - bottom) < 0.06 and abs(got[1] - top) < 0.06 and sum("is limited to" in w for w in r.warnings) == 2, f"{kind}: {got} {r.warnings}")
             for name, z in (("base", -0.6), ("lid", 36.6)):  # nothing is cut open
@@ -185,7 +186,7 @@ def posts():
     for shape, wire, contents in (("rect", RECT, None), ("contents", RECT, [Rect(3, 57, 3, 37)]), ("low", RECT, [Rect(6, 54, 6, 34)]), ("ell", ELL, None)):
         for corner in (0.0, 1.0, 4.0, 8.0):
             for inside in (False, True):
-                more = dict(screws=True, screw_place="Inside" if inside else "Outside", corner=corner, contents=contents, gasket=0, total_height=30, split_height=20, side=2.4, nozzle=0.6, layer=0.3)
+                more = dict(closure=kinds.SCREWS, screw_place="Inside" if inside else "Outside", corner=corner, contents=contents, gasket=0, total_height=30, split_height=20, side=2.4, nozzle=0.6, layer=0.3)
                 yield f"{shape}/{corner:g}/{'in' if inside else 'out'}", lambda expect, wire=wire, more=more: at_corners(wire(), more, expect)
 
 

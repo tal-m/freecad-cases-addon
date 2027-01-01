@@ -17,8 +17,7 @@ from ..basics.snaps import groove_depth, note_bending, tab_length, tail_beyond
 from ..basics.solids import UP, V, finished, need, need_total, placeholder
 from . import gasket, lid_screws, slide_off
 from .hinges import straight_sides
-from .outline_rim import finish
-from .shell import Result, note_rounding, tabs_around
+from .shell import Result, finish, note_rounding, tabs_around
 from .skirt_snaps import ring_snaps
 from .slide_off import DRAWER_GRIP, DRAWER_PLATE, Box, sleeve
 

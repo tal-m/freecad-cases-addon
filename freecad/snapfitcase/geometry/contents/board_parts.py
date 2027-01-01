@@ -6,7 +6,7 @@ from collections import Counter
 
 import Part
 
-from ..basics.notes import SCREWS, Note
+from ..basics.notes import UNCOMMON, Note
 from ..basics.outline import Outline
 from ..basics.screws import BEYOND, LENGTHS, bridged_hole, counted, nut_from_side
 from ..basics.solids import FAR, UP, V, cylinder, on_slope, round_up, shifted, solid_on
@@ -150,7 +150,7 @@ def length_notes(p, fixings):
         longer = [v for v in LENGTHS if v > f.longest]
         if f.odd and longer:
             other = f"with {round_up(raised + longer[0] - f.longest):.1f} mm from board to {to}, {longer[0]} mm ones would do."
-            yield Note(SCREWS, f"There are no common screws of {f.shortest:.1f} to {f.longest:.1f} mm; {other}")
+            yield Note(UNCOMMON, f"There are no common screws of {f.shortest:.1f} to {f.longest:.1f} mm; {other}")
             break
 
 

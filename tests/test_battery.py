@@ -11,6 +11,7 @@ from draw import draw_latch_works
 from helpers import chosen, common, holding, in_motion, moved, overhang, run_checks, started, turn
 from test_geometry import pinned
 
+from freecad.snapfitcase.geometry.closures import kinds
 from freecad.snapfitcase.geometry.basics import screws
 from freecad.snapfitcase.geometry.closures import lid_screws
 from freecad.snapfitcase.geometry.closures.shell import Params
@@ -39,27 +40,27 @@ def params(kind="AA", **kw):
 
 BATTERY = {f.name for f in fields(b.BatteryParams)} | {"kind"}
 SIZES = ("length_total", "width_total", "height_total")
-HOOKS = dict(hooks=True)
+HOOKS = dict(closure=kinds.LATCHES)
 CLOSURES = {
-    "screws": dict(screws=True, screw_place="Inside"),
-    "screws_out": dict(screws=True),
-    "screws_wall": dict(screws=True, screw_place="Through the wall"),
-    "slide": dict(slide=True),
-    "slide_screw": dict(slide=True, slide_screw=True),
-    "hinge_screws": dict(hinge_screws=True, screw_place="Inside", **HOOKS),
-    "hinge_screws_out": dict(hinge_screws=True, **HOOKS),
-    "hinge_screws_wall": dict(hinge_screws=True, screw_place="Through the wall", **HOOKS),
-    "in_snap": dict(inside_snap=True, **HOOKS),
-    "out_snap": dict(outside_snap=True, **HOOKS),
-    "in_catch": dict(inside_spring=True, **HOOKS),
-    "catch": dict(spring=True, **HOOKS),
+    "screws": dict(closure=kinds.SCREWS, screw_place="Inside"),
+    "screws_out": dict(closure=kinds.SCREWS),
+    "screws_wall": dict(closure=kinds.SCREWS, screw_place="Through the wall"),
+    "slide": dict(closure=kinds.SLIDE_SNAP),
+    "slide_screw": dict(closure=kinds.SLIDE_SCREW),
+    "hinge_screws": dict(closure=kinds.HINGE_SCREWS, screw_place="Inside"),
+    "hinge_screws_out": dict(closure=kinds.HINGE_SCREWS),
+    "hinge_screws_wall": dict(closure=kinds.HINGE_SCREWS, screw_place="Through the wall"),
+    "in_snap": dict(closure=kinds.INSIDE_SNAP),
+    "out_snap": dict(closure=kinds.OUTSIDE_SNAP),
+    "in_catch": dict(closure=kinds.INSIDE_SPRING),
+    "catch": dict(closure=kinds.SPRINGS),
     "latch": HOOKS,
-    "draw": dict(draw_latch=True, latch_on_base=True, **HOOKS),
+    "draw": dict(latch=kinds.DRAW, latch_on_base=True, **HOOKS),
     "snaps": {},
-    "clips": dict(clips=True),
-    "cover": dict(cover=True),
-    "open": dict(lidless=True),
-    "curved": dict(lidless=True, curved=True),
+    "clips": dict(closure=kinds.CLIPS),
+    "cover": dict(closure=kinds.COVER),
+    "open": dict(closure=kinds.OPEN),
+    "curved": dict(closure=kinds.OPEN, curved=True),
 }
 
 
@@ -96,7 +97,7 @@ VARIANTS = {
     "lip": dict(count=2, lip=1.2),
     "grip": dict(count=2, grip=2.5, **WIRES),
     "grip_size": dict(count=2, grip=2.5, length_total=110, width_total=70, height_total=30),
-    "lip_slots": dict(count=2, lip=1.2, slots_inside=True, **WIRES),
+    "lip_slots": dict(count=2, lip=1.2, hinge=kinds.SLOTS_INSIDE, **WIRES),
     "corner": dict(count=2, gasket=1.6, corner=4),
     "corner_small": dict(count=3, corner=0.4),
     "aa3_series": dict(count=3, **WIRES),
@@ -106,38 +107,38 @@ VARIANTS = {
     "d2_n06": dict(kind="D", count=2, gasket=1.6, nuts=True, lid_screw_length=14, **N06),
     "c6": dict(kind="C", count=6, socket_head=True, nuts=True, lid_screw_length=12),
     "18650x5_n06": dict(kind="18650", count=5, parallel=True, dimple=2.0, **N06, **WIRES),
-    "a23": dict(kind="A23", count=1, gasket=1.6, screw=2, screw_length=12, flat_latch=True),
-    "tall_plate": dict(count=2, plate_height=16, plate_width=13, double_width=28, flat_latch=True),
+    "a23": dict(kind="A23", count=1, gasket=1.6, screw=2, screw_length=12, latch=kinds.FLAT),
+    "tall_plate": dict(count=2, plate_height=16, plate_width=13, double_width=28, latch=kinds.FLAT),
     "no_wires": dict(count=2, wire=0, wire_hole=0, **WIRES),
     # Other hinges
-    "slots": dict(count=2, slots_inside=True),
-    "slots_gasket": dict(count=1, slots_inside=True, gasket=1.6, flat_latch=True),
-    "pins": dict(count=2, pins=True),
-    "pins_gasket": dict(count=2, pins=True, gasket=1.6, **WIRES),
-    "pins_end": dict(count=3, pins=True, hinge_angle=0.0, **WIRES),
-    "pins_m3": dict(kind="18650", count=2, pins=True, screw=3, screw_length=16),
-    "pins_n06": dict(kind="C", count=1, pins=True, **N06),
-    "slots_front": dict(count=3, slots_inside=True, hinge_angle=270.0, **WIRES),
+    "slots": dict(count=2, hinge=kinds.SLOTS_INSIDE),
+    "slots_gasket": dict(count=1, hinge=kinds.SLOTS_INSIDE, latch=kinds.FLAT, gasket=1.6),
+    "pins": dict(count=2, hinge=kinds.PINS),
+    "pins_gasket": dict(count=2, hinge=kinds.PINS, gasket=1.6, **WIRES),
+    "pins_end": dict(count=3, hinge=kinds.PINS, hinge_angle=0.0, **WIRES),
+    "pins_m3": dict(kind="18650", count=2, hinge=kinds.PINS, screw=3, screw_length=16),
+    "pins_n06": dict(kind="C", count=1, hinge=kinds.PINS, **N06),
+    "slots_front": dict(count=3, hinge=kinds.SLOTS_INSIDE, hinge_angle=270.0, **WIRES),
     "left": dict(kind="AAA", count=3, hinge_angle=180.0, **WIRES),
-    "right_slots": dict(count=2, hinge_angle=0.0, slots_inside=True, gasket=1.6, **WIRES),
-    "slots_n06": dict(kind="C", count=1, slots_inside=True, **N06),
-    "slots_curved": dict(count=2, slots_inside=True, curved_tabs=True, open_slots=True),
-    "slots_curved_n06": dict(kind="C", count=1, slots_inside=True, curved_tabs=True, **N06),
-    "slots_open_n06": dict(kind="C", count=1, slots_inside=True, open_slots=True, hinge_angle=0.0, gasket=1.8, **N06, **WIRES),
+    "right_slots": dict(count=2, hinge_angle=0.0, hinge=kinds.SLOTS_INSIDE, gasket=1.6, **WIRES),
+    "slots_n06": dict(kind="C", count=1, hinge=kinds.SLOTS_INSIDE, **N06),
+    "slots_curved": dict(count=2, hinge=kinds.SLOTS_INSIDE, curved_tabs=True, open_slots=True),
+    "slots_curved_n06": dict(kind="C", count=1, hinge=kinds.SLOTS_INSIDE, curved_tabs=True, **N06),
+    "slots_open_n06": dict(kind="C", count=1, hinge=kinds.SLOTS_INSIDE, open_slots=True, hinge_angle=0.0, gasket=1.8, **N06, **WIRES),
     # Wanted outside sizes
     "big": dict(count=2, length_total=125, width_total=85, height_total=45, gasket=1.6),
-    "long": dict(count=1, length_total=130, slots_inside=True, **WIRES),
+    "long": dict(count=1, length_total=130, hinge=kinds.SLOTS_INSIDE, **WIRES),
     "wide": dict(count=1, width_total=75, height_total=32, **WIRES),
     "wide_left": dict(count=1, width_total=90, hinge_angle=180.0, height_total=27),
     "no_wiring": dict(count=2, tab_length=0, gasket=1.6),
     "apart": dict(count=3, pitch=20.0, parallel=True),
     # Covers that open at a side
-    "pull_right": dict(count=3, drawer=True, exit_angle=0.0, gasket=1.6),
-    "pull_left": dict(kind="AAA", count=3, drawer=True, exit_angle=180.0, **WIRES),
-    "pull_front": dict(count=2, drawer=True, exit_angle=270.0, length_total=80, width_total=60, height_total=30),
-    "pull_back": dict(count=3, drawer=True, exit_angle=90.0, **WIRES),
-    "pull_back_front_wires": dict(count=1, drawer=True, exit_angle=270.0, parallel=True, **WIRES),
-    "pull_n06": dict(kind="18650", count=2, drawer=True, exit_angle=0.0, dimple=2.0, **N06),
+    "pull_right": dict(count=3, bare_side=kinds.SIDE, exit_angle=0.0, gasket=1.6),
+    "pull_left": dict(kind="AAA", count=3, bare_side=kinds.SIDE, exit_angle=180.0, **WIRES),
+    "pull_front": dict(count=2, bare_side=kinds.SIDE, exit_angle=270.0, length_total=80, width_total=60, height_total=30),
+    "pull_back": dict(count=3, bare_side=kinds.SIDE, exit_angle=90.0, **WIRES),
+    "pull_back_front_wires": dict(count=1, bare_side=kinds.SIDE, exit_angle=270.0, parallel=True, **WIRES),
+    "pull_n06": dict(kind="18650", count=2, bare_side=kinds.SIDE, exit_angle=0.0, dimple=2.0, **N06),
     "small": dict(count=2, length_total=20, width_total=20, height_total=5),
 }
 
@@ -172,7 +173,7 @@ def check(name, wanted):
     r = built(wanted)
     took = time.time() - t0
     lay, bad, p, shell = r.layout, [], Both(r), r.shell
-    hinged, snapped, screwed = shell.hooks, shell.inside_snap or shell.outside_snap or shell.inside_spring, shell.screws or shell.hinge_screws or shell.slide_screw
+    hinged, snapped, screwed = shell.hinged, shell.inside_snap or shell.outside_snap or shell.inside_spring, shell.screws or shell.hinge_screws or shell.slide_screw
     # To the frame with the hinge at the back, or where a lid slides off to the right
     home = turn(90 - shell.hinge_angle if hinged else -shell.exit_angle if shell.slide else 0)
     ahead = way(shell.hinge_angle) if hinged else V(0, 1, 0)

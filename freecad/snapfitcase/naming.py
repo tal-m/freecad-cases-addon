@@ -127,7 +127,7 @@ def for_enclosure(result, p, outline, sources, more=()):
     """{part: element map} for enclosure.build()'s result around the Outline of a hollow.
 
     sources: [(name, edge)] that it comes from; more: anchors of other features inside"""
-    kind = "Latch" if p.hooks and not p.spring else "Catch" if p.hooks else "Clip" if p.clips else "Tab"
+    kind = "Latch" if p.hinged and not p.spring else "Catch" if p.hinged else "Clip" if p.clips else "Tab"
     fasteners = _posts(result.tabs) if p.screws or p.hinge_screws else _along_walls(kind, result.tabs, 12)
     anchors = list(more) + fasteners + _along_walls("Hook", result.hooks, 4)
     box = outline.face.BoundBox

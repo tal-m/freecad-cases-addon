@@ -11,23 +11,22 @@ import Part
 from . import assembly, faces, joints, naming, parameters, preferences, source
 from .battery_cells import CELLS, CHANNELS, CONNECTIONS, FORMULAS, THROUGH_FLOOR, UNWIRED, WIRES, CellCase, cells
 from .case import is_loading
-from .closures import (
-    CLIPS, CLOSING, CLOSURES, COVER, CURVED, DRAW, HINGE, HINGED, INSIDE_SNAP, LATCHES, LIDLESS, OPEN, PINS, PIVOT_PARAMETERS, PLACED, SCREWED, SIDE, SLIDING,
-    SLOTS_INSIDE, SNAP, ShellCase, kind, shell, unsuitable,
-)
-from .closures import SCREWS as LID_SCREWED
+from .closures import CLOSING, HINGE, PIVOT_PARAMETERS, ShellCase, shell, unsuitable
 from .geometry.basics.outline import Outline
 from .geometry.basics.solids import V, CaseError
 from .geometry.closures import rim_snaps
-from .geometry.closures.shell import INSIDE, OUTSIDE
+from .geometry.closures.kinds import (
+    BOTTOM, CLIPS, CLOSURES, COVER, CURVED, DRAW, HINGED, INSIDE_SNAP, LATCHES, LIDLESS, OPEN, PINS, PLACED, SCREWED, SCREWS, SCREWS_INSIDE, SCREWS_OUTSIDE,
+    SIDE, SLIDING, SLOTS_INSIDE, SNAP,
+)
 from .geometry.contents import board_shape, sketch_case
 from .geometry.contents.batteries import BatteryParams
 from .geometry.contents.boards import ALONE, LAYOUTS, LYING, NUT_BELOW, ONE_LID, ROUTES, STACKED, TWO_LIDS, UNIT, Blocked, BoardParams, Drawing, Hole
-from .geometry.on_walls.cutouts import is_circle
+from .geometry.on_walls.site import is_circle
 from .parameters import DISTANCE, FASTENERS, HIDDEN, INSERTS, NUTS, NUT_CLEARANCE, PRINTING, READ_ONLY, WALLS, Parameter, insert_sizes
 
 GROUP = "Sketches"
-SNAPS, SCREWS = HOLDING = ["Snaps", "Screws"]
+HELD_BY_SNAPS, HELD_BY_SCREWS = HOLDING = ["Snaps", "Screws"]
 AUTOMATIC, MANUAL = PLACING = ["Automatic", "Manual"]
 FILLS, LEAST = TRAY_SIZES = ["Fills the case", "As small as possible"]
 ON_LID, ON_BASE = STANDS = ["Lid (batteries below)", "Base (board below)"]
@@ -280,7 +279,7 @@ class SketchCase(CellCase, ShellCase):
         stacked, two_lids = obj.Layout == STACKED, obj.Layout == TWO_LIDS
         nut_below = board and stacked and obj.BoardScrews == NUT_BELOW
         in_one = stacked and (not board or obj.BoardScrews in (UNIT, NUT_BELOW))
-        held = in_one and obj.TrayHeldBy == SCREWS
+        held = in_one and obj.TrayHeldBy == HELD_BY_SCREWS
         lid, cell = ShellCase.shown(self, obj), CellCase.shown(self, obj)
         main_hinge, manual = self.hinged(obj), obj.TrayPlacing == MANUAL
         any_hinge = main_hinge or two_lids and self.hinged(obj, "BatteryLid")
@@ -337,8 +336,8 @@ class SketchCase(CellCase, ShellCase):
             ),
             shell=walls,
             battery_shell=replace(
-                walls, **kind(battery_lid, obj.HingeStyle), count=0, screw_place=obj.LidScrewPlaces if battery_lid in PLACED else OUTSIDE,
-                drawer=False, latch_on_base=False,
+                walls, closure=battery_lid, bare_side=BOTTOM, count=0, latch_on_base=False,
+                screw_place=obj.LidScrewPlaces if battery_lid in PLACED else SCREWS_OUTSIDE,
             ),
             curved=obj.Closure == CURVED,
             **parameters.values(
@@ -462,7 +461,7 @@ def create_for_batteries(doc):
     """Create a case for only batteries, without a sketch, likewise."""
     case = assembly.new_case(doc, SketchCase, "BatteryCase", "ViewProviderBattery")
     case.Layout = LYING
-    for name, value in dict(Closure=LID_SCREWED, LidScrewPlaces=INSIDE, TopThickness=1.6).items():
+    for name, value in dict(Closure=SCREWS, LidScrewPlaces=SCREWS_INSIDE, TopThickness=1.6).items():
         if not preferences.is_set(name):
             setattr(case, name, value)
     _assembled(case, "BatteryAssembly")
