@@ -115,6 +115,7 @@ class Names:
         self.shape = shape
         self.faces = [Face(i, f) for i, f in enumerate(shape.Faces, 1)]
         self.names = {}  # index: name
+        self.also = {}  # another name: name, for what is in one plane with something else
 
     def free(self, test):
         return [f for f in self.faces if f.index not in self.names and test(f)]
@@ -170,6 +171,9 @@ class Names:
 
         for f in self.faces:
             put(self.names[f.index], f"Face{f.index}")
+        for other, name in self.also.items():
+            if name in result:
+                put(other, result[name])
         touching = {"Edge": defaultdict(set), "Vertex": defaultdict(set)}
         for i, face in enumerate(self.shape.Faces, 1):
             for kind, parts in (("Edge", face.Edges), ("Vertex", face.Vertexes)):

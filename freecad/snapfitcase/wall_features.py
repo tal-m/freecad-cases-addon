@@ -7,7 +7,7 @@ import FreeCAD as App
 import Part
 
 from . import assembly, joints, naming, parameters
-from .case import Proxy, all_of, in_words, is_a, keep_notes, without_number
+from .case import Proxy, add_chosen, all_of, in_words, is_a, keep_notes, without_number
 from .geometry.basics.solids import DOWN, UP, is_upright, need, placeholder
 from .geometry.on_walls.cutouts import HALF_TURN
 from .geometry.on_walls.walls import is_within
@@ -37,6 +37,7 @@ class WallFeature(Proxy):
         add("App::PropertyVectorList", "Room", "Internal", "What it needs at a side wall: two corners of a box and the way out, for each", HIDDEN)
         add("App::PropertyString", "Hardware", "Result", "What to buy or cut to size", READ_ONLY)
         add("App::PropertyString", "Notes", "Result", "Warnings from the last recompute", READ_ONLY)
+        add_chosen(obj)
 
     def keep_room(self, obj, rooms):
         """rooms: [(corner, corner, way out)], see arrange.py"""
@@ -60,6 +61,7 @@ class WallFeature(Proxy):
     def is_soft(self, obj, part):
         """Whether a loose part is to be printed in TPU."""
         return False
+
 
 def up_of(obj):
     """The direction that is up when the part with this feature is printed."""

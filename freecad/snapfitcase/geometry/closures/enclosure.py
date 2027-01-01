@@ -8,9 +8,11 @@ import FreeCAD as App
 from ..basics import edges
 from ..basics.notes import THIN, Note
 from ..basics.outline import Outline
-from ..basics.solids import UP, V, finished, need, need_positive, need_total
+from ..basics.solids import UP, V, CaseError, finished, need, need_positive, need_total
 from . import clips, draw_latch, gasket, hinges, latches, outline_covers, outline_rim, pivots, screw_posts, skirt_snaps, springs
 from .shell import OUTSIDE, Blanks, Result, check_printing, note_rounding
+
+THICK_GASKET = 8.0  # one this thick still works with every closure
 
 
 def hinge_angle(room, p):
@@ -110,8 +112,11 @@ def build(room, p):
         (screw_posts if p.screws else skirt_snaps).build(outline, p, result, blanks)
         result.without_clip()
     gasket.build(outline, p, result)
-    result.base = finished(result.base, "base")
-    result.lid = finished(result.lid, "lid")
+    try:
+        result.base, result.lid = finished(result.base, "base"), finished(result.lid, "lid")
+    except CaseError:
+        need(p.gasket <= THICK_GASKET, f"A gasket of {p.gasket:g} mm is too thick for this closure and height. Try {THICK_GASKET:g} mm or less.")
+        raise
     return result
 
 

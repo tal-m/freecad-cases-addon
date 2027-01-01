@@ -60,15 +60,18 @@ class Drawn(_Part):
     def execute(self, obj):
         super().execute(obj)
         obj.Placement = obj.Case.Frame
+        there = bool(obj.Shape.Solids)
+        if App.GuiUp and obj.ViewObject and obj.ViewObject.ShowInTree != there:
+            obj.ViewObject.ShowInTree = there
 
 
 def follow_use(obj, body, used):
-    """Show or hide the Body of an object with InUse when it starts or stops being used, and only then,
+    """Show or hide the Body of an object with InUse, also in the tree, when it starts or stops being used, and only then,
     so that hiding a part by hand is respected."""
     if used != obj.InUse:
         obj.InUse = used
         if App.GuiUp and body is not None and body.ViewObject:
-            body.ViewObject.Visibility = used
+            body.ViewObject.Visibility = body.ViewObject.ShowInTree = used
 
 
 def dress(obj, provider, colour=None):

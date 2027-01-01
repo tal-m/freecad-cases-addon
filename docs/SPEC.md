@@ -55,8 +55,8 @@ It needs FreeCAD 26.3 and nothing else. There are no older files in use, so ther
 2. **Warn, don't refuse,** if something can be built but may be weak, stiff or leaky. Refuse only what cannot be built, and tell what would help.
 3. **Make it fit.** If a size is too small, use the smallest possible one and say so, instead of failing. That also goes for a size that is too large to work, such as a
    lip that the lid could not open past.
-4. **Zero means automatic** for sizes, counts and sides that the add-on can choose. The panel shows the size, split and inside height of the case beside their fields, and
-   the number of fasteners and their hardware in its summary.
+4. **Zero means automatic** for sizes, counts and sides that the add-on can choose. The panel shows beside each such field what was chosen, and
+   the same if a size had to be changed. Its summary has the size with everything that stands out, and the hardware.
 5. **The user's shapes are kept.** The enclosed volume and the drawn openings stay as drawn; walls grow outward.
 6. **Symmetrical and parallel,** unless there is a good reason: batteries, supports, latches and hinges.
 7. **Nothing reaches into the case where contents may be,** and pockets that would collect dirt or water are avoided.
@@ -127,6 +127,7 @@ There is one kind of case object, `SketchCase`, with an optional outline, an opt
 ### 5.3 Size
 
 - Without an outline the case is as small as its contents, closure and posts allow. *Total length*, *width* and *height* can make it larger.
+- The size that is reported includes everything that stands out for the closure, and that of the walls alone beside it. *Total length*, *width* and *height* are of the walls.
 - Beside a board there is room for spacers and screw heads that reach over its edge, and below and above it for screw heads and nuts. In a given outline that is too small,
   the first is an error; the distances below and above are raised, with a note.
 - A case around a board has the board's shape. If the batteries do not fit in that, it is a rectangle around both, with a note.
@@ -241,6 +242,7 @@ walls that the user changed. Which side of a wall is outside follows from the sh
 
 - Every part is on its bed side and an object of its own. What is printed in one piece is one object. Parts that are needed several times are there as often.
 - Soft parts go into a second file.
+- With several cases, the names of the parts start with that of their case. Of several, those with an error are left out, with a note.
 - The parts include the user's own changes. What only shows the contents, and what the case does not use, are left out.
 
 ## 10. Documents
@@ -259,7 +261,8 @@ Case, or Battery case (assembly)
 
 - One object computes all shapes, and the features in the Bodies only pick up theirs. So the parts always fit each other.
 - Proxies have no state of their own. Everything is in properties, so that undo, copies and files work.
-- A Body cannot be empty. A part that is not used gets a small placeholder, is hidden and is not exported.
+- A Body cannot be empty. A part that is not used gets a small placeholder, is hidden, also in the tree, and is not exported.
+- Deleting the parameters of a case deletes the case with all its parts, after a question and as one step to undo.
 - The class names and modules of the proxies are part of the file format: `SketchCase`, `RainCover`, `Openings`, `ComponentHolder`, `ComponentCopy`, `PartFeature`, `Drawn`,
   `OutlineSketch`, `Follower` and `LoosePart`.
 
@@ -282,7 +285,8 @@ Case, or Battery case (assembly)
 - A `Parameter` holds the name, group, default, label, tip and limits, once. The properties, the panel and the preferences page are made from these.
   Whole numbers keep within their limits everywhere, also in a formula.
 - Defaults that follow another parameter are formulas, which the user can change like any other.
-- The panel hides what has no effect and greys out choices that are not possible. It shows actual sizes beside the fields.
+- The panel hides what has no effect and greys out choices that are not possible. It starts with what decides the others: layout and closure.
+- What is shown beside a field comes from `Proxy.beside()`: sizes with a property of their own are in `ACTUAL`, and the texts for what a zero became in the property `Chosen`.
 - The user's own defaults are kept in FreeCAD's settings, only where they differ from the built-in ones. They apply to new objects.
 
 ### 10.5 Assembly

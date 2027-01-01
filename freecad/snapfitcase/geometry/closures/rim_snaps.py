@@ -1,7 +1,11 @@
 # SPDX-License-Identifier: MIT
 """What holds a hinged lid at its front wall: snap tabs outside or inside it, or spring catches in pockets behind it."""
 
-from ..basics.snaps import CANTILEVER, groove_depth, length_for, note_bending, ridge_and_groove, spread, tab_length, tail_beyond, tooth
+from dataclasses import replace
+
+from ..basics.snaps import (
+    CANTILEVER, MAX_STRAIN, groove_depth, length_for, note_bending, ridge_and_groove, spread, strain, tab_length, tail_beyond, tooth,
+)
 from ..basics.solids import block, need_split, shifted, wall_prism, x_prism
 from . import hinges
 
@@ -130,6 +134,18 @@ def tabs(rim, axis):
             cuts.append(_pocket(rim, x, half, low - 0.5 if inside else parting - p.gasket - 3 * n - 0.5))
             lid += _stops(rim, x, half, axis, forward=not inside)
     return cuts, [], lid
+
+
+def breaks_on_slots(p, deep):
+    """Whether snaps inside are likely to break as the lid opens on slots inside the wall, which swing it forward.
+
+    deep: from the hinge to the wall opposite.  Even if the case is high enough for tabs that bend gently"""
+    p = replace(p, slots_inside=True)
+    skirt, e, tongue = 3 * p.nozzle, p.engagement, hinges.Tongue(p)
+    out, high = tongue.axis(deep + pocket_depth(p) + 2 * p.nozzle + p.clearance)
+    length = max(p.gasket + 2 * e, length_for(skirt, e))
+    bend = max(e, hinges.swing((out, high), [(-e, -length), (p.clearance, -length - 2 * e)], 0.0, -p.gasket, True))
+    return strain(skirt, bend, length) > 2 * MAX_STRAIN
 
 
 def catches(rim, axis):

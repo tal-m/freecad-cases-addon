@@ -2,6 +2,7 @@
 """Panels to edit the parameters of a case and of what is on its walls."""
 
 import html
+from contextlib import contextmanager
 
 import FreeCAD as App
 import FreeCADGui as Gui
@@ -15,6 +16,19 @@ from .parameters import ANGLE, DISTANCE, NUMBER, has_formula, number
 from .picking import depends_on, picked_line
 from .preferences import PATH
 from .rain_cover import RainCover
+
+
+DELAY = 700  # ms without a change, before the model follows
+
+
+@contextmanager
+def busy():
+    """A cursor that asks to wait."""
+    QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+    try:
+        yield
+    finally:
+        QtWidgets.QApplication.restoreOverrideCursor()
 
 
 def connect(widget, signal, action):
@@ -36,6 +50,7 @@ def make_field(p):
     if isinstance(p.default, list):
         widget = QtWidgets.QComboBox()
         widget.addItems(p.default)
+        narrow(widget)
         return widget, "currentTextChanged(QString)", "currentText"
     if isinstance(p.default, bool):
         return QtWidgets.QCheckBox(), "toggled(bool)", "checked"
@@ -50,6 +65,12 @@ def make_field(p):
     if p.kind == NUMBER:
         return quantity_field(unit="", minimum=0.0, singleStep=step), "valueChanged(double)", "value"
     return quantity_field(minimum=-999.0 if p.kind == DISTANCE else 0.0, singleStep=step), "valueChanged(double)", "value"
+
+
+def narrow(combo):
+    """Let a list of choices be narrower than its longest one, so that the panel fits the task view."""
+    combo.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+    combo.setMinimumContentsLength(12)
 
 
 def for_field(value):
@@ -82,6 +103,8 @@ class Section(QtWidgets.QWidget):
         self.button.setStyleSheet("QToolButton { font-weight: bold; text-align: left; }")
         body = QtWidgets.QWidget()
         self.rows = QtWidgets.QFormLayout(body)
+        self.rows.setRowWrapPolicy(QtWidgets.QFormLayout.WrapLongRows)
+        self.rows.setFieldGrowthPolicy(QtWidgets.QFormLayout.AllNonFixedFieldsGrow)
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
@@ -115,11 +138,15 @@ class CasePanel:
         self.form = QtWidgets.QWidget()
         self.form.setWindowTitle(obj.Proxy.TITLE)
         layout = QtWidgets.QVBoxLayout(self.form)
+        self.status = QtWidgets.QLabel()  # always there, so that the fields do not jump
+        self.status.setObjectName("Status")
+        self.status.setWordWrap(True)
+        layout.addWidget(self.status)
         self.message = QtWidgets.QLabel()
         self.message.setWordWrap(True)
         layout.addWidget(self.message)
         self.inputs, self.groups = {}, {}
-        self.rows, self.actual = {}, {}  # what is in the form for a parameter; labels with the actual sizes
+        self.rows, self.beside = {}, {}  # what is in the form for a parameter; labels with what it became
         self.sketches = {}  # labels with what is picked
         for name in obj.Proxy.SKETCHES:
             self.add_sketch(name)
@@ -127,7 +154,7 @@ class CasePanel:
             self.inputs[p.name] = widget = self.field(p)
             widget.setToolTip(p.tip)
             widget.setObjectName(p.name)
-            self.rows[p.name] = row = self.with_actual(p.name, widget)
+            self.rows[p.name] = row = widget if isinstance(p.default, (list, bool)) else self.with_label(p.name, widget)
             self.group(p.group).addRow(p.label, row)
         if "Reversed" in obj.PropertiesList:
             group, label = obj.Proxy.REVERSED
@@ -137,8 +164,9 @@ class CasePanel:
             self.group(group).addRow(self.reverse)
         layout.addStretch()
         self.timer = QtCore.QTimer(self.form)
+        self.timer.setObjectName("Recompute")
         self.timer.setSingleShot(True)
-        self.timer.setInterval(400)
+        self.timer.setInterval(DELAY)
         self.timer.timeout.connect(self.recompute)
         self.enable()
         self.report()
@@ -170,6 +198,7 @@ class CasePanel:
         label.setToolTip(tip)
         layout = QtWidgets.QHBoxLayout(row)
         layout.setContentsMargins(0, 0, 0, 0)
+        label.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)  # a long name is cut off, not the buttons
         layout.addWidget(label, 1)
         for key, text, about, action in buttons:
             button = QtWidgets.QPushButton(text)
@@ -205,26 +234,24 @@ class CasePanel:
             connect(widget, signal, lambda now: self.set(p.name, now))
         return widget
 
-    def with_actual(self, name, widget):
-        """The field, with a label for the actual size beside it if the case has one."""
-        if name not in self.case.Proxy.ACTUAL:
-            return widget
+    def with_label(self, name, widget):
+        """The field, with room beside it for what became of a zero, or of a size that is not possible."""
         row = QtWidgets.QWidget()
         layout = QtWidgets.QHBoxLayout(row)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(widget, 1)
-        self.actual[name] = label = QtWidgets.QLabel()
+        self.beside[name] = label = QtWidgets.QLabel()
         label.setObjectName("Actual" + name)
-        label.setToolTip("What the case has now")
+        label.setToolTip("What it is in the model now")
         layout.addWidget(label)
         return row
 
-    def show_actual(self):
+    def show_beside(self):
         """Only where it differs from the field, and is up to date."""
-        for name, label in self.actual.items():
-            now = getattr(self.case, self.case.Proxy.ACTUAL[name])
-            label.setText(f"now {now.UserString}")
-            label.setVisible(self.case.isValid() and abs(now.Value - getattr(self.case, name).Value) > 0.005)
+        for name, label in self.beside.items():
+            text = self.case.Proxy.beside(self.case, name) if self.case.isValid() else ""
+            label.setText(text)
+            label.setVisible(bool(text))
 
     def enable(self):
         proxy = self.case.Proxy
@@ -286,7 +313,11 @@ class CasePanel:
         widget.blockSignals(False)
 
     def recompute(self):
-        arrange.update(self.doc)
+        self.status.setText("Computing...")
+        self.status.repaint()
+        with busy():
+            arrange.update(self.doc)
+        self.status.clear()
         self.show_changes()
         self.enable()
         self.report()
@@ -300,7 +331,7 @@ class CasePanel:
         lines = [_paragraph(*part) for part in parts if part[-1]]
         self.message.setText("".join(lines))
         self.message.setVisible(bool(lines))
-        self.show_actual()
+        self.show_beside()
 
     def summary(self):
         return self.case.Proxy.summary(self.case)
@@ -314,6 +345,7 @@ class CasePanel:
         self.timer.stop()
         self.recompute()
         if not self.case.isValid():
+            self.status.setText("<b>Correct the error below, or press Cancel to undo all changes.</b>")
             return False
         self.doc.commitTransaction()
         Gui.Control.closeDialog()

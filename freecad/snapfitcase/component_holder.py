@@ -55,6 +55,7 @@ PARAMETERS = [
     Parameter("WindowMargin", OPENING, 1.0, "Window margin", "How much smaller the window is than the selected face, on each side"),
 ]
 SCREWS = ("HolderScrewDiameter", "HolderFastener", "HolderInsertHole", "HolderInsertLength")
+SCREW_SIZES = {"HolderScrewDiameter": "screw", "HolderInsertHole": "insert_hole", "HolderInsertLength": "insert_length"}  # and their component.Params
 
 
 class ComponentHolder(WallFeature):
@@ -96,7 +97,7 @@ class ComponentHolder(WallFeature):
         params = component.Params(
             **parameters.values(
                 obj, held="HeldBy", count="SnapsPerSide", shift="HoldShift", gap="GapToWall", opening="WallOpening", margin="WindowMargin",
-                screw="HolderScrewDiameter", insert_hole="HolderInsertHole", insert_length="HolderInsertLength",
+                **{field: name for name, field in SCREW_SIZES.items()},
             ),
             **parameters.values(obj.Case, nozzle="NozzleDiameter", layer="LayerHeight", clearance="FitClearance"),
             inserts=obj.HolderFastener == INSERTS,
@@ -107,6 +108,8 @@ class ComponentHolder(WallFeature):
         self.store(obj, result, [Anchor(f"{obj.Name}_{name}", *spot) for name, *spot in result.spots], {BRACKET: result.bracket})
         obj.ComponentShape = result.component
         obj.SnapStrainPercent, obj.How = round(100 * result.strain, 2), result.how
+        sizes = parameters.chosen(obj, {name: result.chosen.get(field) for name, field in SCREW_SIZES.items()})
+        obj.Chosen = sizes | parameters.chosen(obj, {"SnapsPerSide": result.chosen.get("count")}, unit="")
 
     def loose_names(self, obj):
         return {BRACKET: "Bracket"} if obj.HeldBy == SCREWED else {}

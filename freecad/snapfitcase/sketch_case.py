@@ -12,12 +12,13 @@ from . import assembly, faces, joints, naming, parameters, preferences, source
 from .battery_cells import CELLS, CHANNELS, CONNECTIONS, FORMULAS, THROUGH_FLOOR, UNWIRED, WIRES, CellCase, cells
 from .case import is_loading
 from .closures import (
-    CLIPS, CLOSING, CLOSURES, COVER, CURVED, DRAW, HINGE, HINGED, LATCHES, LIDLESS, OPEN, PINS, PIVOT_PARAMETERS, PLACED, SCREWED, SIDE, SLIDING,
-    SNAP, ShellCase, kind, shell, unsuitable,
+    CLIPS, CLOSING, CLOSURES, COVER, CURVED, DRAW, HINGE, HINGED, INSIDE_SNAP, LATCHES, LIDLESS, OPEN, PINS, PIVOT_PARAMETERS, PLACED, SCREWED, SIDE, SLIDING,
+    SLOTS_INSIDE, SNAP, ShellCase, kind, shell, unsuitable,
 )
 from .closures import SCREWS as LID_SCREWED
 from .geometry.basics.outline import Outline
 from .geometry.basics.solids import V, CaseError
+from .geometry.closures import rim_snaps
 from .geometry.closures.shell import INSIDE, OUTSIDE
 from .geometry.contents import board_shape, sketch_case
 from .geometry.contents.batteries import BatteryParams
@@ -36,9 +37,10 @@ ALONG, TOWARD = "Along the board", "Toward the board"
 # The others would need the side where the board is, or could not be opened beside the main lid.
 BATTERY_LIDS = [*SLIDING, *(c for c in CLOSURES if c not in (SNAP, CLIPS, LATCHES, COVER, *SLIDING, *LIDLESS))]
 
+KIND = "Kind of case"  # the group of what decides which other parameters there are
 LAYOUT = [
     Parameter(
-        "Layout", "Layout", LAYOUTS, "Layout",
+        "Layout", KIND, LAYOUTS, "Layout",
         "Stacked: the batteries are in a tray above the board, for the smallest footprint. "
         "Side by side: they are next to the board, for a flat case without a tray. "
         "With a separate battery lid the board stays covered while you change batteries. "
@@ -46,22 +48,22 @@ LAYOUT = [
         "Batteries on the bottom: there is no board. The case is as small as the batteries allow, or follows an outline",
     ),
     Parameter(
-        "BoardFixedTo", "Layout", MOUNTS, "Board fixed to",
+        "BoardFixedTo", KIND, MOUNTS, "Board fixed to",
         "What has the posts for the board if there are no batteries. On the lid, a display or buttons stay at the same distance from it, "
         "and the board comes out with the lid",
     ),
     Parameter(
-        "StandsOn", "Layout", STANDS, "Stands on",
+        "StandsOn", KIND, STANDS, "Stands on",
         "Which way up a stacked case is used. On its lid the batteries are at the bottom, and latches turn on the base, so that "
         "they are opened from below as well. Draw latches always have their lever on the base, unless they are turned over. It is printed the same way",
     ),
     Parameter(
-        "BatterySide", "Layout", [ANY, "Right", "Left", "Back", "Front"], "Batteries at the",
+        "BatterySide", KIND, [ANY, "Right", "Left", "Back", "Front"], "Batteries at the",
         "Side of the board. Automatic: where the case is smallest",
     ),
-    Parameter("BatteriesRun", "Layout", [ANY, ALONG, TOWARD], "Batteries point", "Direction of the batteries. Automatic: where the case is smallest"),
+    Parameter("BatteriesRun", KIND, [ANY, ALONG, TOWARD], "Batteries point", "Direction of the batteries. Automatic: where the case is smallest"),
     Parameter(
-        "BatteryLidType", "Layout", BATTERY_LIDS, "Battery lid",
+        "BatteryLidType", KIND, BATTERY_LIDS, "Battery lid",
         "How the battery lid closes. Engagement, tabs, hinge style and screws are those of the main lid",
     ),
 ]
@@ -73,7 +75,7 @@ BOARD = [
         "Free height between the board and the bottom of the case: the tallest part on that side, or a display's distance from its window",
     ),
     Parameter(
-        "BoardToTray", "Board", 13.0, "Board to tray or lid",
+        "BoardToTray", "Board", 11.0, "Board to tray or lid",
         "Free height between the board and the battery tray, and the length of the spacers; leave room for the solder tabs. "
         "Without a tray: free height between the board and the lid, and the length of posts in the lid",
     ),
@@ -139,17 +141,14 @@ class SketchCase(CellCase, ShellCase):
         ),
     }
     REVERSED = GROUP, "Bottom of the case on the other side of the sketch"  # group and label in the panel
-    SIZE = CellCase.SIZE + ", without what stands out for the closure"
     PARTS = (*CellCase.PARTS, "Tray", "BatteryLid")
     LIDS = ("Lid", "BatteryLid")
     MORE_SHAPES = ("Contents", "Spacers", "LatchPrint")
     LOOSE = {"Spacers": "Spacer"}
     PARAMETERS = [
-        *LAYOUT,
-        *BOARD,
-        *TRAY,
-        *CELLS,
-        *WIRES,
+        LAYOUT[0],
+        *(p.but(group=KIND) for p in CLOSING if p.name in ("Closure", "BareSide")),
+        *LAYOUT[1:],
         Parameter(
             "CaseLength", "Case", 0.0, "Total length (0 = smallest)",
             "Outside length along the sketch's X, or along the batteries if there is no sketch; without latches and hinges. 0 for as short as possible",
@@ -175,7 +174,11 @@ class SketchCase(CellCase, ShellCase):
                   "Height of the base's rim above the inside of the bottom. "
                   "In a stacked case it can be as low as the board, and hooks on the base then hold the tray"),
         *WALLS,
-        *CLOSING,
+        *BOARD,
+        *TRAY,
+        *CELLS,
+        *WIRES,
+        *(p for p in CLOSING if p.name not in ("Closure", "BareSide")),
         *PRINTING,
         NUT_CLEARANCE,
     ]
@@ -187,6 +190,16 @@ class SketchCase(CellCase, ShellCase):
 
     def actual(self, result):
         return *result.size, result.shell.split_height, result.levels.tray if result.levels else result.shell.total_height
+
+    def chosen(self, obj, result):
+        screws, holders = result.fixings, result.holders
+        with_inserts = [f for f in (*screws, *holders) if f.part[0] != "nut"]
+        found = {
+            "BoardScrewDiameter": [f.d for f in screws], "BoardScrewLength": [f.length for f in screws],
+            "SpacerDiameter": [2 * f.outer for f in screws],
+            "InsertHole": [f.insert_hole for f in with_inserts], "InsertLength": [f.insert_length for f in with_inserts],
+        }
+        return super().chosen(obj, result) | parameters.chosen(obj, found)
 
     def add_properties(self, obj):
         add = obj.addProperty
@@ -398,6 +411,8 @@ class SketchCase(CellCase, ShellCase):
             raise CaseError(f"The case cannot be built with these sizes. Try values closer to the usual ones. ({exc})") from exc
         if not drawing.outline:
             self.find_unsuitable(obj, result.shape)
+        if obj.Closure == INSIDE_SNAP and rim_snaps.breaks_on_slots(result.shell, result.depth):
+            parameters.put(obj, "Unsuitable", [*obj.Unsuitable, SLOTS_INSIDE])
         if frame:  # otherwise the user can move it
             # The sketch is on the side of the board that faces the bottom.
             obj.Frame = frame * App.Placement(V(0, 0, -result.below), App.Rotation())

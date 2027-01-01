@@ -109,7 +109,6 @@ def usual_sizes(kind):
 class CellCase(Case):
     """A case with these CELLS."""
 
-    SIZE = "Outside length, width and height"
     START = {"BatteryType": "AA", "BatteryCount": 2}
 
     def onChanged(self, obj, name):
@@ -127,7 +126,8 @@ class CellCase(Case):
     def add_properties(self, obj):
         super().add_properties(obj)
         obj.addProperty("App::PropertyString", "Contacts", "Result", "Battery contacts to buy", READ_ONLY)
-        obj.addProperty("App::PropertyString", "Size", "Result", self.SIZE, READ_ONLY)
+        obj.addProperty("App::PropertyString", "Size", "Result", "Outside length, width and height, with everything that stands out", READ_ONLY)
+        obj.addProperty("App::PropertyString", "WallsSize", "Result", "The same of the walls, without what stands out for the closure", READ_ONLY)
 
     def shown(self, obj):
         several, wired = obj.BatteryCount > 1, obj.Connections not in (CHANNELS, UNWIRED)
@@ -140,12 +140,14 @@ class CellCase(Case):
         }
 
     def store(self, obj, result, warnings, names):
-        obj.Contacts, obj.Size = result.contacts, size_text(result.size)
+        obj.Contacts, obj.Size = result.contacts, size_text(result.whole)
+        obj.WallsSize = size_text(result.size)
         super().store(obj, result, warnings, names)
 
     def summary(self, obj):
         needs = "; ".join(filter(None, (obj.Contacts, obj.Hardware)))
-        return f"Size {obj.Size}. {self.fastened(obj)}{f'Needs {needs}. ' if needs else ''}".rstrip()
+        walls = f" (walls: {obj.WallsSize})" if obj.WallsSize != obj.Size else ""
+        return f"Size {obj.Size}{walls}. {self.fastened(obj)}{f'Needs {needs}. ' if needs else ''}".rstrip()
 
 
 def cells(obj):

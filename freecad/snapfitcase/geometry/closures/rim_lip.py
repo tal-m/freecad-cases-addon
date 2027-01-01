@@ -54,6 +54,7 @@ def build(outline, p, result):
     hinge = _Hinge(p, result, z, outline) if result.hooks else None
     if hinge:
         height = hinge.height = min(height, HIGHEST, hinge.far / 6)
+    result.lip_height = height
     _note_height(p, height, result)
     ring = lambda inner, outer, low, high: outline.prism(outer, low, high).cut(outline.prism(inner, low - 1, high + 1))
     lip = ring(0, width, z - ROOT, z + height)

@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 import FreeCAD as App
 import Part
 
-from ..basics.outline import rect_around
+from ..basics.outline import Outline, rect_around
 from ..basics.screws import (
     BEYOND, GRIP, LENGTHS, SHELF, around_insert, chosen_insert, clearance_radius, corner_radius, hexagon, holds, nut_size, nut_slot, smallest_holding,
     socket_head,
@@ -136,7 +136,8 @@ class BoardResult(Result):
     spacers: Part.Shape = None
     contents: Part.Shape = None  # board, screws, batteries and contacts, to look at
     contacts: str = ""
-    size: tuple = ()
+    size: tuple = ()  # of the walls, without what stands out for the closure
+    whole: tuple = ()  # with all that stands out
     below: float = 0.0  # from the board to the floor
     battery_lid: Part.Shape = field(default_factory=placeholder)  # and how it moves, as for the lid
     battery_lid_motion: object = field(default_factory=App.Placement)
@@ -165,6 +166,12 @@ class BoardResult(Result):
     def room(self):
         """The hollow: an Outline or a Rect."""
         return self.shape or self.inside
+
+    @property
+    def depth(self):
+        """Of the hollow, from the hinge to the wall opposite."""
+        room = self.room.bounds if isinstance(self.room, Outline) else self.room
+        return room.high if abs(self.lid_motion.Rotation.multVec(UP).x) > 0.7 else room.wide
 
     @property
     def main(self):

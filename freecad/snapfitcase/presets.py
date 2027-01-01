@@ -13,6 +13,7 @@ from . import library, openings
 from .geometry.basics.solids import UP, is_upright, need
 from .supports import support
 
+STEP = 0.5  # of a clicked position
 ROTATIONS = ["0", "90", "180", "270"]
 
 
@@ -48,16 +49,18 @@ def apply(obj, name):
         setattr(obj, key, value)
 
 
-def create(obj, sub="", name="USB-C socket"):
-    """Cut a component's openings into a face.  The document still needs a recompute."""
+def create(obj, sub="", name="USB-C socket", clicked=None):
+    """Cut a component's openings into a face.  The document still needs a recompute.
+
+    clicked: a point in the document to put it at, instead of the middle of the face"""
     found, component = support(obj, sub), library.find(name)
     need(found, "Select a plane, an outline or a flat outside face of a case's Base or Lid.")
     sketch = found.body.newObject("Sketcher::SketchObject", "PresetSketch")
     sketch.AttachmentSupport, sketch.MapMode = [found.attachment], "FlatFace"
     sketch.recompute()
     sketch.addProperty("App::PropertyString", "Preset", "Component", "Which component of the library this was copied from")
-    at = sketch.Placement.inverse().multVec(found.middle)
-    x, y = round(at.x, 2), round(at.y, 2)
+    middle = found.body.getGlobalPlacement().inverse().multVec(clicked) if clicked else found.middle
+    x, y = (round(q / STEP) * STEP if clicked else round(q, 2) for q in tuple(sketch.Placement.inverse().multVec(middle))[:2])
     on_plane, upright = found.attachment[1] == "", is_upright(sketch.Placement.Rotation.multVec(UP))
     if component.to_board and on_plane and upright:
         y = -component.to_board  # on the side of the board that faces the bottom

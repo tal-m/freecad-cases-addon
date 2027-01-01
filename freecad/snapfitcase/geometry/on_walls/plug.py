@@ -212,4 +212,10 @@ def _need_room(body, pocket, slot):
     box = hit.BoundBox
     if box.YMax < slot.YMin and box.XLength > slot.XLength:
         need(False, f"The plug reaches too deep into the case. Move the slot {round_up(box.YMax - pocket.BoundBox.YMin, 10):.1f} mm toward the rim.")
-    need(False, "Something of this part is in the way of the plug's flange. Move the slot away from it, or from the end of the wall.")
+    place, middle = pocket.BoundBox, (slot.XMin + slot.XMax) / 2
+    text = "Something of this part is in the way of the plug's flange"
+    ends = [q.BoundBox for q in hit.Solids]
+    before, after = (max(by, default=0) for by in ([q.XMax - place.XMin for q in ends if q.XMax < middle], [place.XMax - q.XMin for q in ends if q.XMin > middle]))
+    need(bool(before) == bool(after), f"{text}, beside the slot. Move the slot {round_up(max(before, after), 10):.1f} mm away from it, or from the end of the wall.")
+    need(not before, f"{text}, on both sides of the slot. It needs a wall that is {round_up(before + after, 10):.1f} mm longer, or a shorter slot.")
+    need(False, f"{text}. Move the slot away from it.")

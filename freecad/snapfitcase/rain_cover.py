@@ -6,7 +6,7 @@ import Part
 
 from . import assembly, naming, parameters, source
 from .assembly import Drawn, PartFeature
-from .case import Printable, keep_notes, size_text
+from .case import Printable, add_chosen, keep_notes, size_text
 from .geometry.basics.screws import counted
 from .geometry.basics.solids import UP, V, CaseError, need
 from .geometry.cover import rain_cover
@@ -87,6 +87,7 @@ class RainCover(Printable):
         add("App::PropertyInteger", "Snaps", "Result", "Number of snaps", READ_ONLY)
         add("App::PropertyFloat", "TabStrainPercent", "Result", "Estimated peak strain in a snap", READ_ONLY)
         add("App::PropertyString", "Notes", "Result", "Warnings from the last recompute", READ_ONLY)
+        add_chosen(obj)
         add("App::PropertyPlacement", "Frame", "Internal", "", HIDDEN)
         for part in ("Cover", "Cut"):
             add("Part::PropertyPartShape", part + "Shape", "Internal", "", HIDDEN)
@@ -116,6 +117,9 @@ class RainCover(Printable):
         box = result.cover.BoundBox
         obj.Size = size_text((box.XLength, box.YLength, box.ZLength))
         obj.Snaps, obj.TabStrainPercent = len(result.snaps), round(100 * result.strain, 2)
+        obj.Chosen = {
+            **parameters.chosen(obj, {"HatTopDiameter": result.hat_top}), "CoveragePercent": f"{obj.CoveragePercent / 100 * obj.EntityHeight.Value:.1f} mm",
+        }
         keep_notes(obj, result.warnings)
 
     def printing_notes(self, obj):

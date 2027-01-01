@@ -50,9 +50,12 @@ To work on the code instead, clone the repository and link it into FreeCAD's `Mo
    - **Without circles**, it is the outline of an empty case: the *inside* of its walls.
    - **With circles** inside, it is a circuit board with its mounting holes. The case goes around it and its batteries; see
      [Boards and batteries](#boards-and-batteries).
-3. Set the parameters. The model updates as you type. Click the title of a section to fold it away; the panel remembers that.
+3. Set the parameters, first the *Layout* and the *Closure*, which decide what else there is to set. The model follows shortly after you stop typing.
+   Beside a field where 0 means automatic, the panel shows what was chosen, such as *now 16 mm*, and so it does if a size had to be changed.
+   Click the title of a section to fold it away; the panel remembers that.
 
-To edit later, double-click **Case parameters** in the tree, or use its Data tab.
+To edit later, double-click **Case parameters** in the tree, or use its Data tab. To delete a case with all its parts, delete **Case parameters**
+or choose *Delete with all its parts...* in its context menu. Parts that a case does not use are not in the tree.
 Click the *fx* button in any field, or type `=`, to enter a formula such as
 `Outline.Constraints.Width / 2` or `InsideHeight * 0.4`.
 
@@ -91,7 +94,7 @@ Those for a board and batteries are [below](#boards-and-batteries).
 
 | Parameter | Meaning |
 |---|---|
-| Total length, width, height | Outside size, without what stands out for the closure, such as the skirt of snap tabs. 0 for as small as possible; the panel shows the actual size beside the field |
+| Total length, width, height | Outside size, without what stands out for the closure, such as the skirt of snap tabs. 0 for as small as possible. The panel shows that size beside the fields, and the size with everything that stands out at its top |
 | Inside height | *Without a board:* free height from the bottom to the lid, or to the tray with the batteries |
 | Split height | Where the case splits, above the inside of its bottom. 0 to choose a height, which the panel shows. If it or the case is too low for the closure, it gets higher and a note says so. A stacked case can be split as low as the board, see [below](#a-low-base). Sliding lids, covers and open cases do not split |
 | Side wall, bottom, top thickness | Wall thicknesses, added outside the enclosed volume |
@@ -101,14 +104,14 @@ Those for a board and batteries are [below](#boards-and-batteries).
 | Lip height, width | *Without a gasket, where the lid lies on the rim; every kind of case:* a [lip](#lip) on the inner edge of the base's rim that goes into a recess in the lid. Height 1.2 mm by default, 0 for none, and at most 5 mm with a hinge; width 0 is two lines, or less in a thin wall |
 | Nozzle diameter, layer height | Used to size walls, tabs and the gasket lip |
 | Fit clearance | Gap per side between mating parts |
-| Closure type | See [Closures](#closures). Those that do not fit the case's shape or layout are greyed out |
+| Closure | See [Closures](#closures). Those that do not fit the case's shape or layout are greyed out |
 | Cover leaves bare | *Cover over the box:* *Bottom*, so that it lifts off, or *Side*, so that the box pulls out like a drawer |
 | Grip lip | *A cover that lifts off:* how far the base sticks out below the cover, to hold on to while opening it; 2.5 mm by default, 0 for none. Only if less than 5 mm of the base is left bare |
 | Exit side | *Sliding lid, or a cover that leaves a side bare:* 0 for the narrowest suitable side, 1 for the next, and so on |
 | Tab, clip or hook width, spacing | Narrower tabs are used automatically on tight curves |
 | Snap engagement | How far a snap or latch flexes to close; more holds harder. Follows the nozzle by default |
 | Hinge side | *With a hinge:* 0 puts the hinge on the longest suitable side, 1 on the next, and so on |
-| Hinge style | *With a hinge:* hooks, tabs on the lid that go into slots behind it or inside the wall, or screws |
+| Hinge style | *With a hinge:* hooks, tabs on the lid that go into slots behind it or inside the wall, or screws. *Slots inside* is greyed out with an inside snap if the case is so shallow that the snap would probably break |
 | Number of fasteners | Tabs, snaps, clips, latches, spring catches or screws that hold the lid, without the hinges. 0 for automatic: one latch or outside spring catch, two screws opposite a hinge, four or more around a lid, and tabs by their spacing. If there is no room for all, a note says how many there are |
 | Latch style | *Hooks and latches:* *Flat* (default) is level with its mounts; *Pull lip* is a little shorter and sticks out for an easy grip; *Draw latch* pulls the lid down with a lever and a ring, see [below](#draw-latches) |
 | Turn latches over | *Hooks and latches:* latches are opened at their lower end; turned over, at their upper end |
@@ -338,10 +341,10 @@ case about 10 mm longer or wider, so if you want no snaps, first consider screws
 | Parameter | Meaning |
 |---|---|
 | Board to bottom | Free height below the board, such as for a display. The sketch is on this side of the board |
-| Board to tray or lid | Free height above the board, and the length of the spacers. The solder tabs of the contacts need a few mm of it |
+| Board to tray or lid | Free height above the board, and the length of the spacers. The solder tabs of the contacts need a few mm of it. The usual 11 mm suit common 16 mm screws |
 | Screw into | Heat-set inserts or nuts, in the tray or the posts |
 | Screw diameter | 0 picks the smallest that holds |
-| Screw length | 0 picks the shortest common length that fits; the panel shows it |
+| Screw length | 0 picks the shortest common length that fits |
 | Tray position | *Automatic*, or *Manual* with a rotation and an offset from the board's centre |
 | Bottom of the case on the other side | Turns the case over |
 | Contact wiring | *Tabs through the floor*: the solder tabs of the end contacts stick out above the board. *Wire channels*: wires run inside the tray to one hole above the board; the tray is a few mm longer. *No contact wiring*: only the slots |
@@ -434,7 +437,7 @@ Set **Layout** to *No batteries* for a case around only the board, which is scre
   same distance from the lid even if you make the case higher. Under a hinged lid the base ends at the board's lower side, so
   that the board can swing out. If the springs or snaps become too short that way, raise *Board to bottom*.
 
-*Board to tray or lid* starts at 13 mm, to leave room for a tray's solder tabs. Lower it for a flatter case.
+*Board to tray or lid* starts at 11 mm, to leave room for a tray's solder tabs. Lower it for a flatter case.
 
 The case has the shape of the board unless you set an outline. A board needs mounting holes; for one without, use its shape as the outline.
 
@@ -572,7 +575,7 @@ fraction of a turn at a time while watching the signal. Then set *Tuned wire len
 ### Component library
 
 Select a flat outside face of a case's Base or Lid, or one of the planes of a case from a sketch, and click
-**Component from library**. Choose the component, where its middle goes and its rotation.
+**Component from library**. It goes where you clicked. Choose the component, and change where its middle is and its rotation.
 You get a copy of the component's sketch, with its usual style, and with posts for a display.
 Both can be changed like any others. The sketch's origin is the component's middle; to place it with a formula, use the
 sketch's *Attachment Offset*. Choosing another component draws the sketch again.
@@ -648,7 +651,8 @@ original, and at least 5 mm from the edges. Up stays up, and a component that is
 
 ![A cover that follows its entity; one with a hat, lip and snaps](docs/rain-cover.png)
 
-Select a part or an assembly (in the tree; a click in the 3D view selects a single part) and click **Rain cover**. The
+Select a part or an assembly (in the tree; a click in the 3D view selects a single part) and click **Rain cover**. To slide it on in some
+other direction, select a straight edge or a line in a sketch as well, before or after the part. The
 cover is the smallest shell around it that can be slid on, and follows its changes:
 
 - It never gets narrower towards the open end, and has no hollows on the outside: next to an L-shaped entity there is empty space.
@@ -701,6 +705,7 @@ Scripts that create or change a case should call `freecad.snapfitcase.arrange.up
 - Every part is an object of its own. What is printed in one piece, such as a draw latch with its ring, is one object.
 - There are as many clips, latches and spacers as the case needs. Brackets, clamps, plugs and antenna jigs on its walls are included, and so are your own
   changes to the bodies. The board, batteries, screws, and parts that the case does not use, are not.
+- With several cases, each part has the name of its case before its own. A case with an error is left out, and you are told so.
 - Soft parts, the gasket, seals and plugs, go into a second file, which is asked for after the first, because they need another filament.
 
 No supports are needed: overhangs are at most 45 degrees, apart from the short roofs of
@@ -799,7 +804,7 @@ They end with *ALL OK*, or the number of failures and an exit code. What they sh
     freecadcmd tests/test_component.py   # WALLS=Bottom,Front THINGS=screen,gas PART=walls or special to limit
     freecadcmd tests/test_printing.py    # PART=closures,styles,boards,loose,covers,files, FIRST=0 EVERY=3 to limit
     freecadcmd tests/test_rain_cover.py  # ENTITIES=box,sphere to limit
-    freecad tests/test_gui.py            # drives the real panel, then exits; PART=outline, sketches, batteries, closures, boards, openings, presets, holders, covers, export, undo or defaults
+    freecad tests/test_gui.py            # drives the real panel, then exits; PART=outline, sketches, batteries, closures, boards, openings, presets, holders, covers, export, undo, defaults or handling
     freecad tests/test_drag.py           # drags parts; WHICH=snap, clips, latch, spring, slide, hinge, slots, pins, beside or below
 
 ## AI disclosure

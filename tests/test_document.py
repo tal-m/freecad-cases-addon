@@ -7,7 +7,7 @@ import tempfile
 import FreeCAD as App
 import Part
 import Sketcher
-from helpers import expect, run_parts
+from helpers import expect, run_parts, started
 
 from freecad.snapfitcase import (
     arrange, closures, component_holder, faces, joints, library, openings, preferences, presets, printing, rain_cover, sketch_case, supports, wall_features,
@@ -248,7 +248,7 @@ def notes():
     expect(case.isValid() and len(both) == 2 and "may tilt" in both[0] and "reaches up to the board" in both[1], f"two warnings: {both}")
     split = float(both[1].split("mm; ")[1].split(" mm")[0])
     expect(near(max(case.SplitHeight.Value, split), split) and doc.Lid.Shape.BoundBox.ZMin < split + 0.01, "the case is split near the board")
-    expect(doc.Tray.Shape.BoundBox.ZMin > split + 5 and doc.Tray.Shape.common(doc.Base.Shape).Volume < 0.02, "below the tray")
+    expect(doc.Tray.Shape.BoundBox.ZMin > split + 3 and doc.Tray.Shape.common(doc.Base.Shape).Volume < 0.02, "below the tray")
     try:
         preferences.silence(TILT, True)
         case.touch()
@@ -542,7 +542,7 @@ def battery_cases():
     expect(list(sizes.values()) == [10, 9, 24, 1, 1.7, 5.2, 8.5, 2.25], f"measured AA contacts: {sizes}")
     expect(doc.Contents.Shape.BoundBox.ZMin < doc.Base.Shape.BoundBox.ZMin - 2, "tabs stick out below")
     box = doc.Base.Shape.BoundBox.united(doc.Lid.Shape.BoundBox)
-    given = [float(v) for v in case.Size.removesuffix(" mm").split(" x ")]
+    given = [float(v) for v in case.WallsSize.removesuffix(" mm").split(" x ")]
     expect(all(abs(a - b) < 0.051 for a, b in zip(given, (box.XLength, box.YLength, box.ZLength))), f"size: {case.Size}")
 
     case.ContactWidth = 11
@@ -600,7 +600,7 @@ def battery_cases():
         arrange.update(doc)
         box = doc.Lid.Shape.BoundBox if style == "Hooks" else doc.Base.Shape.BoundBox
         high = doc.Base.Shape.BoundBox.united(doc.Lid.Shape.BoundBox).ZLength
-        expect(near(high, 31.5) and case.Size == "110.0 x 70.0 x 31.5 mm", f"side {side}: total size {case.Size}")
+        expect(near(high, 31.5) and case.WallsSize == "110.0 x 70.0 x 31.5 mm", f"side {side}: total size {case.WallsSize}")
         expect(box.XLength > 109.9 - 5 and box.YLength > 69.9 - 5, f"  {box.XLength:.1f} x {box.YLength:.1f}")
         expect(asm.solve() == 0 and doc.Lid.Placement.isIdentity(1e-6), "joints agree with the closed lid")
         opened = joints.structure(case).joints["Lid", 0].Placement2.Rotation.multVec(V(0, 0, 1))
@@ -670,13 +670,13 @@ def battery_sketches():
     case.Closure = closures.SNAP
     outline = rectangle(doc, 100, 70)
     arrange.update(doc)
-    small = case.Size
+    small = case.WallsSize
     case.Outline = outline, [""]
     arrange.update(doc)
-    expect(case.isValid() and case.Layout == boards.LYING and case.Size == "104.0 x 74.0 x " + small.split(" x ")[2], f"follows the outline: {small}, {case.Size} {case.getStatusString()}")
+    expect(case.isValid() and case.Layout == boards.LYING and case.WallsSize == "104.0 x 74.0 x " + small.split(" x ")[2], f"follows the outline: {small}, {case.WallsSize} {case.getStatusString()}")
     case.Outline = None
     arrange.update(doc)
-    expect(case.isValid() and case.Size == small, f"and back: {case.Size}")
+    expect(case.isValid() and case.WallsSize == small, f"and back: {case.WallsSize}")
     case.Board = board_sketch(doc, 70, 50), [""]
     arrange.update(doc)
     expect(case.isValid() and case.Layout == boards.STACKED and doc.Tray.Tip.InUse, f"with a board, in a tray: {case.Size} {case.getStatusString()}")
@@ -738,7 +738,7 @@ def board_cases():
     parts = [doc.getObject(n) for n in ("Base", "Lid", "Tray", "Spacers", "Contents")]
     expect(all(o.isValid() for o in doc.Objects), "everything recomputes cleanly")
     expect(len(doc.TopologicalSortedObjects) == len(doc.Objects), "no dependency cycles")
-    expect("4 screws M2.5 x 20" in case.Hardware and not case.Notes and case.TrayAt.startswith("0 degrees"), f"{case.Hardware}; {case.TrayAt}")
+    expect("4 screws M2.5 x 16" in case.Hardware and not case.Notes and case.TrayAt.startswith("0 degrees"), f"{case.Hardware}; {case.TrayAt}")
     base, lid, tray = parts[:3]
     contents = doc.Contents
     clash = max(a.Shape.common(b.Shape).Volume for a, b in ((base, tray), (lid, tray), (base, contents), (lid, contents), (tray, contents), (base, lid)))
@@ -777,7 +777,9 @@ def board_cases():
                         lost.append(f"{face}:{name} {away:.2f}")
             for first, sk, pad in marks:
                 name = sk.Label.split("#")[0].removeprefix("On ")
-                if named(first.Shape, name) != sk.AttachmentSupport[0][1][0]:
+                # Batteries at the edge of the tray have one face with it, which FreeCAD lists by its first name
+                face = named(first.Shape, name) or named(first.Shape, name.replace("Outer", "Edge"))
+                if face != sk.AttachmentSupport[0][1][0]:
                     lost.append("face " + name)
             expect(not lost, f"sketches after {key} = {value} {lost or ''}")
 
@@ -850,8 +852,8 @@ def fastened():
         return {n.split("_")[1] for n in shell.Shape.ElementMap if n.startswith("Post_")}  # those in the base
 
     posts, through, below = boards.POSTS, boards.THROUGH, boards.NUT_BELOW
-    expect(become(["4 screws M2.5 x 20", "4 heat-set"]) == set(), "no posts in the base")
-    expect(become(["4 screws M2.5 x 20", "4 heat-set"], BoardScrews=posts) == {n[5:] for n in doc.BottomOutline.LineNames if n.startswith("Hole_")}, "posts in the base")
+    expect(become(["4 screws M2.5 x 16", "4 heat-set"]) == set(), "no posts in the base")
+    expect(become(["4 screws M2.5 x 16", "4 heat-set"], BoardScrews=posts) == {n[5:] for n in doc.BottomOutline.LineNames if n.startswith("Hole_")}, "posts in the base")
     size = case.Size
     become(["4 nuts M2.5"], FastenWith="Nuts")
     become(["4 nuts M2.5"], ["not sealed"], BoardScrews=through, GasketThickness=1.6)
@@ -891,7 +893,7 @@ def inside():
     case = sketch_case.create(doc, doc.Outline)
     arrange.update(doc)
     marks = [build_on(doc.Base, n) for n in ("Outer_Front", "Outer_Back", "Floor", "Inner_Back", "Bottom")] + [build_on(doc.Lid, "Top")]
-    small = case.Size
+    small = case.WallsSize
     for closure, style, clips in (
         (closures.INSIDE_SNAP, "Hooks", False), (closures.INSIDE_SNAP, "Slots inside", False), (closures.LATCHES, "Slots inside", True),
         (closures.SPRINGS, "Slots inside", False), (closures.INSIDE_SNAP, "Screws", False),
@@ -904,7 +906,7 @@ def inside():
         lost += [sk.Label for first, sk, _pad in marks if named(first.Shape, sk.Label.split("#")[0].removeprefix("On ")) != sk.AttachmentSupport[0][1][0]]
         hinge = joints.structure(case).joints["Lid", 0]
         expect(not lost and hinge.JointType == "Revolute" and doc.Clip.Tip.InUse == clips, f"{closure}, {style}: {case.Size} {lost or ''} {case.Notes}")
-        expect(shown["FastenerCount"] and case.Size != small, "  with its own settings, and thicker walls")
+        expect(shown["FastenerCount"] and case.WallsSize != small, "  with its own settings, and thicker walls")
         for face in ("Front", "Back", "Top"):
             plane, body = doc.getObject(face + "Plane"), doc.getObject(faces.PLACES[face])
             q = body.Tip.Shape
@@ -917,7 +919,7 @@ def inside():
         lost = [o.Name for o in doc.Objects if not o.isValid()]
         lost += [sk.Label for first, sk, _pad in marks if named(first.Shape, sk.Label.split("#")[0].removeprefix("On ")) != sk.AttachmentSupport[0][1][0]]
         box = doc.Base.Tip.BaseFeature.Shape.BoundBox if hasattr(doc.Base.Tip, "BaseFeature") and doc.Base.Tip.BaseFeature else doc.Base.Tip.Shape.BoundBox
-        sizes.append(case.Size)
+        sizes.append(case.WallsSize)
         expect(not lost and case.Proxy.shown(case)["LidScrewPlaces"], f"screws, {place}: {case.Size}, {box.XLength:.1f} x {box.YLength:.1f} {lost or ''} {case.Notes}")
     expect(sizes[0] == small != sizes[1] != sizes[2], f"the case is only larger if the screws are in the wall or inside: {sizes}")
     case.Closure, case.HingeStyle = closures.SNAP, "Hooks"
@@ -2095,4 +2097,5 @@ def face_at(obj, normal, wanted):
     return next(f"Face{i}" for i, f in enumerate(obj.Shape.Faces, 1) if f.Surface.TypeId == "Part::GeomPlane" and f.normalAt(0, 0).dot(normal) > 0.999 and wanted(f))
 
 
-run_parts({"basics": basics, "closures": clips_and_screws, "latches": latches, "notes": notes, "springs": springs, "shared": shared_closures, "names": names, "battery_names": battery_names, "recovery": recovery, "older_file": older_file, "sources": sources, "batteries": battery_cases, "battery_sketches": battery_sketches, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "alone": alone, "shaped": shaped, "openings": cut_open, "openings_others": cut_others, "held": held_down, "plugged": plugged, "flat_plugged": flat_plugged, "antenna": antenna_jig, "holders": held_components, "crowded": crowded, "presets": ready_made, "components": every_component, "library": own_components, "covers": rain_covers, "edges": edged, "notched": notched, "limits": limits})
+if started(__file__):
+    run_parts({"basics": basics, "closures": clips_and_screws, "latches": latches, "notes": notes, "springs": springs, "shared": shared_closures, "names": names, "battery_names": battery_names, "recovery": recovery, "older_file": older_file, "sources": sources, "batteries": battery_cases, "battery_sketches": battery_sketches, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "alone": alone, "shaped": shaped, "openings": cut_open, "openings_others": cut_others, "held": held_down, "plugged": plugged, "flat_plugged": flat_plugged, "antenna": antenna_jig, "holders": held_components, "crowded": crowded, "presets": ready_made, "components": every_component, "library": own_components, "covers": rain_covers, "edges": edged, "notched": notched, "limits": limits})

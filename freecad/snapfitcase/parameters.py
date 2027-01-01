@@ -66,6 +66,16 @@ def values(obj, **names):
     return {field: number(getattr(obj, name)) for field, name in names.items()}
 
 
+def chosen(obj, sizes, unit=" mm"):
+    """{property: text} for what a zero became.  sizes: {property: number, several of them, or None}"""
+    found = {}
+    for name, size in sizes.items():
+        several = sorted({round(v, 2) for v in (size if isinstance(size, (list, tuple, set)) else [size]) if v})
+        if several and not number(getattr(obj, name)):
+            found[name] = " and ".join(f"{v:g}" for v in several) + unit
+    return found
+
+
 def has_formula(obj, name):
     return any(path.lstrip(".") == name for path, _formula in obj.ExpressionEngine)
 
@@ -106,7 +116,7 @@ WALLS = [
     Parameter("LidEdgeSize", "Case", 1.0, "Lid edge size", "Radius of the fillet, or width and height of the chamfer. Limited by the walls' thickness"),
     Parameter("BottomThickness", "Case", 1.2, "Bottom thickness", "Bottom thickness"),
     Parameter("TopThickness", "Case", 1.2, "Top thickness", "Top thickness"),
-    Parameter("GasketThickness", "Case", 0.0, "Gasket thickness", "Thickness of the closed gasket; zero for no gasket"),
+    Parameter("GasketThickness", "Case", 0.0, "Gasket thickness", "Thickness of the closed gasket; zero for no gasket. Up to 8 mm works with every closure"),
     Parameter(
         "LipHeight", "Case", 1.2, "Lip height",
         "Without a gasket: height of a lip on the inner edge of the base's rim, which goes into a recess in the lid; 0 for none. "

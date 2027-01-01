@@ -157,6 +157,7 @@ class Result:
     held_by: int = 0  # how many snaps or catches there are at the front, which are not among the tabs
     hooks: list = field(default_factory=list)
     posts: list = field(default_factory=list)  # for the screws of a lid
+    lip_height: float = 0.0  # of the one on the base's rim, if there is one without a gasket
     lid_wall: float = 0.0  # how far the lid's outside is from the outline, if not a side wall
     rim_beside_lid: float = 0.0  # thickness of the walls beside a sliding lid
     trimmed: dict = field(default_factory=dict)  # {"Bottom", "Top" or "BatteryTop": (from, to which height the edge is shaped)}

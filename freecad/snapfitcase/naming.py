@@ -147,7 +147,7 @@ def for_enclosure(result, p, outline, sources, more=()):
             q.level("Floor", 1, at(0))
             q.level("Rim", 1, at(p.split_height))
         _walls(q, outer, "Outer", part == "lid" and result.lid_wall or p.side, result.skin)
-        unused = part == "lid" and p.lidless  # a small cube then stands in; name its sides all the same
+        unused = part == "lid" and p.lidless or part == "gasket" and p.gasket <= 0  # a small cube then stands in; name its sides all the same
         if p.sideways or unused:
             _moved_walls(q, outer, everywhere=unused)
         _walls(q, pieces, "Inner", 0.0, outline)
@@ -265,13 +265,15 @@ def _for_tray(result, p, fingers):
     q.level("Plate", 1, at(lev.tray + p.floor))
     q.level("Floor", 1, at(lev.floor + max(0.0, lay.lift)))
     q.level("Rim", 1, lambda z: z > lev.floor + lay.seat)
-    edges = [("Edge", inside.around(-p.shell.clearance))]
-    if not result.rotation % 90:
-        edges.append(("Outer", lay.inside.around(result.cells.side).turned(result.turn)))
-    for name in ("Front", "Back", "Left", "Right"):
-        for prefix, r in edges:
-            far = {"Front": -r.y0, "Back": r.y1, "Left": -r.x0, "Right": r.x1}[name]
-            q.give(prefix + name, q.free(lambda f: f.faces(SIDES[name]) and abs(f.offset - far) < NEAR))
+    ends = lambda r: {"Front": -r.y0, "Back": r.y1, "Left": -r.x0, "Right": r.x1}
+    edges = ends(inside.around(-p.shell.clearance))
+    walls = ends(lay.inside.around(result.cells.side).turned(result.turn)) if not result.rotation % 90 else {}
+    for name, out in SIDES.items():
+        for prefix, far in (("Edge", edges), ("Outer", walls)):
+            if name in far:
+                q.give(prefix + name, q.free(lambda f: f.faces(out) and abs(f.offset - far[name]) < NEAR))
+        if name in walls and abs(walls[name] - edges[name]) < NEAR:  # the batteries are at the edge
+            q.also["Outer" + name] = "Edge" + name
     posts = [_post(screw, screw.boss, 199) for screw in result.fixings + result.holders]
     q.details(fingers + posts + _in_cells(p.cells, lay, result.turn, 99), inside)
     return q.map()

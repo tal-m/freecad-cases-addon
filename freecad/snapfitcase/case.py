@@ -18,6 +18,10 @@ from .parameters import HIDDEN, READ_ONLY
 CASE_GONE = "The case that this belongs to is gone. Undo that, or delete the whole assembly."
 
 
+def add_chosen(obj):
+    obj.addProperty("App::PropertyMap", "Chosen", "Internal", "{parameter: what it became, if that is not what its field says}", HIDDEN)
+
+
 def is_a(obj, kind):
     """Whether an object is one of ours, with a Proxy of this class."""
     return isinstance(getattr(obj, "Proxy", None), kind)
@@ -106,6 +110,14 @@ class Proxy:
         """Items of any choice that cannot be chosen now."""
         return ()
 
+    def beside(self, obj, name):
+        """What to show beside the field of a parameter: what a zero became, or the size that there is instead of the wanted one."""
+        if name in self.ACTUAL:
+            now = getattr(obj, self.ACTUAL[name])
+            return f"now {now.UserString}" if abs(now.Value - getattr(obj, name).Value) > 0.005 else ""
+        text = obj.Chosen.get(name)
+        return f"now {text}" if text else ""
+
     def summary(self, obj):
         """What to tell about a valid object, besides its Notes."""
         return ""
@@ -161,6 +173,7 @@ class Case(Printable):
         add("App::PropertyString", "Hardware", "Result", "Screws and nuts to buy", READ_ONLY)
         add("App::PropertyFloat", "TabStrainPercent", "Result", "Estimated peak strain in a tab when it snaps", READ_ONLY)
         add("App::PropertyString", "Notes", "Result", "Warnings from the last recompute, one on each line", READ_ONLY)
+        add_chosen(obj)
         for name in self.ACTUAL.values():
             add("App::PropertyLength", name, "Result", "What the case has now", READ_ONLY)
         for kind, names in (
@@ -176,6 +189,10 @@ class Case(Printable):
         """The values for the properties in ACTUAL."""
         return ()
 
+    def chosen(self, obj, result):
+        """For the property Chosen."""
+        return {}
+
     def store(self, obj, result, warnings, names):
         """Put a result into the properties.  names: an element map for each part."""
         for part in self.PARTS:
@@ -190,6 +207,7 @@ class Case(Printable):
             setattr(obj, lid + "Angle", getattr(result, field_of(lid) + "_angle"))
         for name, value in zip(self.ACTUAL.values(), self.actual(result), strict=True):
             setattr(obj, name, value)
+        obj.Chosen = self.chosen(obj, result)
         obj.ClipMotion, obj.ClipAngle = result.clip_motion, result.clip_angle
         obj.Hardware = result.hardware
         obj.TabStrainPercent = round(100 * result.strain, 2)
@@ -244,4 +262,5 @@ def without_number(name):
 
 
 def size_text(size):
+    """Such as "80.0 x 50.0 x 31.2 mm"."""
     return " x ".join(f"{v:.1f}" for v in size) + " mm"

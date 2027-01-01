@@ -7,7 +7,7 @@ from dataclasses import replace
 
 import FreeCAD as App
 import Part
-from helpers import common, expect, in_motion, overhang, poly, run_parts, tub, turn
+from helpers import common, expect, in_motion, overhang, poly, run_parts, started, tub, turn
 from test_battery import params as battery_params
 from test_board import N06, drawn, shell
 from test_board import board as board_with_holes
@@ -257,7 +257,8 @@ def notched_components():
             expect(not loose or told, f"{held}, turned by {angle}: tells if it can move, {loose} {told}")
 
 
-run_parts({
-    "lips": high_lips, "gaskets": thick_gaskets, "catches": low_catches, "springs": bending_springs, "sliding": sliding_snaps, "fasteners": fasteners,
-    "angles": wide_angles, "spacers": spacers, "heads": screw_heads, "totals": small_totals, "flat": flat_batteries, "notched": notched_components,
-})
+if started(__file__):
+    run_parts({
+        "lips": high_lips, "gaskets": thick_gaskets, "catches": low_catches, "springs": bending_springs, "sliding": sliding_snaps, "fasteners": fasteners,
+        "angles": wide_angles, "spacers": spacers, "heads": screw_heads, "totals": small_totals, "flat": flat_batteries, "notched": notched_components,
+    })

@@ -6,7 +6,7 @@ else is an object of its own.  Soft parts go into another file, because they nee
 """
 
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from xml.sax.saxutils import quoteattr
 
 import FreeCAD as App
@@ -14,8 +14,8 @@ import MeshPart
 
 from . import wall_features
 from .assembly import PartFeature
-from .case import Printable, all_of
-from .geometry.basics.solids import DOWN, V, need, turned
+from .case import Printable, all_of, in_words, without_number
+from .geometry.basics.solids import DOWN, CaseError, V, need, turned
 
 GAP = 6.0  # between the parts on the printer's bed
 WIDTH = 200.0  # to put them side by side in; the slicer can arrange them again
@@ -58,7 +58,8 @@ def pieces(case):
             shape = other
             if body.Tip != feature:
                 notes.append(f"{body.Label} is exported as the workbench made it, without your own changes to it.")
-        found.append(Piece(body.Label, _lying(shape, proxy.bed_side(case, part)), count, part == "Gasket"))
+        usual = proxy.clip_name(case) if part == "Clip" else in_words(part)
+        found.append(Piece(_name(body, usual), _lying(shape, proxy.bed_side(case, part)), count, part == "Gasket"))
     for part, name in proxy.LOOSE.items():
         solids = getattr(case, part + "Shape").Solids
         found += [Piece(f"{name} {i}", _lying(solid, DOWN)) for i, solid in enumerate(solids, 1)]
@@ -66,8 +67,13 @@ def pieces(case):
         source = feature.Source
         if feature.InUse and source.Case == case:
             body = feature.getParentGeoFeatureGroup()
-            found.append(Piece(body.Label, _lying(_own(body), source.BracketBed), soft=source.Proxy.is_soft(source, feature.Part)))
+            found.append(Piece(_name(body, feature.UsualName), _lying(_own(body), source.BracketBed), soft=source.Proxy.is_soft(source, feature.Part)))
     return found, notes + proxy.printing_notes(case)
+
+
+def _name(body, usual):
+    """The Label of a Body, without the number that a second case gets."""
+    return usual if without_number(body.Label) == usual else body.Label
 
 
 def _own(body):
@@ -93,13 +99,24 @@ def _lying(shape, down):
 
 
 def collect(cases):
-    """(the Pieces of these cases, the soft ones, notes about them)"""
+    """(the Pieces of these cases, the soft ones, notes about them)
+
+    Of several cases, those with an error are left out, and the names of the others are before those of their parts."""
     found, notes = [], []
     for case in cases:
-        some, more = pieces(case)
+        try:
+            some, more = pieces(case)
+        except CaseError as exc:
+            if len(cases) == 1:
+                raise
+            notes.append(f"Left out: {exc}")
+            continue
+        if len(cases) > 1:
+            group = case.getParentGeoFeatureGroup()
+            some = [replace(q, name=f"{group.Label if group else case.Label}: {q.name}") for q in some]
         found += some
         notes += more
-    need(found, "There are no parts to print.")
+    need(found, "\n".join(["There are no parts to print.", *notes]))
     return [q for q in found if not q.soft], [q for q in found if q.soft], notes
 
 

@@ -23,7 +23,7 @@ from ..basics.outline import Outline, Rect, rect_around
 from ..basics.screws import BEYOND, LENGTHS, SHELF, counted
 from ..basics.snaps import tooth
 from ..basics.solids import (
-    FAR, UP, V, CaseError, cylinder, finished, fused, need, need_not_negative, need_positive, on_slope, placeholder, round_up, thin_wall, without,
+    FAR, UP, V, CaseError, cylinder, finished, fused, need, need_not_negative, need_positive, on_slope, placeholder, round_up, thin_wall, turned, without,
 )
 from ..closures import enclosure
 from ..closures.hinges import touches_as_it_opens
@@ -67,7 +67,21 @@ def build(drawing, p):
     if result.battery_box and p.battery_shell.hooks:
         ears += result.battery_box.ears(p.battery_shell.slots_inside, result.turn)
     enclosure.trim(result, whole=p.layout != TWO_LIDS, ears=ears)
+    result.whole = _whole(p, result)
     return result
+
+
+def _whole(p, result):
+    """Length, width and height of the closed case with everything that stands out."""
+    parts = [result.base]
+    if not p.shell.lidless:
+        parts.append(result.lid)
+    if p.layout == TWO_LIDS:
+        parts.append(result.battery_lid)
+    if p.shell.clips or p.shell.latches:
+        parts += [turned(result.clip, placement) for placement in result.clip_placements]
+    box = Part.makeCompound(parts).optimalBoundingBox(False)
+    return box.XLength, box.YLength, box.ZLength
 
 
 def _check(drawing, p, result):

@@ -6,9 +6,10 @@ from dataclasses import replace
 from . import parameters
 from .case import Case
 from .geometry.basics.screws import counted, usual_insert
-from .geometry.basics.solids import UP
-from .geometry.closures import enclosure
+from .geometry.basics.solids import UP, V
+from .geometry.closures import enclosure, rim_lip
 from .geometry.closures.shell import OUTSIDE, PLACES, Params
+from .geometry.contents.boards import SIDES
 from .parameters import FASTENERS, LIP_PARAMETERS, NUTS, READ_ONLY, Parameter, insert_sizes
 
 SNAP, CLIPS, LATCHES, SPRINGS, SCREWS = "Snap tabs", "Separate clips", "Hooks and latches", "Hinge and spring catch", "Screws"
@@ -35,7 +36,7 @@ HINGE, LID_SCREWS = "Hinge and latches", "Lid screws"  # groups
 SCREW_SIZE = "Nominal screw diameter, e.g. 2 for M2 or 3 for M3."
 CLOSING = [
     Parameter(
-        "Closure", "Closure", CLOSURES, "Type",
+        "Closure", "Closure", CLOSURES, "Closure",
         "How the lid closes. With the snaps or spring catches inside, nothing sticks out there, but the wall is 3 or 5 mm thicker. "
         "Greyed out: not possible with this outline or these contents",
     ),
@@ -195,6 +196,21 @@ class ShellCase(Case):
         obj.TabCount = result.held_by or len(result.tabs)
         super().store(obj, result, warnings, names)
 
+    def chosen(self, obj, result):
+        p = result.shell
+        usual, lip = usual_insert(p.screw), rim_lip.size(p)[0]
+        height = result.lip_height
+        found = parameters.chosen(obj, {
+            "CornerRadius": p.side, "LipWidth": lip and lip[0], "LidInsertHole": usual[0], "LidInsertLength": usual[1],
+        }) | parameters.chosen(obj, {"FastenerCount": obj.TabCount}, unit="")
+        if height and abs(height - obj.LipHeight.Value) > 0.005:
+            found["LipHeight"] = f"{height:.1f} mm"
+        if p.hooks and result.hooks:
+            found["HingeSide"] = side_name(result.hooks[0].placement.Rotation.multVec(V(0, -1, 0)))
+        if p.sideways:
+            found["ExitSide"] = side_name(result.lid_motion.Rotation.multVec(UP) * (-1 if p.drawer else 1))
+        return found
+
     def clip_name(self, obj):
         return {CLIPS: "Clip", LATCHES: "Latch"}.get(obj.Closure)
 
@@ -282,10 +298,28 @@ class ShellCase(Case):
         return text
 
 
+def side_name(out):
+    """Of the side with about this direction out of the case: front."""
+    return max(SIDES, key=lambda side: SIDES[side].dot(out)).lower()
+
+
 def unsuitable(outline, p, closure):
     """The closures, hinge styles and bare sides that this outline has no sides for.
 
     A closure is suitable if it is with any hinge style, which can be chosen after it."""
+    edges = [(e.Curve.TypeId, e.Length, *e.CenterOfMass, *(x for v in e.Vertexes for x in v.Point)) for e in outline.face.OuterWire.Edges]
+    key = repr((p, closure, [[round(x, 6) if isinstance(x, float) else x for x in edge] for edge in edges]))
+    if key not in _KNOWN:  # it takes half a second, and most changes of a case do not matter here
+        if len(_KNOWN) > 20:
+            _KNOWN.clear()
+        _KNOWN[key] = _find_unsuitable(outline, p, closure)
+    return list(_KNOWN[key])
+
+
+_KNOWN = {}  # what unsuitable() has found
+
+
+def _find_unsuitable(outline, p, closure):
     suits = lambda q: enclosure.suits(outline, q)
     found = [c for c in CLOSURES if c != CURVED and not any(suits(replace(p, drawer=False, **kind(c, s))) for s in (HINGE_STYLES if c in HINGED else [HOOKS]))]
     if closure in HINGED:

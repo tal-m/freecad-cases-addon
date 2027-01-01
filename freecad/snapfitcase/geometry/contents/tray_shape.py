@@ -102,7 +102,7 @@ class _Search:
 
     def _places(self, angle):
         """The best few with the batteries in this direction."""
-        spots = self._grid(angle)
+        spots = self.grid
         spots = spots[self._fits(spots, angle)] if len(spots) else spots
         if not len(spots):
             return []
@@ -122,7 +122,8 @@ class _Search:
             left &= np.hypot(*(spots - spots[best]).T) > APART
         return found
 
-    def _grid(self, angle):
+    @cached_property
+    def grid(self):
         """Middles of the batteries to try, inside the outline."""
         p, box = self.p, self.hollow.bounds
         if p.rotation is not None:

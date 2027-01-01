@@ -2,7 +2,7 @@
 """The gasket, and the lip on the base's rim that keeps it in place."""
 
 from ..basics.notes import SEAL, Note
-from ..basics.solids import finished, round_up
+from ..basics.solids import finished, placeholder, round_up
 from . import rim_lip
 
 MARGIN = 0.3  # beside the sealing lip, which spreads when bent
@@ -15,11 +15,14 @@ def build(outline, p, result):
     closed ring cannot leave in either direction.  From the ring a thin sealing lip leans inward
     at 45 degrees; it is drawn as printed, not yet bent by the lid.
     """
-    thickness = p.gasket or 4 * p.layer  # an unused one still needs a shape, because a Body cannot be empty
+    if p.gasket <= 0:
+        result.gasket = placeholder()
+        rim_lip.build(outline, p, result)
+        return
+    thickness = p.gasket
     lip, rise, squeeze = _sealing_lip(p, thickness)
     sealing = rise >= 1.35 * p.nozzle
-    if p.gasket > 0:
-        _advise(p, thickness, rise, sealing, result)
+    _advise(p, thickness, rise, sealing, result)
     foot = thickness + squeeze - rise if sealing else thickness  # the part that does not bend
 
     # The retaining lip is level with the foot.
@@ -38,12 +41,10 @@ def build(outline, p, result):
         if outline.rounding:  # at very round corners the wall is thinner than the lip leans in
             ring = ring.cut(outline.prism(0, z - 1, top + 1))
     result.gasket = finished(ring, "gasket")
-    if p.gasket > 0 and retained:
+    if retained:
         # Starts inside the wall so that the two really merge.
         retainer = outline.prism(stop, z - 0.2, z + height).cut(outline.prism(0, z - 1, z + height + 1))
         result.base = result.base.fuse(retainer)
-    rim_lip.build(outline, p, result)
-
 
 
 def _supple(p):

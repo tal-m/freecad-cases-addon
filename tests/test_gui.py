@@ -37,7 +37,7 @@ def wait(ms):
 
 def settle():
     """Wait for the panel's delayed recompute to run."""
-    panel_timers = [t for t in Gui.getMainWindow().findChildren(QtCore.QTimer) if t.interval() == 400]
+    panel_timers = [t for t in Gui.getMainWindow().findChildren(QtCore.QTimer) if t.objectName() == "Recompute"]
     wait(50)
     while any(t.isActive() for t in panel_timers):
         wait(50)
@@ -307,13 +307,13 @@ def sketches():
     shot("sketch_tray", "viewIsometric")
     pick("Board", "Board")
     expect(case.isValid() and field("SectionBoard").isVisible() and not field("InsideHeight").isVisible(), f"a board in it {case.getStatusString()}")
-    expect(case.Size.startswith("124.0 x 94.0"), f"with the same size: {case.Size}")
+    expect(case.WallsSize.startswith("124.0 x 94.0"), f"with the same size: {case.WallsSize}")
     choices = field("Layout")
     usable = {choices.itemText(i) for i in range(choices.count()) if choices.model().item(i).isEnabled()}
     expect(usable == {"Stacked", "Side by side, one lid", "No batteries"}, f"layouts: {usable}")
     choices.setCurrentText("Side by side, one lid")
     settle()
-    expect(case.isValid() and case.Size.startswith("124.0 x 94.0"), f"batteries beside it {case.getStatusString()} {case.TrayAt}")
+    expect(case.isValid() and case.WallsSize.startswith("124.0 x 94.0"), f"batteries beside it {case.getStatusString()} {case.TrayAt}")
     shot("sketch_beside", "viewIsometric")
     pick("Board", "Far")
     expect(not case.isValid() and "inside the outline" in case.getStatusString(), f"not one elsewhere: {case.getStatusString()}")
@@ -323,7 +323,7 @@ def sketches():
     pick("Outline", "Far")
     choices.setCurrentText("No batteries")
     settle()
-    expect(case.isValid() and case.Outline == case.Board and case.Size.startswith("64.0 x 44.0"), f"the same sketch for both {case.getStatusString()} {case.Size}")
+    expect(case.isValid() and case.Outline == case.Board and case.WallsSize.startswith("64.0 x 44.0") and not case.Size.startswith("64.0"), f"the same sketch for both {case.getStatusString()} {case.Size}")
     Gui.Selection.clearSelection()
     Gui.Selection.addSelection(doc.TopOutline)
     field("UseBoard").click()
@@ -374,7 +374,7 @@ def board_cases():
     expect(not field("TrayX").isVisible() and field("InsertHole").isVisible() and not field("LatchStyle").isVisible(), "only fields in use are shown")
     shot("board", "viewIsometric")
     now = lambda name: field("Actual" + name).text() if field("Actual" + name).isVisible() else ""
-    expect(now("CaseLength") == f"now {case.ActualLength.UserString}" and case.Size.startswith(f"{case.ActualLength.Value:.1f} x {case.ActualWidth.Value:.1f}"), f"actual size beside the field: {now('CaseLength')}, split {now('SplitHeight')}")
+    expect(now("CaseLength") == f"now {case.ActualLength.UserString}" and case.WallsSize.startswith(f"{case.ActualLength.Value:.1f} x {case.ActualWidth.Value:.1f}"), f"actual size beside the field: {now('CaseLength')}, split {now('SplitHeight')}")
     field("CaseLength").setProperty("value", App.Units.Quantity("95 mm"))
     settle()
     expect(case.isValid() and abs(case.ActualLength.Value - 95) < 1e-6 and not now("CaseLength") and now("CaseWidth"), "not where it is what was asked for")
@@ -923,12 +923,161 @@ def undo():
         expect(case.Closure == "Separate clips" and clips() == many and not doc.RedoNames, f"redone at once: {case.Closure}, {clips()}, {doc.RedoNames}")
 
 
+def fits(name):
+    """Whether the whole field is inside the part of the task view that is seen."""
+    inside, widget = field(name), None
+    view = inside.parentWidget()
+    while view is not None and not isinstance(view, QtWidgets.QAbstractScrollArea):
+        view = view.parentWidget()
+    if view is None:
+        return False
+    widget = view.viewport()
+    left, right = (inside.mapTo(widget, QtCore.QPoint(x, 0)).x() for x in (0, inside.width()))
+    return left >= 0 and right <= widget.width()
+
+
+def handling():
+    """What the panel, the buttons and the tree do besides changing a case."""
+    from freecad.snapfitcase import panels, picking, presets, printing, sketch_case
+
+    Gui.getMainWindow().resize(1300, 1150)
+    Gui.activateWorkbench("CaseWorkbench")
+    doc = App.newDocument("Handling")
+    doc.UndoMode = 1
+    box, told, answer = QtWidgets.QMessageBox, [], [None]
+    kept = box.warning, box.question
+    box.warning = staticmethod(lambda _window, _title, text: told.append(text))
+    box.question = staticmethod(lambda _window, _title, text, _buttons=None: (told.append(text), answer[0])[1])
+    sk, other = (doc.addObject("Sketcher::SketchObject", name) for name in ("ABoardWithAVeryLongNameThatFitsNowhere", "Open"))
+    p = [App.Vector(x, y) for x, y in ((0, 0), (70, 0), (70, 50), (0, 50))]
+    sk.addGeometry([Part.LineSegment(p[i], p[(i + 1) % 4]) for i in range(4)])
+    sk.addGeometry([Part.Circle(App.Vector(x, y), App.Vector(0, 0, 1), 1.6) for x in (3.5, 66.5) for y in (3.5, 46.5)])
+    other.addGeometry(Part.LineSegment(p[0], p[1]))
+    doc.recompute()
+    try:
+        before = len(doc.Objects)
+        select_and_run(sk)
+        settle()
+        case = doc.SketchCase
+        order = [w for w in Gui.getMainWindow().findChildren(QtWidgets.QWidget) if w.objectName().startswith("Section") and w.isVisible()]
+        order = [w.objectName()[7:] for w in sorted(order, key=lambda w: w.mapToGlobal(QtCore.QPoint(0, 0)).y())]
+        expect(order[:3] == ["Sketches", "KindOfCase", "Case"] and field("Closure").isVisible(), f"the choices that decide the others come first: {order}")
+        shot("handling", "viewIsometric")
+        names = [q.name for q in case.Proxy.PARAMETERS if field(q.name).isVisible()]
+        outside = [name for name in names if not fits(name)] + [name for name in ("UseBoard", "ClearBoard") if not fits(name)]
+        expect(len(names) > 30 and not outside, f"{len(names)} fields are inside the panel, but for {outside}")
+        now = {name: field("Actual" + name).text() for name in ("BoardScrewDiameter", "BoardScrewLength", "SpacerDiameter", "FastenerCount", "LipWidth")}
+        expect(all(text.startswith("now ") for text in now.values()), f"what zeros became {now}")
+        field("Closure").setCurrentText("Hooks and latches")
+        settle()
+        expect(field("ActualHingeSide").text() == "now back", f"hinge side: {field('ActualHingeSide').text()}")
+        field("NozzleDiameter").setProperty("value", App.Units.Quantity("0 mm"))
+        settle()
+        button(QtWidgets.QDialogButtonBox.Ok)
+        expect(bool(Gui.Control.activeDialog()) and "Correct the error" in field("Status").text(), f"OK tells why it does nothing: {field('Status').text()}")
+        field("NozzleDiameter").setProperty("value", App.Units.Quantity("0.4 mm"))
+        texts, update = [], panels.arrange.update
+        panels.arrange.update = lambda doc: (texts.append((field("Status").text(), QtWidgets.QApplication.overrideCursor() is not None)), update(doc))
+        settle()
+        panels.arrange.update = update
+        expect(texts == [("Computing...", True)] and not field("Status").text() and not QtWidgets.QApplication.overrideCursor(), f"it tells that it is busy {texts}")
+        button(QtWidgets.QDialogButtonBox.Ok)
+
+        in_tree = {name: doc.getObject(name).ViewObject.ShowInTree for name in ("Base", "Gasket", "Clip", "Tray", "BatteryLid", "Spacers", "LatchPrint")}
+        expect([name for name, on in in_tree.items() if on] == ["Base", "Clip", "Tray", "Spacers"], f"the tree has only what is used {in_tree}")
+        case.GasketThickness = 1.6
+        doc.recompute()
+        wait(300)
+        expect(doc.Gasket.ViewObject.ShowInTree, "and what is used from then on")
+
+        Gui.Selection.clearSelection()
+        Gui.Selection.addSelection(other)
+        many = len(doc.Objects)
+        Gui.runCommand("SketchCase_Create")
+        wait(300)
+        expect(told or Gui.Control.activeDialog(), f"an outline that is not closed is told {told}")
+        if Gui.Control.activeDialog():
+            button(QtWidgets.QDialogButtonBox.Cancel)
+        create, count = sketch_case.create, len(told)
+        sketch_case.create = lambda *_args: 1 / 0
+        Gui.Selection.addSelection(sk)
+        Gui.Selection.removeSelection(other)
+        Gui.runCommand("SketchCase_Create")
+        wait(300)
+        sketch_case.create = create
+        expect(len(told) == count + 1 and "Could not create the case" in told[-1] and len(doc.Objects) == many, f"a failure is told in a box {told[-1:]}")
+
+        # Where a face was clicked, in a case that is not at the origin
+        shape = doc.Base.Shape
+        face = max((i for i, f in enumerate(shape.Faces, 1) if f.Surface.TypeId == "Part::GeomPlane" and f.normalAt(0, 0).x > 0.99), key=lambda i: shape.Faces[i - 1].BoundBox.XMax)
+        middle = shape.Faces[face - 1].CenterOfMass
+        at = App.Vector(middle.x, 31.2, middle.z)
+        Gui.Selection.clearSelection()
+        Gui.Selection.addSelection(doc.Name, "Base", f"BaseShell.Face{face}", at.x, at.y, at.z)
+        expect((picking.clicked(Gui.Selection.getSelectionEx()[0]) - at).Length < 1e-3, "where it was clicked is known")
+        Gui.runCommand("CasePreset_Create")
+        wait(500)
+        port = doc.PresetSketch
+        expect(abs(presets.position(port)[0] - 31) < 1e-6, f"the component is there, in steps of half a millimetre {presets.position(port)}")
+        button(QtWidgets.QDialogButtonBox.Ok)
+
+        # A thing and a line, in any order
+        thing = doc.addObject("Part::Box", "Thing")
+        doc.recompute()
+        for objects in ((thing, other), (other, thing)):
+            Gui.Selection.clearSelection()
+            for o in objects:
+                Gui.Selection.addSelection(o)
+            found = picking.thing_and_line(Gui.Selection.getSelectionEx())
+            expect(found == (thing, (other, [""])) and Gui.Command.get("RainCover_Create").isActive(), f"a part and a line {[o.Name for o in objects]}")
+        doc.removeObject("Thing")
+
+        # Several cases at once
+        second = sketch_case.create_for_batteries(doc)
+        doc.recompute()
+        wait(500)
+        hard, _soft, notes = printing.collect([case, second])
+        expect({"Case: Base", "Battery case: Base"} <= {q.name for q in hard} and not notes, f"named after their case {[q.name for q in hard]}")
+        second.NozzleDiameter = 0
+        doc.recompute()
+        hard, _soft, notes = printing.collect([case, second])
+        expect(all(q.name.startswith("Case: ") for q in hard) and "Left out" in notes[0], f"one with an error is left out {notes}")
+
+        def agree():
+            """To FreeCAD's own warning that others depend on it."""
+            asks = QtWidgets.QApplication.activeModalWidget()
+            if isinstance(asks, box):
+                asks.button(box.Yes).click()
+
+        clicker = QtCore.QTimer()
+        clicker.timeout.connect(agree)
+        clicker.start(200)
+        for answer[0], what in ((box.No, "kept"), (box.Yes, "deleted")):
+            Gui.Selection.clearSelection()
+            Gui.Selection.addSelection(second)
+            Gui.runCommand("Std_Delete")
+            wait(500)
+            expect(bool(doc.getObject("BatteryCase")) == (what == "kept") and "Battery case" in told[-1], f"a whole case is {what}: {told[-1:]}")
+        doc.undo()
+        wait(500)
+        expect(bool(doc.getObject("BatteryCase")) and doc.getObject("BatteryAssembly"), "and comes back with one undo")
+        doc.redo()
+        wait(300)
+        Gui.Selection.addSelection(case)
+        Gui.runCommand("Std_Delete")
+        wait(500)
+        left = [o.Name for o in doc.Objects]
+        expect(len(left) == before, f"only the sketches are left {left}")
+    finally:
+        box.warning, box.question = kept
+
+
 def main():
     faulthandler.dump_traceback_later(150, file=log)
     for title in ("Contacts", "Printing"):  # which are folded away at first
         App.ParamGet("User parameter:BaseApp/Preferences/Mod/SnapFitCase/FoldedSections").SetBool(title, False)
     try:
-        {"batteries": battery_cases, "closures": battery_closures, "outline": outline_closures, "sketches": sketches, "boards": board_cases, "openings": cut_open, "defaults": defaults, "presets": ready_made, "covers": rain_covers, "holders": holders, "export": export, "undo": undo}.get(os.environ.get("PART"), run)()
+        {"batteries": battery_cases, "closures": battery_closures, "outline": outline_closures, "sketches": sketches, "boards": board_cases, "openings": cut_open, "defaults": defaults, "presets": ready_made, "covers": rain_covers, "holders": holders, "export": export, "undo": undo, "handling": handling}.get(os.environ.get("PART"), run)()
     except Exception:
         say("FAIL crashed\n" + traceback.format_exc())
     faulthandler.cancel_dump_traceback_later()

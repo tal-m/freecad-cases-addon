@@ -9,7 +9,7 @@ from PySide import QtWidgets
 
 from . import component_holder, openings, panels, presets, printing, rain_cover, sketch_case
 from .geometry.basics.solids import CaseError
-from .picking import is_thing, picked_line, whole
+from .picking import clicked, thing_and_line, whole
 from .supports import support
 from .views import icon
 
@@ -35,8 +35,10 @@ class _Create:
         except Exception as exc:
             doc.abortTransaction()
             App.Console.PrintError(f"Could not create the {self.WHAT}: {exc}\n")
+            QtWidgets.QMessageBox.warning(Gui.getMainWindow(), self.MENU, f"Could not create the {self.WHAT}.\n\n{exc}")
             return
-        doc.recompute()
+        with panels.busy():
+            doc.recompute()
         Gui.Selection.clearSelection()
         panels.show(obj)
         self.look()
@@ -103,7 +105,7 @@ class CreatePreset(_Create):
         return len(picked) == 1 and len(picked[0].SubElementNames) <= 1 and support(*self.face(picked)) is not None
 
     def create(self, doc, picked):
-        return presets.create(*self.face(picked))
+        return presets.create(*self.face(picked), clicked=clicked(picked[0]))
 
     @staticmethod
     def face(picked):
@@ -136,12 +138,11 @@ class CreateRainCover(_Create):
     )
 
     def accepts(self, picked):
-        return 1 <= len(picked) <= 2 and is_thing(picked[0].Object)
+        return thing_and_line(picked) is not None
 
     def create(self, doc, picked):
-        # One edge alone may just be where the part was clicked.
-        alone = len(picked) == 1 and len(picked[0].SubElementNames) < 2
-        return rain_cover.create(doc, whole(picked[0].Object), None if alone else picked_line(picked[::-1]))
+        thing, line = thing_and_line(picked)
+        return rain_cover.create(doc, whole(thing), line)
 
 
 class ExportForPrinting:

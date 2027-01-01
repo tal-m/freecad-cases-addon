@@ -85,6 +85,7 @@ class Snap:
 @dataclass
 class Result:
     cover: Part.Shape = None
+    hat_top: float = 0.0  # diameter
     cut: Part.Shape = None  # copies of the solids that got slots for the snaps, or None
     hull: Hull = None
     edge: float = 0.0  # height of the lower edge
@@ -217,6 +218,7 @@ def _hat(hull, mesh, outside, result, p):
         if p.hat_top:
             result.warnings.append(f"The top of the hat is only {2 * most:.0f} mm wide, to leave room for its slope.")
         top = most
+    result.hat_top = 2 * top
     run = (radius - top + (p.disks - 1) * p.overhang) / p.disks
     wall = p.hat_wall
     drop = wall * math.sqrt(2)  # its thickness, measured upright

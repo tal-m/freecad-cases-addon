@@ -22,6 +22,11 @@ LOOSE = {HOLD: "Bracket", RELIEF: "Clamp", PLUG: "Plug", ANTENNA: "Antenna jig"}
 SEAL_NAME = "Antenna seal"
 POST_FASTENERS = [INSERTS, "Self-tapping screws"]
 OWN_COIL = {"CoilCopper": "copper", "CoilDiameter": "inside", "CoilPitch": "pitch", "CoilLength": "length"}  # and what they are in an Antenna
+# What else may be zero to choose it, and the field of the cutouts.Params for it
+AUTOMATIC = {
+    "BevelWidth": "bevel", "SkinThickness": "skin", "GrillBar": "bar", "PostHeight": "height", "PostScrewDiameter": "screw",
+    "PostInsertHole": "insert_hole", "PostInsertLength": "insert_length", "CoilLead": "lead",
+}
 PARAMETERS = [
     Parameter(
         "Style", "Opening", STYLES, "Style",
@@ -159,12 +164,10 @@ class Openings(WallFeature):
         need(wires and all(w.isClosed() for w in wires), "The sketch may only have closed shapes.")
         params = cutouts.Params(
             **parameters.values(
-                obj, style="Style", bevel="BevelWidth", pane="PaneThickness", ledge="PaneLedge",
-                skin="SkinThickness", height="PostHeight", longest="MaxPostLength", held="HeldThickness",
+                obj, style="Style", pane="PaneThickness", ledge="PaneLedge", longest="MaxPostLength", held="HeldThickness",
                 wire="WireDiameter", way="WireWay", circles="CirclesAre",
-                pattern="GrillPattern", gap="GrillGap", bar="GrillBar", slit="PlugSlit", play="PlugClearance",
-                screw="PostScrewDiameter",
-                insert_hole="PostInsertHole", insert_length="PostInsertLength",
+                pattern="GrillPattern", gap="GrillGap", slit="PlugSlit", play="PlugClearance",
+                **{field: name for name, field in AUTOMATIC.items() if field != "lead"},
             ),
             **parameters.values(obj.Case, nozzle="NozzleDiameter", layer="LayerHeight", clearance="FitClearance"),
             inserts=obj.PostFastener == INSERTS,
@@ -180,6 +183,7 @@ class Openings(WallFeature):
         spots = [Anchor(f"{obj.Name}_{names[i]}", *place) for i, *place in result.spots]
         self.store(obj, result, spots, {BRACKET: result.bracket, SEAL: result.seal}, result.top)
         obj.Coil = result.coil
+        obj.Chosen = parameters.chosen(obj, {name: result.chosen.get(field) for name, field in {**AUTOMATIC, **OWN_COIL}.items()})
         parameters.put(obj, "CoilAxis", result.axis)
 
     def loose_names(self, obj):

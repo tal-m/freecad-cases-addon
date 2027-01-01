@@ -76,6 +76,7 @@ class Result:
     shape: Part.Shape = None
     hardware: str = ""
     warnings: list = field(default_factory=list)
+    chosen: dict = field(default_factory=dict)  # {field of the Params, or of an Antenna: size} for those that are zero there
     coil: str = ""  # about the antenna's
     axis: list = field(default_factory=list)  # of that, from its start to its end
     added: Part.Shape = None  # posts and frames
@@ -210,7 +211,7 @@ class Cutter:
         p = self.p
         most = wall - max(p.nozzle, 2 * p.layer)
         need(most > 0, "The wall is too thin for a bevel.")
-        bevel = min(p.bevel or self.beside_screws(face, most), most)
+        bevel = self.result.chosen["bevel"] = min(p.bevel or self.beside_screws(face, most), most)
         if p.bevel > most + 1e-6:
             self.warn(f"The bevel is limited to {most:.2f} mm by the wall.")
         self.cuts += [solid_between(face, -EPS, bevel, bevel + EPS, 0), solid_between(face, bevel - EPS, wall + EPS)]
@@ -218,7 +219,7 @@ class Cutter:
     def skin(self, face, wall):
         p = self.p
         least = p.nozzle if self.upright else p.layer
-        skin = max(p.skin, least) if p.skin else (p.nozzle if self.upright else 2 * p.layer)
+        skin = self.result.chosen["skin"] = max(p.skin, least) if p.skin else (p.nozzle if self.upright else 2 * p.layer)
         if skin > p.skin + 0.005 and p.skin:
             self.warn(f"The skin cannot be {p.skin:g} mm; {least:g} mm is the least that prints, {'one line' if self.upright else 'one layer'}.")
         need(skin < wall - 1e-6, f"The wall is only {wall:.2f} mm thick, so a skin of {skin:.2f} mm changes nothing.")
@@ -227,7 +228,7 @@ class Cutter:
     def grill(self, face, wall):
         p = self.p
         need(p.gap > 0, "The gaps of a grill must be more than zero.")
-        bar = max(p.bar, p.nozzle) if p.bar else thin_wall(p.nozzle)
+        bar = self.result.chosen["bar"] = max(p.bar, p.nozzle) if p.bar else thin_wall(p.nozzle)
         if bar < 2 * p.nozzle - 1e-6:
             self.warn(f"Bars of {bar:g} mm are weak; {2 * p.nozzle:g} mm or more would be better.")
         # Bars in a side wall stand upright, to print well, and elsewhere they run the short way.
@@ -280,8 +281,13 @@ class Cutter:
     # Posts
 
     def fastener(self, d):
-        p = self.p
-        return fastener(d, p.inserts, p.insert_hole, p.insert_length, p.nozzle)
+        p, found = self.p, self.result.chosen
+        f = fastener(d, p.inserts, p.insert_hole, p.insert_length, p.nozzle)
+        found.setdefault("screw", set()).add(d)
+        if p.inserts:
+            found.setdefault("insert_hole", set()).add(2 * f.radius)
+            found.setdefault("insert_length", set()).add(f.length)
+        return f
 
     def posts(self):
         for circle in self.holes:
@@ -332,6 +338,7 @@ class Cutter:
         if not self.p.height:
             self.p = replace(self.p, height=self.p.longest if self.p.circles == POSTS and self.p.longest else round_up(max(SHORTEST, self.least(posts))))
         p = self.p
+        self.result.chosen["height"] = p.stands
         self.length = p.stands
         for centre, f in posts:
             for face in self.faces:
@@ -543,6 +550,7 @@ class Cutter:
         inside = inside or USUAL_LEAD
         lead = inside + self.wall + antenna_jig.lead(replace(coil, wire=a.wire or antenna_tuning.USUAL_WIRE), p.layer)
         found = antenna_tuning.wind(a, lead, p.layer)
+        self.result.chosen.update(copper=found.copper, inside=found.inside, pitch=found.pitch, length=found.length, lead=inside)
         for doubt in antenna_tuning.doubts(a, found):
             self.warn(doubt)
         covered = f", inside a cover {a.cover.distance:.0f} mm away" if a.cover.share else ", without a cover"
@@ -558,6 +566,8 @@ class Cutter:
         """Outside: a rod to wind the antenna on."""
         coil, f, frame = self.antenna_parts()
         outside, seal = (self.snapped if coil.snaps else self.screwed)(coil, f, frame)
+        if self.result.coil:
+            self.result.coil += f". The jig stands {-outside.BoundBox.ZMin:.0f} mm out of the wall"
         if any(touch(other, outside) for _name, other in [("", self.body), *self.others]):
             self.warn("The antenna jig runs into something. Move the circle.")
         if seal:
@@ -629,7 +639,9 @@ class Cutter:
             slabs = [solid_between(face, a, b) for face in self.gaps]
             hit = [name for name, other in near if any(touch(other, slab) for slab in slabs)]
             if hit:
-                self.warn(f"The {' and the '.join(hit)} {'is' if len(hit) == 1 else 'are'} {where} an opening.")
+                text = f"The {' and the '.join(hit)} {'is' if len(hit) == 1 else 'are'} {where} an opening."
+                by = self.from_rim(slabs, [other for name, other in near if name in ("base", "lid")]) if where == "in front of" else 0
+                self.warn(text + (f" Move it {by:.1f} mm away from the rim to clear that." if by else ""))
         if self.adds:
             room = self.local(outside(self.shape, self.up))
             self.adds = [a.common(room) for a in self.adds]
@@ -653,6 +665,13 @@ class Cutter:
                     self.plug_hits(text, hit)
                 else:
                     self.warn(text)
+
+    def from_rim(self, slabs, others):
+        """How far openings in a side wall have to move away from the rim, to leave what comes from there; zero if there is no such thing."""
+        if not self.upright:
+            return 0
+        pairs = [(self.flat(slab).YMax, slab.common(other)) for slab in slabs for other in others]
+        return round_up(max((top - self.flat(q).YMin for top, q in pairs if q.Volume > EPS), default=0), 10)
 
     def plug_hits(self, text, hit):
         """The base and the lid cannot make room, what is inside may."""

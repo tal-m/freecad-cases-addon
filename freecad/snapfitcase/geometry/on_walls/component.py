@@ -59,6 +59,7 @@ class Result:
     bracket: Part.Shape = None
     bed: V = field(default_factory=lambda: V(DOWN))  # direction of the bracket's side that it is printed on
     added: Part.Shape = None
+    chosen: dict = field(default_factory=dict)  # {field of the Params: size} for those that are zero there
     how: str = ""  # it is held
     hardware: str = ""
     strain: float = 0.0
@@ -307,6 +308,7 @@ class Holder:
 
     def targets(self, side):
         count = 1 if self.p.held == BRACKET else self.p.count or (2 if side.span > LONG else 1)
+        self.result.chosen.setdefault("count", set()).add(count)
         return [side.middle + self.p.shift + side.span * ((i + 0.5) / count - 0.5) for i in range(count)]
 
     def pairs(self, axis, make):
@@ -414,6 +416,9 @@ class Holder:
         """Holds it with a bar on two posts; the axis of that."""
         p = self.p
         f = fastener(p.screw or 2.0, p.inserts, p.insert_hole, p.insert_length, p.nozzle)
+        self.result.chosen["screw"] = f.d
+        if p.inserts:
+            self.result.chosen |= {"insert_hole": 2 * f.radius, "insert_length": f.length}
         around, least = f.around, thinnest(self.upright, p.nozzle, p.layer)
         shortest = f.length + least - self.wall
 

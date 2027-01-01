@@ -3,6 +3,7 @@
 
 In the GUI this happens by itself; scripts call update()."""
 
+import itertools
 import math
 
 import FreeCAD as App
@@ -69,16 +70,17 @@ def _cover_around(axis, covers):
     """(share, distance) of the walls of rain covers around the axis of a coil, see antenna_tuning.Cover."""
     start, end = axis
     turn = App.Rotation(UP, end - start)
-    share, distances, lines = 0.0, [], [(height, 22.5 * i) for height in (0.1, 0.5, 0.9) for i in range(16)]
+    share, distances, lines = 0.0, [], []
+    for height, i in itertools.product((0.1, 0.5, 0.9), range(16)):
+        at = start + (end - start) * height
+        lines.append(Part.makeLine(at, at + turn.multVec(App.Rotation(UP, 22.5 * i).multVec(App.Vector(1, 0, 0))) * FAR))
+    rays, up = Part.makeCompound(lines), turn.multVec(UP)
     for cover in covers:
         shape = cover.CoverShape.copy()
         shape.Placement = cover.Frame * shape.Placement
-        for height, angle in lines:
-            at = start + (end - start) * height
-            out = turn.multVec(App.Rotation(UP, angle).multVec(App.Vector(1, 0, 0)))
-            for edge in shape.common(Part.makeLine(at, at + out * FAR)).Edges:
-                near, far = sorted((q.Point - at).Length for q in edge.Vertexes)
-                if near > 0.1:
-                    share += math.log(far / near) / len(lines)
-                    distances.append(near)
+        for edge in shape.common(rays).Edges:  # together, which is much faster than one by one
+            near, far = sorted((q.Point - start).cross(up).Length for q in edge.Vertexes)
+            if near > 0.1:
+                share += math.log(far / near) / len(lines)
+                distances.append(near)
     return share, sum(distances) / len(distances) if distances else 0.0
