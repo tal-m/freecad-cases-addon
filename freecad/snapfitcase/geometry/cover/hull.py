@@ -13,7 +13,7 @@ import numpy as np
 import Part
 
 from ..basics.mesh import crossings, triangles
-from ..basics.solids import V, need, round_up
+from ..basics.solids import V, need, round_up, z_prism
 
 SIMPLER = 0.1  # how far corners may move out, to replace many small sides by fewer
 SLOPES = (1.0, 0.5, 0.25)  # of shoulders
@@ -22,6 +22,8 @@ LEAST_TOP = 5.0  # radius that shoulders leave flat at the top, to print on
 ROUNDING = 30.0  # largest angle between sides of a rounded corner
 FAR = 1e4
 SAME = 1e-6
+NEAR = 1e-4  # corners this close are one
+FAILED = "Could not build a shell around this entity."
 
 
 def direction(angle):
@@ -160,6 +162,11 @@ def enclosing_circle(polygon):
 
 def polyhedron(half_spaces, low, high):
     """The solid between two levels that is inside all of the half-spaces."""
+    if not any(slope for _angle, slope, _offset in half_spaces):
+        ring = around([(angle, offset) for angle, _slope, offset in half_spaces])
+        ring = [tuple(p) for p, q in zip(ring, np.roll(ring, 1, axis=0)) if np.abs(p - q).max() > NEAR]
+        need(len(ring) > 2 and high > low, FAILED)
+        return z_prism(ring, low, high)
     planes = [((0.0, 0.0, 1.0), high), ((0.0, 0.0, -1.0), -low)]
     for angle, slope, offset in half_spaces:
         size = math.hypot(1, slope)
@@ -187,7 +194,7 @@ def polyhedron(half_spaces, low, high):
     solid = Part.makeSolid(shell)
     if solid.Volume < 0:
         solid.reverse()
-    need(solid.isValid() and solid.Volume > 0, "Could not build a shell around this entity.")
+    need(solid.isValid() and solid.Volume > 0, FAILED)
     return solid
 
 
@@ -195,7 +202,7 @@ def _corner(corners, p):
     """The index of a point; adds it if it is not known yet."""
     if corners:
         away = np.abs(np.array(corners) - p).max(1)
-        if away.min() < 1e-4:
+        if away.min() < NEAR:
             return int(away.argmin())
     corners.append(p)
     return len(corners) - 1

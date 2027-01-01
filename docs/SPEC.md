@@ -239,7 +239,7 @@ walls that the user changed. Which side of a wall is outside follows from the sh
 - The entity is measured by its triangles, so that imported models which are not quite sound also work.
   Only slots for snaps need a solid.
 - It is loose, held by friction ribs, or by snaps with optional hoods against rain. Snaps need a groove or an edge; the add-on can make a copy of the entity with slots for them.
-- A hat and a lip are optional. The cover prints upside down.
+- A hat and a lip are optional. Two ribs below the hat carry what is covered, unless a short roof can do that. The cover prints upside down.
 
 ## 9. Export for printing
 
@@ -331,6 +331,7 @@ geometry/                                         numbers and outlines in, solid
 
 Conventions: sizes are in mm and angles in degrees. Profiles along a wall are lists of (out, z), with `out` from the wall's outer side.
 Names say what something is for the user, comments why it is so.
+A solid between two polygons is made with `solids.between`, not as a loft: the sides of a loft are not real planes, and cutting with them is several times slower.
 
 ## 12. Errors and warnings
 
@@ -341,7 +342,9 @@ Names say what something is for the user, comments why it is so.
 - Warnings are texts in the result. They are shown in the panel, each on its own, and in the report view when they are new.
 - A `Note` is a warning of a common kind that the user can turn off in the preferences: a board that may tilt, a short sealing lip, stiff snaps, a thin wall, raised batteries,
   no common screw, batteries in parallel, and a case that is larger than its contents need.
-- Every part is checked before it is used: one valid solid (`solids.finished`).
+- Only what a closure uses is checked, so a value that the panel hides cannot be the reason for an error.
+- Every part is checked before it is used: one valid solid (`solids.finished`). FreeCAD can also lose a piece without an error when it joins shapes; where that was
+  seen, in the hat of a rain cover, the result is searched for the pieces.
 
 ## 13. Verification
 

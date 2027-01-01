@@ -12,10 +12,9 @@ from dataclasses import dataclass
 from functools import lru_cache, partial
 
 import FreeCAD as App
-import Part
 
 from ..basics.snaps import GENTLE, length_for
-from ..basics.solids import V, block, cylinder, polygon, revolved, round_up, shifted, turned, y_prism
+from ..basics.solids import V, between, block, cylinder, revolved, round_up, shifted, turned, y_prism
 from . import antenna_jig
 from .walls import BITE, GUSSET, PLAY, WIDTH, arm_thickness, snap_arm, tooth_end
 
@@ -153,9 +152,9 @@ def _roofed(up, z0, z1, r0, r1):
 
     def outline(r, z):
         side, flat = r / math.sqrt(2), r * (math.sqrt(2) - 1)
-        return polygon([V(x, up * y, z) for x, y in ((-side, side), (-flat, r), (flat, r), (side, side))])
+        return [V(x, up * y, z) for x, y in ((-side, side), (-flat, r), (flat, r), (side, side))]
 
-    return solid.fuse(Part.makeLoft([outline(r0, z0), outline(r1, z1)], True, True))
+    return solid.fuse(between(outline(r0, z0), outline(r1, z1)))
 
 
 @lru_cache(maxsize=8)  # as in antenna

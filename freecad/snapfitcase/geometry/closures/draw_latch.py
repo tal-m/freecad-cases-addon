@@ -194,13 +194,13 @@ def _vee(z, half, top):
     return _leaning([(-TIP, z), (TIP, z), (half, z + side), (half, top), (-half, top), (-half, z + side)])
 
 
-def _rounded_corner(solid, x, z, up, radius):
-    """Round the corners at both x and -x, seen from the front.  up: 1 for upper ones, -1 for lower ones"""
+def _corners(x, z, up, radius):
+    """What rounds the corners at both x and -x, seen from the front.  up: 1 for upper ones, -1 for lower ones"""
     cuts = []
     for m in (1, -1):
         corner = block(m * (x - radius), m * (x + 1), -30, 30, z - up * radius, z + up)
         cuts.append(corner.cut(Part.makeCylinder(radius, 62, V(m * (x - radius), -31, z - up * radius), V(0, 1, 0))))
-    return solid.cut(cuts).Solids[0]
+    return cuts
 
 
 def _both(shapes):
@@ -301,8 +301,8 @@ class _Latch:
                 -z.hook - 0.1, z.hook + 0.1,
             ),
             wall_prism([(BACK - 1, high - 0.4), (BACK, high - 0.4), (BACK + 1.4, high + 1), (BACK - 1, high + 1)], -b - 1, b + 1),
-        ])
-        solid = _rounded_corner(solid.Solids[0], b, high, 1, OUTER).removeSplitter()
+            *_corners(b, high, 1, OUTER),
+        ]).Solids[0].removeSplitter()
         return finished(self._softened_ring(solid, hinge, end), "latch's ring")
 
     def _softened_ring(self, solid, hinge, end):
@@ -345,10 +345,9 @@ class _Latch:
         cap = softened(knuckle(a, b, KNUCKLE), SOFT, lambda q: all(same(x, b) for x, _o, _h in q) and not all(same(o, front) for _x, o, _h in q))
         cap = cap.cut(wall_prism([(front - 0.4, at - 4), (front + 0.1, at - 4), (front + 0.1, at + 4), (front - 0.4, at + 4)], a - 0.01, a + 0.3))
         pins = [wall_rod(PIN, pin, at, z.plate - 0.5, a + 0.5).common(flat), cone(z.plate, 1), cone(a, -1), cap]
-        solid = fused(eye, [plate, *_both([knuckle(z.half + 0.3, z.plate, 0.95), *pins])]).cut(wall_rod(z.hole + 0.05, z.out, axis, -z.half, z.half)).Solids[0]
-        solid = _rounded_corner(solid, z.plate, end, -1, OUTER)
-        for up in (1, -1):
-            solid = _rounded_corner(solid, b, at + up * KNUCKLE, up, END)
+        solid = fused(eye, [plate, *_both([knuckle(z.half + 0.3, z.plate, 0.95), *pins])])
+        corners = [q for up in (1, -1) for q in _corners(b, at + up * KNUCKLE, up, END)] + _corners(z.plate, end, -1, OUTER)
+        solid = solid.cut([wall_rod(z.hole + 0.05, z.out, axis, -z.half, z.half), *corners]).Solids[0]
         return finished(self._softened_lever(solid, upper, end), "latch's lever")
 
     def _softened_lever(self, solid, upper, end):

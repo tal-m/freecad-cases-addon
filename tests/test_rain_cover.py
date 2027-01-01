@@ -108,6 +108,15 @@ def one(name, entity):
             expect(impossible, f"{name} {options}: {exc}")
 
 
+def rests():
+    """The ribs below the hat, which FreeCAD tends to lose where they cross a corner."""
+    for size in ((50, 70, 40), (45, 65, 33), (90, 60, 25)):
+        box = Part.makeBox(*size)
+        r = rc.build(box, rc.Params(hat=True))
+        on = r.cover.common(raised(box, 0.1)).Volume
+        expect(len(r.cover.Solids) == 1 and on > 3, f"{size}: the entity rests on both ribs {on:.1f}")
+
+
 def limits():
     for text, options in {
         "at least 5 mm": dict(coverage=rc.FROM_TOP, distance=3.0),
@@ -132,4 +141,4 @@ def limits():
     expect(any("slot" in w for w in r.warnings), f"thin wall: {r.warnings}")
 
 
-run_parts({**{name: lambda name=name: one(name, ENTITIES[name]) for name in ENTITIES}, "limits": limits}, "ENTITIES")
+run_parts({**{name: lambda name=name: one(name, ENTITIES[name]) for name in ENTITIES}, "rests": rests, "limits": limits}, "ENTITIES")

@@ -71,7 +71,11 @@ def round_down(value, per_mm=10):
 
 def solid_on(wire, along):
     """What a flat closed wire encloses, extruded; or turned around the Z axis if along is None."""
-    face = Part.Face(wire)
+    return swept(Part.Face(wire), along)
+
+
+def swept(face, along):
+    """solid_on, for a flat face."""
     solid = face.extrude(along) if along else face.revolve(V(), UP, 360)
     if solid.Volume < 0:
         solid.reverse()
@@ -107,6 +111,19 @@ def y_prism(xz, y0, y1):
 
 def z_prism(xy, z0, z1):
     return prism([V(x, y, z0) for x, y in xy], V(0, 0, z1 - z0))
+
+
+def between(low, high):
+    """The solid between two flat polygons, whose sides are parallel, as lists of points.
+
+    Its faces are real planes, which those of a loft are not; that makes it several times faster to cut with."""
+    sides = [[low[i - 1], low[i], high[i], high[i - 1]] for i in range(len(low))]
+    shell = Part.makeShell([Part.Face(polygon(points)) for points in (*sides, low, high)])
+    shell.sewShape()
+    solid = Part.makeSolid(shell)
+    if solid.Volume < 0:
+        solid.reverse()
+    return solid
 
 
 def from_middle(limit, step):

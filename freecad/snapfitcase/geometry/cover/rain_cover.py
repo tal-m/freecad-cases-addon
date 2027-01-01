@@ -15,7 +15,7 @@ import Part
 
 from ..basics.places import Tab
 from ..basics.snaps import length_for, note_bending, tooth
-from ..basics.solids import V, block, finished, need, need_not_negative, need_positive, placed, revolved, shifted, wall_prism
+from ..basics.solids import V, block, finished, need, need_not_negative, need_positive, placed, polygon, shifted, swept, wall_prism
 from .hull import Hull, Mesh, around, direction, enclosing_circle, polyhedron, ray_hits
 from .hull import sides as sides_of
 
@@ -240,8 +240,7 @@ def _hat(hull, mesh, outside, result, p):
     shells.append([(0, z - plate), (inner + 0.01, z - plate), (inner, z), (0, z)])
     core[-1] = inner - wall / 2, z - plate / 2
     core.append((0.0, z - plate / 2))
-    shells, core = [_turned_around(q, centre) for q in shells], _turned_around(core, centre)
-    disks = _joined(shells[0], shells[1:])
+    disks, core = _turned_around(shells, centre), _turned_around([core], centre)
 
     # The walls of the cover go on upwards.
     upright = lambda sides, low: polyhedron([(a, 0.0, s) for a, s in sides], low, z + 1)
@@ -261,14 +260,24 @@ def _hat(hull, mesh, outside, result, p):
 
 
 def _joined(solid, others):
-    """All of them together, which should overlap.  One by one if FreeCAD loses some of it otherwise."""
-    least = max(solid.Volume, sum(q.Volume for q in others) * 0.5)
+    """All of them together, which should overlap.  FreeCAD sometimes loses some of them without a word, mostly if it gets them all at once."""
     result = solid.fuse(others)
-    if result.isValid() and len(result.Solids) == 1 and result.Volume > least:
+    if _holds(result, solid, others):
         return result
     for other in others:
-        solid = solid.fuse(other)
+        both = solid.fuse(other)
+        need(_holds(both, solid, [other]), "FreeCAD could not join the hat and the cover. Change the overhang or the top diameter of the hat a little.")
+        solid = both
     return solid
+
+
+def _holds(result, solid, others):
+    """Whether it is one solid with all of these in it: the middles of the longest edges of each are tried."""
+    least = max(solid.Volume, sum(q.Volume for q in others) * 0.5)
+    if len(result.Solids) != 1 or result.Volume <= least or not result.isValid():
+        return False
+    longest = [e for q in others for e in sorted(q.Edges, key=lambda e: -e.Length)[:4]]
+    return all(result.isInside(e.valueAt((e.FirstParameter + e.LastParameter) / 2), 1e-3, True) for e in longest)
 
 
 def _rests(mesh, thick):
@@ -288,9 +297,12 @@ def _rests(mesh, thick):
     return result
 
 
-def _turned_around(profile, centre):
-    """revolved(), about an upright axis through this place."""
-    return shifted(revolved(profile), *centre)
+def _turned_around(profiles, centre):
+    """All of these together revolved about an upright axis through this place.  They are joined first, because that takes longer as solids."""
+    first, *more = [Part.Face(polygon([V(r, 0, z) for r, z in profile])) for profile in profiles]
+    joined = first.fuse(more).removeSplitter() if more else first
+    need(len(joined.Faces) == 1, "The disks of the hat came out in pieces; try a thicker hat wall.")
+    return shifted(swept(joined.Faces[0], None), *centre)
 
 
 # --------------------------------------------------------------------------

@@ -51,7 +51,7 @@ class Sizes:
         self.held_heights = (0.0 if self.free else p.under - 15, p.under) if self.holder else (p.under, self.ridge + 1)
 
         self.across = max(self.zone, self.beside)  # from the wall to behind what holds the tray
-        self.held_widths = [2 * self.holder.half] if self.holder else [min(p.shell.tab_width, 12.0), 8.0, 6.0, 5.0]  # the first that fits
+        self.held_widths = [2 * self.holder.half] if self.holder else [min(p.shell.tab_width, 12.0) if p.shell.tabbed else 12.0, 8.0, 6.0, 5.0]  # the first that fits
 
     def beside_screw(self, f):
         """Radius of what a rib must be beside at one of the board's screws: the spacer, and for hooks also what is around the screw in the tray."""

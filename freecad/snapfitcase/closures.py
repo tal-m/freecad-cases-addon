@@ -10,7 +10,7 @@ from .geometry.basics.solids import UP, V
 from .geometry.closures import enclosure, rim_lip
 from .geometry.closures.kinds import (
     BARE_SIDES, BOTTOM, CLIPS, CLOSURES, COVER, CURVED, DRAW, HINGE_SCREWS, HINGE_STYLES, HINGED, HOOKS, INSIDE_SNAP, INSIDE_SPRING, LATCH_STYLES, LATCHES, LIDLESS,
-    OPEN, OUTSIDE_SNAP, PINS, PLACED, SCREW_PLACES, SCREWED, SCREWS, SCREWS_OUTSIDE, SIDE, SLIDING, SLOTS_INSIDE, SNAP, SPRINGS, UNSPLIT,
+    OPEN, OUTSIDE_SNAP, PINS, PLACED, SCREW_PLACES, SCREWED, SCREWS, SCREWS_OUTSIDE, SIDE, SLIDING, SLOTS_INSIDE, SNAP, SPRINGS, UNSPLIT, UNTABBED,
 )
 from .geometry.closures.shell import Params
 from .geometry.contents.boards import SIDES
@@ -227,7 +227,7 @@ class ShellCase(Case):
         closure = obj.Closure
         hinged, latch, lid = self.hinged(obj), closure == LATCHES, closure not in LIDLESS
         pivots, nuts = latch or hinged and obj.HingeStyle == PINS, obj.LidScrewInto == NUTS
-        tabs = closure not in (SCREWS, *LIDLESS, *SLIDING)
+        tabs = closure not in UNTABBED
         sizes = parameters.edge_sizes(obj)
         return {
             **sizes,

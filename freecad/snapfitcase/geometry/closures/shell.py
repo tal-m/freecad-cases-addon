@@ -78,6 +78,11 @@ class Params:
     # The closure
 
     @property
+    def tabbed(self):
+        """Whether the sizes of tabs matter."""
+        return self.closure not in kinds.UNTABBED
+
+    @property
     def snaps(self):
         """Snap tabs all around."""
         return self.closure == kinds.SNAP

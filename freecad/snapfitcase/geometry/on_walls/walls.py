@@ -7,7 +7,7 @@ a side wall sticks out sideways when it is printed, so it needs a slope of 45 de
 
 import Part
 
-from ..basics.solids import FAR, UP, V, CaseError, cylinder, face_prism, need, polygon, prism, shifted, x_prism, y_prism
+from ..basics.solids import FAR, UP, V, CaseError, between, cylinder, face_prism, need, prism, shifted, x_prism, y_prism
 
 EPS = 0.01
 BITE, PLAY, WIDTH = 0.6, 0.1, 8.0  # usual snaps for loose parts: how far they reach over them, room below the teeth, and their width
@@ -137,13 +137,10 @@ def _facets(low, high):
     top = [over(q) for q in ring]
     if len({(round(q.x, 5), round(q.y, 5)) for q in top}) < len(ring):
         return None
-    sides = []
-    for i in range(len(ring)):
-        a, b, c, d = ring[i - 1], ring[i], top[i], top[i - 1]
-        if (b - a).cross(c - d).Length > 1e-5 or (b - a).dot(c - d) <= 0:
-            return None  # not the same side
-        sides.append([a, b, c, d])
-    return Part.makeSolid(Part.makeShell([Part.Face(polygon(q)) for q in (*sides, ring, top)]))
+    along = lambda points: [b - a for a, b in zip(points[-1:] + points, points)]
+    if any(a.cross(b).Length > 1e-5 or a.dot(b) <= 0 for a, b in zip(along(ring), along(top))):
+        return None  # not the same sides
+    return between(ring, top)
 
 
 # --------------------------------------------------------------------------

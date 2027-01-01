@@ -212,6 +212,19 @@ def screw_heads():
         expect(max(hit) < 0.02 and told, f"{name}, {more}: overlaps {[round(v, 2) for v in hit]} {r.warnings}")
 
 
+def hidden_values():
+    """What the panel does not show for a closure cannot be wrong either."""
+    for name, value in dict(tab_width=0.0, tab_spacing=0.0, engagement=0.0).items():
+        for closure in (kinds.SCREWS, kinds.OPEN, *(() if name == "engagement" else kinds.SLIDING)):
+            text = refusal(lambda: built(closure=closure, **{name: value}))
+            expect(not text, f"{closure} does not need {name}: {text}")
+        text = refusal(lambda: built(closure=kinds.SNAP, **{name: value}))
+        expect("must be positive" in text, f"{kinds.SNAP} needs {name}: {text}")
+    outline, holes = board_with_holes(70, 50, 3.5)
+    trays = [sketch_case.build(drawn(outline, holes), for_board("AA", 2, dict(closure=kinds.SCREWS, tab_width=width))).tray.Volume for width in (12.0, 0.0)]
+    expect(abs(trays[0] - trays[1]) < 1e-3, f"nor does the tray {trays}")
+
+
 def small_totals():
     outline, holes = board_with_holes(70, 50, 3.5)
     for layout in (boards.STACKED, boards.ALONE, boards.ONE_LID, boards.TWO_LIDS):
@@ -261,5 +274,5 @@ def notched_components():
 if started(__file__):
     run_parts({
         "lips": high_lips, "gaskets": thick_gaskets, "catches": low_catches, "springs": bending_springs, "sliding": sliding_snaps, "fasteners": fasteners,
-        "angles": wide_angles, "spacers": spacers, "heads": screw_heads, "totals": small_totals, "flat": flat_batteries, "notched": notched_components,
+        "angles": wide_angles, "spacers": spacers, "heads": screw_heads, "totals": small_totals, "hidden": hidden_values, "flat": flat_batteries, "notched": notched_components,
     })

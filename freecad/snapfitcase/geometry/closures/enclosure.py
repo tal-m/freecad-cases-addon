@@ -9,8 +9,7 @@ from ..basics import edges
 from ..basics.notes import THIN, Note
 from ..basics.outline import Outline
 from ..basics.solids import UP, V, CaseError, finished, need, need_positive, need_total
-from . import clips, draw_latch, gasket, hinges, latches, outline_covers, outline_rim, pivots, screw_posts, skirt_snaps, springs
-from .kinds import SCREWS_OUTSIDE
+from . import clips, draw_latch, gasket, hinges, kinds, latches, outline_covers, outline_rim, pivots, screw_posts, skirt_snaps, springs
 from .shell import Blanks, Result, check_printing, note_rounding
 
 THICK_GASKET = 8.0  # one this thick still works with every closure
@@ -35,7 +34,7 @@ def pinned(room, p):
 
 def skin(room, p):
     """The Rect that is one side wall inside the outside of the case, or of its base, for a Rect or Outline of the hollow."""
-    if p.screws and screw_posts.placed_as(p) != SCREWS_OUTSIDE:
+    if p.screws and screw_posts.placed_as(p) != kinds.SCREWS_OUTSIDE:
         found = screw_posts.arrange(_outline(room, p), p)[1]
         return found.bounds if isinstance(found, Outline) else found
     if isinstance(room, Outline):
@@ -145,8 +144,11 @@ def trim(result, whole=True, ears=()):
 def _check(p, result):
     need_positive(
         Total_height=p.total_height, Split_height=p.split_height, Nozzle_diameter=p.nozzle, Layer_height=p.layer,
-        Tab_width=p.tab_width, Tab_spacing=p.tab_spacing, Snap_engagement=p.engagement,
     )
+    if p.tabbed:  # otherwise the panel does not show them
+        need_positive(Tab_width=p.tab_width, Tab_spacing=p.tab_spacing)
+    if p.closure not in (*kinds.SCREWED, *kinds.LIDLESS, kinds.CLIPS):
+        need_positive(Snap_engagement=p.engagement)
     check_printing(p)
     need(p.hinge_side >= 0 or not p.hinged, "Hinge side cannot be negative.")
     need(p.exit_side >= 0 or not p.sideways, "Exit side cannot be negative.")

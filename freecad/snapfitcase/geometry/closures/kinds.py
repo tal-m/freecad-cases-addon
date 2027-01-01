@@ -11,6 +11,7 @@ CLOSURES = [LATCHES, SNAP, CLIPS, SPRINGS, *IN_WALLS, OUTSIDE_SNAP, HINGE_SCREWS
 UNSPLIT = (COVER, *LIDLESS, *SLIDING)  # the base is as high as the inside
 HINGED = (LATCHES, SPRINGS, *IN_WALLS, OUTSIDE_SNAP, HINGE_SCREWS)
 SCREWED = (SCREWS, HINGE_SCREWS, SLIDE_SCREW)
+UNTABBED = (SCREWS, *LIDLESS, *SLIDING)  # those without tabs, clips or hooks along the walls
 PLACED = (SCREWS, HINGE_SCREWS)  # those whose screws have a choice of places
 
 SLOTS, HOOKS, PINS, SLOTS_INSIDE = HINGE_STYLES = ["Slots", "Hooks", "Screws", "Slots inside"]

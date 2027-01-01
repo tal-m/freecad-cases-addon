@@ -6,7 +6,7 @@ import math
 import Part
 
 from ..basics.screws import counted
-from ..basics.solids import V, block, fused, polygon, without, x_prism, y_prism
+from ..basics.solids import V, between, block, fused, without, x_prism, y_prism
 from .battery_layout import ENDS
 
 MERGE = 0.2  # overlap with the walls, so that everything becomes one solid
@@ -117,10 +117,10 @@ def tab_hole(p, lay, plate, y):
 
         def ring(grown, z):
             a, b, h = end * (lay.front - grown), end * lay.back, half + grown
-            return polygon([V(a, y - h, z), V(b, y - h, z), V(b, y + h, z), V(a, y + h, z)])
+            return [V(a, y - h, z), V(b, y - h, z), V(b, y + h, z), V(a, y + h, z)]
 
         low = -p.floor - wide
-        cuts.append(Part.makeLoft([ring(0, -p.floor), ring(wide, low)], True, True))
+        cuts.append(between(ring(0, -p.floor), ring(wide, low)))
         cuts.append(block(end * (lay.front - wide), end * lay.back, y - half - wide, y + half + wide, -p.bottom - 1, low))
     return cuts
 
