@@ -118,7 +118,7 @@ TRAY = [
         "or with ridges that squeeze the tray, so that it does not rattle",
     ),
     Parameter(
-        "TraySqueeze", "Tray", 0.15, "Squeeze per side", "How far the friction ridges reach into the tray's edge; more for a tighter fit"
+        "TraySqueeze", "Tray", 0.15, "Squeeze per side", "How far the friction ridges reach into the tray's edge, usually 0.1 to 0.3 mm; more for a tighter fit"
     ),
     Parameter(
         "HoldingScrewDiameter", "Tray", 2.0, "Holding screw diameter", "Nominal diameter of the screws that hold the tray in the case"
@@ -218,7 +218,8 @@ class SketchCase(CellCase, ShellCase):
             "SpacerDiameter": [2 * f.outer for f in screws],
             "InsertHole": [f.insert_hole for f in with_inserts], "InsertLength": [f.insert_length for f in with_inserts],
         }
-        return super().chosen(obj, result) | parameters.chosen(obj, found)
+        up = {"UpperEnd": result.upper_end.lower()} if obj.Layout == UPRIGHT and obj.UpperEnd == ANY else {}
+        return super().chosen(obj, result) | parameters.chosen(obj, found) | up
 
     def add_properties(self, obj):
         add = obj.addProperty
@@ -240,7 +241,7 @@ class SketchCase(CellCase, ShellCase):
         if obj.Board:
             found.add(LYING)
             if obj.Outline:  # the sketches tell whether the board stands in it
-                found |= {STACKED, ALONE, ONE_LID} if self.stands(obj) else {UPRIGHT}
+                found |= {True: {STACKED, ALONE, ONE_LID}, False: {UPRIGHT}}.get(self.stands(obj), set())
         else:
             found.add(UPRIGHT)
             found |= {ONE_LID, TWO_LIDS} if obj.Outline else {STACKED, ALONE, ONE_LID, TWO_LIDS}
@@ -258,12 +259,20 @@ class SketchCase(CellCase, ShellCase):
         return found
 
     def stands(self, obj):
-        """Whether the outline is perpendicular to the board."""
+        """Whether the outline is perpendicular to the board, or None if it is neither that nor parallel."""
         try:
             outline, board = (source.read(link, False) for link in (obj.Outline, obj.Board))
         except CaseError:
-            return False  # the panel will tell what is wrong
-        return outline.crosses(board.frame)
+            return None  # the panel will tell what is wrong
+        return outline.crosses(board.frame) or (False if outline.parallel(board.frame) else None)
+
+    def follow_sketches(self, obj):
+        """Choose the layout that the directions of the sketches ask for; whether it was another one."""
+        stands = self.stands(obj) if obj.Board and obj.Outline else None
+        if stands is None or stands == (obj.Layout == UPRIGHT):
+            return False
+        obj.Layout = UPRIGHT if stands else STACKED
+        return True
 
     def uses(self, obj, part):
         if part == "Tray":
@@ -298,8 +307,8 @@ class SketchCase(CellCase, ShellCase):
             obj.Layout = STACKED
         elif name == "Layout":
             self.fit_choices(obj)
-        if name in ("Board", "Outline") and obj.Board and obj.Outline and self.stands(obj) != (obj.Layout == UPRIGHT):
-            obj.Layout = STACKED if obj.Layout == UPRIGHT else UPRIGHT
+        if name in ("Board", "Outline"):
+            self.follow_sketches(obj)
 
     def onDocumentRestored(self, obj):
         super().onDocumentRestored(obj)

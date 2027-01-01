@@ -1183,6 +1183,7 @@ def upright():
     become(Layout=boards.STACKED)
     expect((case.TrayHeldBy, case.BoardScrews) == (usual, boards.POSTS), f"and back to what was chosen: {case.TrayHeldBy}, {case.BoardScrews}")
     case.Layout, case.Outline = boards.UPRIGHT, rectangle(doc, 120, 120)
+    arrange.update(doc)
     expect(case.Layout == boards.STACKED and boards.UPRIGHT in case.Proxy.unsuitable(case), "it lies in an outline that is parallel to the board")
     App.closeDocument(doc.Name)
 
@@ -1227,6 +1228,7 @@ def standing():
     case.Reversed = True
     check("the batteries on the side where the outline has room", plan_up, -1)
     shown, greyed = case.Proxy.shown(case), case.Proxy.unsuitable(case)
+    expect(case.Chosen.get("UpperEnd") in ("front", "back"), f"the panel tells the upper end: {case.Chosen}")
     expect(not shown["BoardToBottom"] and boards.STACKED in greyed and boards.UPRIGHT not in greyed, f"what the panel offers: {greyed}")
     mark = build_on(doc.Base, "Inner_g1")
     case.UpperEnd = "Back"  # of the board seen from the other side: that is at -Y
@@ -1248,6 +1250,11 @@ def standing():
     case, plan = doc.SketchCase, doc.Plan
     case.BatteryCount = 2
     check("after reopening", plan_up, -1)
+    there, flat = App.Placement(plan.Placement), App.Placement(V(middle.x - 17.5, middle.y, 0), App.Rotation(V(0, 0, 1), 90))
+    for place, layout in ((flat, boards.STACKED), (there, boards.UPRIGHT)):
+        plan.Placement = place
+        arrange.update(doc)
+        expect(case.Layout == layout and case.isValid(), f"the layout follows a sketch that was turned: {case.Layout} {case.getStatusString()}")
     plan.Placement = App.Placement(plan.Placement.Base, App.Rotation(V(1, 0, 0), 60))
     arrange.update(doc)
     expect(not case.isValid() and "parallel planes" in case.getStatusString(), f"neither: {case.getStatusString()}")

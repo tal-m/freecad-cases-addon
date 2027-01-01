@@ -26,13 +26,20 @@ class Source:
 
     def crosses(self, frame):
         """Whether the planes are perpendicular."""
-        return abs((frame.inverse() * self.frame).Rotation.multVec(UP).z) < 1e-6
+        return abs(self._slope(frame)) < 1e-6
+
+    def parallel(self, frame):
+        return abs(self._slope(frame)) >= 1 - 1e-7
+
+    def _slope(self, frame):
+        """Cosine of the angle between the planes."""
+        return (frame.inverse() * self.frame).Rotation.multVec(UP).z
 
     def move_into(self, frame):
         """As seen in another frame, flat onto its plane."""
         change = frame.inverse() * self.frame
         text = "The outline and the board must be drawn on parallel planes, or on perpendicular ones for a board that stands upright."
-        need(abs(change.Rotation.multVec(UP).z) >= 1 - 1e-7, text)
+        need(self.parallel(frame), text)
         change.Base.z = 0
         self.move(change)
         self.frame = frame

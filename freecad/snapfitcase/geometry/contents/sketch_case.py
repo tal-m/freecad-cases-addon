@@ -35,6 +35,7 @@ from .heights import base_and_lid
 
 BEHIND = 2.0  # room behind an opening
 GRIP_WIDTH = 2.0  # of a ridge that squeezes the tray
+TOO_TIGHT = 0.4  # squeeze per side
 PAD_LENGTH, PAD_WIDTH = 10.0, 2.5  # of what keeps the tray down in the lid
 
 
@@ -85,9 +86,11 @@ def _check(drawing, p, result):
     need_not_negative(
         Insert_hole=p.insert_hole, Insert_length=p.insert_length, Screw_length=p.screw_length, Spacer_diameter=p.spacer,
         Split_height=p.split, Case_length=p.length_total, Case_width=p.width_total, Case_height=p.height_total,
-        Holding_screw_diameter=p.holder, Screw_diameter=p.screw, Friction_squeeze=p.squeeze or 0.0,
+        Holding_screw_diameter=p.holder, Screw_diameter=p.screw, Squeeze_per_side=p.squeeze or 0.0,
         Nut_clearance=p.shell.nut_clearance,
     )
+    if p.ribs_only and p.squeeze > TOO_TIGHT:
+        result.warnings.append(f"With {p.squeeze:g} mm of squeeze per side, the board and batteries may be too hard to put in and take out; 0.1 to 0.3 mm is usual.")
     need(p.trayless or p.floor >= 2 * p.shell.layer - 1e-6, "Tray thickness must be at least two layers.")
     if p.layout == STACKED and p.in_one and not p.holder and not p.ribs_only:
         need_positive(Snap_engagement=p.shell.engagement)

@@ -15,6 +15,7 @@ from .geometry.basics.solids import FAR, UP
 from .geometry.on_walls.site import ANTENNA
 from .openings import Openings
 from .rain_cover import RainCover
+from .sketch_case import SketchCase
 from .wall_features import WallFeature
 
 ROUNDS = 5  # a change may need others: an opening moves a rib, and then has room for its plug
@@ -33,7 +34,12 @@ def update(doc):
 
 def arrange_all(doc):
     """Match everything to the cases in the document; whether anything changed, and another recompute is needed."""
-    return any([*[joints.arrange(case) for case in all_of(doc, Case)], wall_features.arrange_loose(doc), _tell_rooms(doc), _tell_covers(doc)])
+    return any([_follow_sketches(doc), *[joints.arrange(case) for case in all_of(doc, Case)], wall_features.arrange_loose(doc), _tell_rooms(doc), _tell_covers(doc)])
+
+
+def _follow_sketches(doc):
+    """Change the layout of cases whose sketches were turned; whether there were any."""
+    return any([case.Proxy.follow_sketches(case) for case in all_of(doc, SketchCase)])
 
 
 def _tell_rooms(doc):

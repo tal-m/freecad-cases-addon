@@ -152,6 +152,7 @@ class BoardResult(Result):
     whole: tuple = ()  # with all that stands out
     below: float = 0.0  # from the board to the floor
     stand: object = None  # Placement of the case in the drawing's frame
+    upper_end: str = ""  # the one of the board's SIDES that is at the top then
     unit: object = None  # if that stands upright: the BoardResult of board and tray, as they would lie
     battery_lid: Part.Shape = field(default_factory=placeholder)  # and how it moves, as for the lid
     battery_lid_motion: object = field(default_factory=App.Placement)

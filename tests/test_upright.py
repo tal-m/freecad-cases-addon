@@ -45,6 +45,9 @@ OUTLINED = {
     "in_slant": (TALL, "AA", 2, USUAL, dict(plan=box(-46, 46, -22, 48, turn=20), **GRIP)),
     "in_bend": (TALL, "AA", 2, {}, dict(plan=around((-32, -12), (60, -12), (60, 5), (32, 5), (32, 60), (-32, 60)), **LOOSE)),
     "in_tight": (TALL, "AA", 2, USUAL, dict(plan=box(-28.5, 28.5, -5, 31.5), **GRIP)),
+    "in_funnel": (TALL, "AA", 2, {}, dict(plan=around((-50, -12), (50, -12), (50, 0), (30, 20), (30, 45), (-30, 45), (-30, 20), (-50, 0)), **GRIP)),
+    "in_small_cells": (TALL, "AAA", 4, {}, dict(plan=box(-32, 32, -12, 40), **LOOSE)),
+    "in_side_hinge": (TALL, "AA", 2, dict(hinge=kinds.SLOTS_INSIDE, hinge_side=2, **HOOKS), dict(plan=box(-34, 34, -14, 42), **GRIP)),
     "in_wide": (TALL, "AA", 2, SCREWS, dict(plan=box(-60, 40, -25, 50), **GRIP)),
     "in_box_slide": (TALL, "AA", 2, dict(closure=kinds.SLIDE_SNAP), dict(plan=IN_BOX, **GRIP)),
     "in_box_opening": (TALL, "AA", 2, {}, dict(plan=IN_BOX, blocked=(opening(ACROSS, V(-44, 42, 0), 12, 20, 30, 2.0),), **LOOSE)),
@@ -69,6 +72,12 @@ VARIANTS = {
     "high": (TALL, "AA", 2, {}, dict(split=66.0, **LOOSE)),
     "wanted": (TALL, "AA", 2, USUAL, dict(length_total=80.0, width_total=60.0, height_total=90.0, **GRIP)),
     "pins_side": (TALL, "AA", 2, dict(hinge_side=2, hinge=kinds.PINS, **HOOKS), LOOSE),
+    "hooks_side": (TALL, "AA", 2, dict(hinge=kinds.HOOKS, hinge_side=2, **HOOKS), LOOSE),
+    "slots_inside_side": (TALL, "AA", 2, dict(hinge=kinds.SLOTS_INSIDE, hinge_side=3, **HOOKS), LOOSE),
+    "hooks_side_low": (TALL, "AA", 2, dict(hinge=kinds.HOOKS, hinge_side=2, **HOOKS), dict(split=20.0, **LOOSE)),
+    "front_low": (TALL, "AA", 2, dict(hinge_side=1, **USUAL), dict(split=20.0, **LOOSE)),
+    "too_high": (TALL, "AA", 2, {}, dict(split=200.0, **LOOSE)),
+    "tight": (TALL, "AA", 2, {}, dict(squeeze=0.45)),
     "slots_inside": (TALL, "AA", 2, dict(hinge=kinds.SLOTS_INSIDE, **HOOKS), GRIP),
     "springs": (TALL, "AA", 2, SPRING, LOOSE),
     "in_snap": (TALL, "AA", 2, INSIDE, LOOSE),
@@ -83,7 +92,7 @@ VARIANTS = {
     "beside_plug": (TALL, "AA", 2, {}, dict(blocked=(opening(V(0, 1, 0), V(-37, 33, 0), 8, 20, 30, 8.0),), **LOOSE)),
 }
 VARIANTS |= OUTLINED
-WARNED = {"in_box_slide": "hard to pull", "small_board": "raised", "big_cell": "beyond the board", "low": "turn past", "too_low": "guide the board", "high": "hard to pull", "cover": "hard to pull", "slide": "hard to pull", "open": "Without a lid", "beside_plug": "slide in"}
+WARNED = {"in_box_slide": "hard to pull", "small_board": "raised", "big_cell": "beyond the board", "low": "turn past", "hooks_side_low": "turn past", "front_low": "behind the batteries end", "too_high": "mm is the most", "tight": "too hard to put in", "too_low": "guide the board", "high": "hard to pull", "cover": "hard to pull", "slide": "hard to pull", "open": "Without a lid", "beside_plug": "slide in"}
 
 
 def check(name):
@@ -106,12 +115,14 @@ def check(name):
     plain = enclosure.build(r.room, r.shell)
     expect(overhang(r.base, UP) - overhang(plain.base, UP) < 0.05, f"base overhang {overhang(r.base, UP):.2f}")
     expect(not lidded or p.shell.slide or overhang(r.lid, UP * -1) - overhang(plain.lid, UP * -1) < 0.05, f"lid overhang {overhang(r.lid, UP * -1):.2f}")
+    expect(abs(r.base.BoundBox.ZMin - plain.base.BoundBox.ZMin) < 1e-6, f"the base does not lie flat: {r.base.BoundBox.ZMin:.2f}")
+    expect(common(r.base, enclosure_walls(plain, r)) < 0.01, "something comes out of the walls")
     expect(overhang(r.tray, ACROSS) < 0.05, f"tray overhang {overhang(r.tray, ACROSS):.2f}")
 
     parts = [("tray", r.tray), ("spacers", r.spacers), ("contents", r.contents)]
     for i, (a, s) in enumerate(parts):
         for b, q in (("base", r.base), *((("lid", r.lid),) if lidded else ()), *parts[i + 1 :]):
-            v, most = common(s, q), 4 * 6.0 * p.floor * (p.squeeze + 0.02) if p.squeeze and (a, b) == ("tray", "base") else 0.0
+            v, most = common(s, q), 4 * (6.0 + 2 * p.squeeze) * p.floor * (p.squeeze + 0.02) if p.squeeze and (a, b) == ("tray", "base") else 0.0
             expect(v < most + 0.02 and v >= most / 5, f"{a} and {b} overlap by {v:.2f} of {most:.2f}")
     # It stands on the bottom, the lid keeps it down, and the channels keep it where it is.
     expect(common(moved(r.tray, UP * -0.05), r.base) > 0.5, "the tray does not stand on the bottom")
@@ -127,18 +138,18 @@ def check(name):
     # The batteries cannot fall out of the tray.
     lay = r.layout
     if wire:
-        cells = Part.makeCompound([s for s in r.contents.Solids if s.Volume > 5000])
+        cells = Part.makeCompound([s for s in r.contents.Solids if min(s.BoundBox.XLength, s.BoundBox.YLength, s.BoundBox.ZLength) > 0.9 * p.cells.diameter])
         for y in lay.ys:
             a = r.turn.multVec(V(0, y, lay.axis))
             one = Part.makeCompound([s for s in cells.Solids if abs(s.CenterOfMass.x - a.x) < 1 and s.CenterOfMass.y > 5])
             expect(common(moved(one, ACROSS * (p.cells.diameter / 2)), r.base) > 0.5, "a battery can leave the tray")
-        xs = [q.x for q in r.room.face.OuterWire.discretize(200)]
+        edge = r.room.face.OuterWire.optimalBoundingBox(False)
         seen = Part.Wire(Part.sortEdges([e.copy() for _n, e in r.sides])[0]).BoundBox
-        expect(abs(min(xs) - r.inside.x0) < 0.1 and abs(seen.XMin - r.inside.x0) + abs(seen.YMax - r.inside.y1) < 1e-4, "the outline has moved")
+        expect(abs(edge.XMin - r.inside.x0) < 0.1 and abs(seen.XMin - r.inside.x0) + abs(seen.YMax - r.inside.y1) < 1e-4, "the outline has moved")
         expect(name != "in_box" or near_all((r.inside.x0, r.inside.x1, r.inside.y0, r.inside.y1), (-69, -5, -12, 40)), f"the hollow is at {r.inside}")
     else:
         gap = r.inside.y1 - max(r.turn.multVec(V(0, y, lay.axis + p.cells.diameter / 2)).y for y in lay.ys)
-        expect(0.05 < gap < p.cells.diameter / 2, f"{gap:.1f} mm between the batteries and the wall")
+        expect(0.05 < gap < p.cells.diameter / 2 or name == "front_low", f"{gap:.1f} mm between the batteries and the wall")
     touches = [
         (n, step)
         for step in ((1, 4, 10, 20, 35, 60, 85) if p.shell.hinged else (0.5, 3, 12)) if lidded and not p.shell.sideways
@@ -190,6 +201,14 @@ def check(name):
     expect(any(told in w for w in r.warnings) if told else not r.warnings, "another note is expected" if told else "should need no notes")
     print(f"{'FAIL' if bad else 'ok  '} {name} {' x '.join(f'{v:.1f}' for v in r.size)} out {out:.1f} {took:.1f}+{time.time() - began - took:.1f}s {'; '.join(bad)} {r.hardware} {r.warnings or ''}")
     return not bad
+
+
+def enclosure_walls(plain, r):
+    """Everything around the plain base, next to what stands on its floor"""
+    box = plain.base.BoundBox
+    box.enlarge(20)
+    around = Part.makeBox(box.XLength, box.YLength, r.shell.split_height, V(box.XMin, box.YMin, 0))
+    return around.cut(Part.makeCompound([plain.base, r.room.face.extrude(UP * 500) if hasattr(r.room, "face") else r.inside.block(0, 500)]))
 
 
 def near_all(some, others):

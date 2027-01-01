@@ -10,6 +10,7 @@ The case has a frame of its own: X along the front wall, Y from the board to the
 Its X = 0 and Y = 0 are at the drawing's origin, on the side of the board that faces the front wall.
 """
 
+import math
 from dataclasses import replace
 
 import FreeCAD as App
@@ -35,6 +36,7 @@ FLARE = 1.5  # of the channels at their upper end
 GRIPS = 2.0, 6.0  # from the ends of the channels to a friction ridge, and its length
 LOOSE_BEHIND = 3.0  # from the batteries to the wall, before they need ribs there to stay in the tray
 RIB = 2.0  # width of those
+INTO_WALL = -0.2
 PAD = 8.0, 1.0  # width of what the lid keeps the tray down with, and how far it is wider than the tray's floor
 
 
@@ -62,6 +64,8 @@ def build(drawing, p, result):
     )
     sizes = _Sizes(flat, "y" if up.x else "x")
     place, _ribs, _held = tray_place.choose(flat, sizes, lay, fixings, drawing.board.BoundBox, result)
+    if hollow:  # which no tray makes larger
+        result.warnings[:] = [note for note in result.warnings if getattr(note, "kind", None) != LARGER]
     floor = p.under + p.floor + place.needed
     turn, centre = App.Rotation(UP, place.rotation), drawing.middle
     inner = BoardResult(
@@ -75,22 +79,24 @@ def build(drawing, p, result):
     lowest = -place.inside.reach(up * -1) + sizes.clear
     top = place.inside.reach(up) - sizes.clear - lowest
     right = UP.cross(up)
+    result.upper_end = next(side for side, way in SIDES.items() if way.dot(up) > 0.5)
     result.stand = App.Placement(up * lowest, _standing(up))
     to_case = (App.Placement(V(0, 0, p.below), App.Rotation()) * result.stand).inverse()
     result.turn = to_case * inner.turn
 
+    p = _below_end(p, top, result)
     lowest_split = min(LEAST_BASE, top / 2)
     limit = (lowest_split, ", to guide the board and batteries") if p.split and p.split < lowest_split - 1e-6 else None
     splits = [max(p.split or round((top - out) / p.shell.layer) * p.shell.layer, lowest_split) for out in (STANDS_OUT, *LESS)]
     highest = floor + max(lay.walls, lay.axis + p.cells.diameter / 2)
     behind = max(floor + lay.ceiling, highest) + sizes.clear
     room = Rect(-place.inside.reach(right * -1), place.inside.reach(right), -p.below, behind - p.below)
-    plate = p.under - p.below
+    plate, needed = p.under - p.below, (room.x0, room.x1)
     result.spacers = turned(Part.makeCompound(unit.spacers(p, fixings)), to_case)
     result.contents = turned(contents(flat, drawing.board, battery_inside.contents(p.cells, lay), fixings, inner), to_case)
     if hollow:
         shell, result.shape, result.inside = p.shell, hollow, hollow.bounds
-        channels = _between_walls(p, sizes, hollow, plate, (room.x0, room.x1), behind - p.below, result)
+        channels = _between_walls(p, sizes, hollow, plate, needed, behind - p.below, result)
     else:
         splits = splits[:1]
         room, shell = _with_hinge(p, room, top - splits[0], behind - highest, sizes, result)
@@ -110,15 +116,15 @@ def build(drawing, p, result):
     for split in dict.fromkeys(splits[:1] if p.split else splits):
         del result.warnings[known:]  # of an earlier try
         for_lid = base_and_lid(result.room, shell, split, top + unit.ABOVE, p, result, limit=limit)
-        result.tray = finished(without(made, _above_rim(result, channels, sizes, top)), "tray")
-        _keep_down(p, channels, plate, top, result)
+        result.tray = finished(without(made, _above_rim(result, needed, sizes, top)), "tray")
+        _keep_down(p, needed, plate, top, result)
         if not _touches_lid(p, top, result):
             break
     inner.tray = turned(result.tray, to_case.inverse())
     guides = [_channel(p, sizes, wall, plate, result) for wall in channels] + list(_behind_batteries(p, behind - p.below, result))
     result.base = finished(fused(result.base, guides), "base")
     unit.advise(p, drawing.board, place, inner)
-    _note_holding(p, top, result)
+    _note_holding(p, top, splits, result)
     result.hardware = hardware(fixings, for_lid)
     return p
 
@@ -225,13 +231,23 @@ def _with_hinge(p, room, above, behind, sizes, result):
     return grown, shell
 
 
-def _above_rim(result, channels, sizes, top):
-    """What to cut off from the edges of the tray where they are above the channels."""
-    rim, (left, right) = result.shell.split_height + 0.5, (wall.corner.x for wall in channels)
+def _below_end(p, top, result):
+    """The parameters with a split that is not above the upper end of the unit."""
+    highest = math.floor(top / p.shell.layer + 1e-6) * p.shell.layer
+    if p.shell.full_height or p.split <= highest + 1e-6:
+        return p
+    result.warnings.append(f"Split height cannot be {p.split:g} mm; {highest:.2f} mm is the most, as the board and batteries end there.")
+    return replace(p, split=highest)
+
+
+def _above_rim(result, needed, sizes, top):
+    """What to cut off from the edges of the tray above the channels, so that the lid has as much room there as it can have.
+
+    needed: least x0 and x1 of the hollow for the unit, however much larger the case has become"""
+    rim, (left, right) = result.shell.split_height, needed
     if rim > top - 1:
         return []
-    deep = sizes.across
-    return [block(x0, x1, -FAR, FAR, rim, FAR) for x0, x1 in ((-FAR, left + deep), (right - deep, FAR))]
+    return [block(x0, x1, -FAR, FAR, rim, FAR) for x0, x1 in ((-FAR, left + sizes.across), (right - sizes.across, FAR))]
 
 
 def _channel(p, sizes, wall, plate, result):
@@ -276,16 +292,22 @@ def _upright_rib(p, wall, ends, face, result):
 def _behind_batteries(p, behind, result):
     """Ribs on the back wall that keep the batteries in the tray, where it is far from them.  behind: y of where they end"""
     lay, r = result.layout, result.inside
-    ends = [[result.turn.multVec(V(x, y)).x for x in (lay.inside.x0, lay.inside.x1)] for y in lay.ys]
+    cells = [[result.turn.multVec(V(x, y)) for x in (lay.inside.x0, lay.inside.x1)] for y in lay.ys]
+    ends = [[q.x for q in cell] for cell in cells]
     if abs(ends[0][0] - ends[0][1]) < 1:
         places = [a for a, _b in ends]  # they stand
     else:
         places = [ends[0][0] + (ends[0][1] - ends[0][0]) * share for share in (0.25, 0.75)]
     hollow = result.shape.face if result.shape else Part.Face(r.wire())
-    for x in places:
-        if Part.makeLine(V(x, behind), V(x, r.y1 + 1)).common(hollow).Length > LOOSE_BEHIND:
-            wall = Wall("Back", SIDES["Back"], r.wide, V(r.x0, behind), V(1, 0, 0), sag=r.y1 - behind)
-            yield from _upright_rib(p, wall, (x - r.x0 - RIB / 2, x - r.x0 + RIB / 2), 0.0, result)[0]
+    far = [x for x in places if Part.makeLine(V(x, behind), V(x, r.y1 + 1)).common(hollow).Length > LOOSE_BEHIND]
+    if far and any((a.z + b.z) / 2 > result.shell.split_height for a, b in cells):
+        result.warnings.append(
+            "The ribs behind the batteries end at the base's rim, and most of a battery is above that, so it can leave the tray in the closed case. "
+            f"A higher split height helps, or {'a back wall that is closer' if result.shape else 'a hinge at the back'}."
+        )
+    for x in far:
+        wall = Wall("Back", SIDES["Back"], r.wide, V(r.x0, behind), V(1, 0, 0), sag=r.y1 - behind)
+        yield from _upright_rib(p, wall, (x - r.x0 - RIB / 2, x - r.x0 + RIB / 2), 0.0, result)[0]
 
 
 def _grips(p, wall, ends, rim, taken):
@@ -296,16 +318,16 @@ def _grips(p, wall, ends, rim, taken):
     places = [(away, away + long), (rim - lead - long, rim - lead)]
     for low, high in places:
         if all(b < low or a > high + lead for a, b in taken):
-            yield wall.prism(unit.squeezing(wall.root, tip, low, high), *ends)
+            yield wall.prism(unit.squeezing(INTO_WALL, tip, low, high), *ends)  # also where the channel is filled up to a wall that is farther away
 
 
-def _keep_down(p, channels, plate, top, result):
+def _keep_down(p, needed, plate, top, result):
     """Pads in the lid above the tray's upper edge, unless the lid itself is there."""
     shell, low = result.shell, top + unit.ABOVE
     unit.note_play(p, result, top)
     if shell.sideways or shell.lidless or shell.total_height < low + 2 * shell.layer:
         return
-    (wide, more), (left, right) = PAD, (wall.corner.x for wall in channels)
+    (wide, more), (left, right) = PAD, needed
     middles = (left + (right - left) * share for share in (0.3, 0.7))
     pads = [block(x - wide / 2, x + wide / 2, plate - more, plate + p.floor + more, low, shell.total_height + 0.2) for x in middles]
     result.lid = finished(result.lid.fuse(pads), "lid")
@@ -318,12 +340,18 @@ def _touches_lid(p, top, result):
     return touches_as_it_opens(result, result.lid, Part.makeCompound([result.tray, result.spacers, result.contents]), (3, 8, 15, 25, 40, 60))
 
 
-def _note_holding(p, top, result):
-    out = top - result.shell.split_height
+def _note_holding(p, top, splits, result):
+    """splits: those that were tried, first the one that would be best"""
+    rim = result.shell.split_height
+    out = top - rim
     if out < HARD_TO_HOLD:
+        if p.shell.full_height or not any(abs(rim - split) < 1e-6 for split in splits):
+            better = "another closure"
+        else:
+            better = "a lower split height" if p.split else "another hinge side or a larger outline"
         result.warnings.append(
             f"The board and batteries {f'stand out only {out:.1f} mm from' if out > 0.05 else 'do not stand out from'} the base, so they are hard to pull out; "
-            "a closure with a lower split height helps."
+            f"{better} helps."
         )
     if _touches_lid(p, top, result):
         result.warnings.append("The lid touches the board or the batteries as it opens; a higher split, a larger case or another hinge side helps.")
