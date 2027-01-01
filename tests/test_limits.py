@@ -223,15 +223,21 @@ def hidden_values():
     outline, holes = board_with_holes(70, 50, 3.5)
     trays = [sketch_case.build(drawn(outline, holes), for_board("AA", 2, dict(closure=kinds.SCREWS, tab_width=width))).tray.Volume for width in (12.0, 0.0)]
     expect(abs(trays[0] - trays[1]) < 1e-3, f"nor does the tray {trays}")
+    for more in (dict(squeeze=0.0), dict(squeeze=0.15), dict(squeeze=0.0, layout=boards.UPRIGHT), dict(squeeze=None, holder=2.0)):
+        text = refusal(lambda: sketch_case.build(drawn(outline, holes), for_board("AA", 2, dict(closure=kinds.SCREWS, engagement=0.0), more)))
+        expect(not text, f"{more}: nothing snaps, so it needs no engagement: {text}")
+    text = refusal(lambda: sketch_case.build(drawn(outline, holes), for_board("AA", 2, dict(closure=kinds.SCREWS, engagement=0.0), {})))
+    expect("must be positive" in text, f"snaps of the tray need it: {text}")
 
 
 def small_totals():
     outline, holes = board_with_holes(70, 50, 3.5)
-    for layout in (boards.STACKED, boards.ALONE, boards.ONE_LID, boards.TWO_LIDS):
-        r = sketch_case.build(drawn(outline, holes), for_board("AA", 2, {}, dict(layout=layout, length_total=20, width_total=20, height_total=5)))
+    for layout in (boards.STACKED, boards.UPRIGHT, boards.ALONE, boards.ONE_LID, boards.TWO_LIDS):
+        squeeze = 0.0 if layout == boards.UPRIGHT else None
+        r = sketch_case.build(drawn(outline, holes), for_board("AA", 2, {}, dict(layout=layout, squeeze=squeeze, length_total=20, width_total=20, height_total=5)))
         told = [any(w.startswith(f"The case {name} cannot be") for w in r.warnings) for name in ("length", "width", "height")]
         expect(all(told), f"{layout}: too small a size is told {told} {r.warnings}")
-        r = sketch_case.build(drawn(outline, holes), for_board("AA", 2, {}, dict(layout=layout, length_total=160, width_total=160)))
+        r = sketch_case.build(drawn(outline, holes), for_board("AA", 2, {}, dict(layout=layout, squeeze=squeeze, length_total=160, width_total=160)))
         expect(not any("cannot be" in w for w in r.warnings), f"{layout}: not one that is large enough {r.warnings}")
     r = sketch_case.build(drawn(None, (), RECTANGLE), for_board("AA", 2, {}, dict(layout=boards.ALONE, floor=0.2, above=20.0)))
     expect(r.base.isValid(), "the thickness of a tray does not matter without one")

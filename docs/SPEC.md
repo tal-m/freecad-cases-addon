@@ -46,6 +46,7 @@ It needs FreeCAD 26.3 and nothing else. There are no older files in use, so ther
 | Engagement | How far a snap reaches over what holds it, and so how far it has to bend |
 | Fit clearance | The gap per side between parts that fit into each other |
 | Tray | The part with the batteries, above a circuit board |
+| Unit | Board and tray, if they are screwed together and go into the case as one |
 | Room of an opening | The space at a wall that an opening or holder needs for itself |
 | Bed side | The side of a part that lies on the printer's bed |
 
@@ -119,6 +120,7 @@ There is one kind of case object, `SketchCase`, with an optional outline, an opt
 | Layout | Contents | Built by |
 |---|---|---|
 | Stacked | Board below, batteries in a tray above it, one lid | `sketch_case`, `tray*` |
+| Stacked, upright | The same, standing in a deep base that opens at the top | `upright`, `tray*` |
 | Side by side, one lid | Board and batteries beside each other | `board_beside` |
 | Side by side, separate battery lid | The same, with a lid for each | `board_beside` |
 | No batteries | Only the board, on the base or on the lid | `without_batteries` |
@@ -150,7 +152,20 @@ There is one kind of case object, `SketchCase`, with an optional outline, an opt
 - It rests on ribs at the walls and is held by snaps or by screws. Supports move out of the way of openings, to another wall if necessary. If they cannot, the case gets larger or a note tells.
 - If the base is lower than the tray, the ribs stand free above the rim and hook over the tray's edge.
 - With the tray's *Size* set to *As small as possible* it is only a plate around the batteries and screws, with arms to its supports.
+- Or only ribs hold it: loosely, or with ridges that reach a given distance into the tray's edge. The base then reaches past the tray's floor, and pads in the lid end 0.3 mm
+  above the walls around the batteries. They are beside the batteries, never above them. If the lid cannot have pads, because it slides or there is none, a note tells.
 - The board's screws take one of four ways, which decide whether the board is one unit with the tray or stands on posts in the base (`boards.ROUTES`).
+
+### 5.6 Upright
+
+- Board and tray are laid out as for a flat case (`tray_place`), and then turned. `BoardResult.unit` is that flat unit, and `stand` is where the case is in the drawing's frame, so
+  that the board stays on its sketch. In the case's own frame the front wall faces the board, and X = 0, Y = 0 is the sketch's origin.
+- The unit is one piece (the board's screws go into the tray, or through it into nuts), and only ribs hold it. There has to be a board, and no outline.
+- The tray's floor is as wide as the case, and its edges run in channels up to the rim. Above the rim it is narrower, for the lid. A channel stops at an opening and starts again with a slope above it.
+- The unit stands on the bottom with the tray's edge. The lid's top, or pads below it, end 0.3 mm above.
+- The split is 15 mm below the unit's upper end, or as asked for, but at least 10 mm above the floor. Less than 5 mm to take hold of gives a note.
+- A hinged lid gets room to turn past the unit on the side opposite the hinge. Only what the add-on knows counts: the board, screws, spacers, tray and batteries.
+- The back wall is close to the batteries, also in a case that is made larger, so that they cannot leave the tray.
 
 ## 6. Closures
 
@@ -365,7 +380,7 @@ Tests run in FreeCAD itself, because they measure real solids. They check what m
 The README lists the [tests](../README.md#tests) and how to run a part of them. The whole suite takes about an hour of computing, so usually only the parts for what changed are run, several at a time.
 
 Fits, forces and feel cannot be tested like this. Those of the latches, hinges, snaps and side wall plugs were tuned with test prints in PETG and TPU.
-Not printed so far: component holders, antenna jigs, plugs in the bottom or top.
+Not printed so far: trays that only ribs hold, upright cases, component holders, antenna jigs, plugs in the bottom or top.
 
 ## 14. Known limits
 

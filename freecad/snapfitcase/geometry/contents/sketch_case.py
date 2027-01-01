@@ -2,47 +2,40 @@
 """A case from a sketch: around an outline, a circuit board, or a board inside an outline, with batteries or without.
 
 This is the one with the batteries in a tray above the board, or above the free space in an empty case.
-For batteries beside the board see board_beside, for only batteries battery_case, and for none without_batteries.
+For both upright in a deep base see upright, for batteries beside the board board_beside, for only batteries battery_case, and for none without_batteries.
 
 From the bottom up: the floor of the base, the board, loose spacers, the tray with the batteries,
 and the lid.  One screw per mounting hole clamps them, along one of the ROUTES.  Either board and
-tray are one unit, which stands on ribs in the base and is held down by spring fingers on the tray
-or by screws at the walls.  Or the board stands on posts in the base, and the same screws hold
+tray are one unit, which stands on ribs in the base and is held down by spring fingers on the tray,
+by screws at the walls, or only by the lid.  Or the board stands on posts in the base, and the same screws hold
 everything in the case.  A tray without a board is held like such a unit.
 
 The frame is that of the drawing, with z = 0 on the floor inside the base.
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import replace
 
 import FreeCAD as App
 import Part
 
-from ..basics.notes import RAISED, TILT, Note
+from ..basics.notes import TILT, Note
 from ..basics.outline import Outline, Rect, rect_around
-from ..basics.screws import BEYOND, LENGTHS, SHELF, counted
+from ..basics.screws import BEYOND, SHELF, counted
 from ..basics.snaps import tooth
 from ..basics.solids import (
-    FAR, UP, V, CaseError, cylinder, finished, fused, need, need_not_negative, need_positive, on_slope, placeholder, round_up, thin_wall, turned, without,
+    FAR, UP, V, CaseError, block, cylinder, finished, fused, need, need_not_negative, need_positive, on_slope, placeholder, round_up, turned, without,
 )
 from ..closures import enclosure
 from ..closures.hinges import touches_as_it_opens
-from . import battery_case, battery_inside, board_beside, board_faces, board_shape, tray, tray_place, tray_shape, without_batteries
-from .battery_layout import Layout
-from .board_parts import BESIDE_HEAD, beside_board, beyond_edge, contents, edge_notes, hardware, length_notes, post, post_holes
-from .boards import ALONE, LYING, NUT_BELOW, STACKED, THROUGH, TWO_LIDS, UNIT, BoardResult, Fixing
+from . import battery_case, battery_inside, board_beside, board_faces, board_shape, tray, tray_place, tray_shape, unit, upright, without_batteries
+from .board_parts import beside_board, beyond_edge, contents, hardware, post, post_holes
+from .board_shape import filled, to_edge
+from .boards import ALONE, LYING, STACKED, TWO_LIDS, UNIT, UPRIGHT, BoardResult
 from .heights import base_and_lid
 
 BEHIND = 2.0  # room behind an opening
-
-
-@dataclass
-class Levels:
-    """Heights above the floor of the case."""
-
-    tray: float  # its underside
-    floor: float  # below the batteries
-    walls: float  # top of the tray's walls
+GRIP_WIDTH = 2.0  # of a ridge that squeezes the tray
+PAD_LENGTH, PAD_WIDTH = 10.0, 2.5  # of what keeps the tray down in the lid
 
 
 def build(drawing, p):
@@ -52,9 +45,10 @@ def build(drawing, p):
     result = BoardResult(sides=drawing.edges, tray=placeholder(), spacers=Part.makeCompound([]), contents=Part.makeCompound([]))
     _check(drawing, p, result)
     p = replace(p, shell=replace(p.shell, crowded=bool(drawing.board) or p.layout != ALONE))
-    builders = {STACKED: _stacked, ALONE: without_batteries.build, LYING: battery_case.build}
+    builders = {STACKED: _stacked, UPRIGHT: upright.build, ALONE: without_batteries.build, LYING: battery_case.build}
     p = builders.get(p.layout, board_beside.build)(drawing, p, result)
     result.below = p.below
+    result.stand = result.stand or App.Placement(V(0, 0, -p.below), App.Rotation())
     if not result.size:
         whole = enclosure.outside(result.room, result.shell)
         result.size = whole.wide, whole.high, enclosure.height(result.shell)
@@ -91,10 +85,15 @@ def _check(drawing, p, result):
     need_not_negative(
         Insert_hole=p.insert_hole, Insert_length=p.insert_length, Screw_length=p.screw_length, Spacer_diameter=p.spacer,
         Split_height=p.split, Case_length=p.length_total, Case_width=p.width_total, Case_height=p.height_total,
-        Holding_screw_diameter=p.holder, Screw_diameter=p.screw,
+        Holding_screw_diameter=p.holder, Screw_diameter=p.screw, Friction_squeeze=p.squeeze or 0.0,
         Nut_clearance=p.shell.nut_clearance,
     )
-    need(p.layout != STACKED or p.floor >= 2 * p.shell.layer - 1e-6, "Tray thickness must be at least two layers.")
+    need(p.trayless or p.floor >= 2 * p.shell.layer - 1e-6, "Tray thickness must be at least two layers.")
+    if p.layout == STACKED and p.in_one and not p.holder and not p.ribs_only:
+        need_positive(Snap_engagement=p.shell.engagement)
+    if p.layout == UPRIGHT:
+        need(drawing.board and not drawing.outline, "Only a case around a board, without an outline, can hold it upright.")
+        need(p.ribs_only, "An upright board has to be one unit with the tray, and only ribs can hold it.")
     if p.layout == TWO_LIDS:
         need(not drawing.outline, "With a separate battery lid the case is made of two boxes, so it cannot follow an outline.")
         need(board_beside.fits_beside_lid(p.shell), "There is no room for this closure between the two lids; choose another one.")
@@ -114,23 +113,16 @@ def _check(drawing, p, result):
 
 def _stacked(drawing, p, result):
     shell = p.shell
-    p = replace(p, cells=p.cells.within(shell, side=thin_wall(shell.nozzle), bottom=p.floor, floor=p.floor))
-    lay = Layout(p.cells, result.warnings)
-    fixings = [Fixing(hole, p) for hole in drawing.holes]
-    least = round_up(max((f.beneath + BESIDE_HEAD for f in fixings if f.beneath), default=0.0), 10)
-    if p.below < least - 1e-6:
-        what = "screws and nuts" if p.route == NUT_BELOW else "screw heads"
-        result.note_least("Board to bottom", p.below, least, f"for the {what} below the board")
-        p = replace(p, below=least)
-        fixings = [Fixing(hole, p) for hole in drawing.holes]
-    result.cells, result.layout, result.fixings = p.cells, lay, fixings
-
+    p = unit.prepare(drawing, p, result)
+    lay, fixings = result.layout, result.fixings
     sizes = tray_place.Sizes(p)
     place, result.ribs, held = _in_shape(drawing, p, sizes, lay, result) or _around_openings(
         lambda p: tray_place.choose(p, sizes, lay, fixings, drawing.board.BoundBox, result), p, result
     )
     if sizes.holder:
         result.holders = [sizes.holder.at(spot) for spot in held]
+    elif p.ribs_only:
+        result.grips = held
     else:
         result.fingers = held
     _note_position(p, place, result)
@@ -146,11 +138,13 @@ def _stacked(drawing, p, result):
     for_lid = base_and_lid(result.room, shell, split, high, p, result, limit=limit)
     adds, cuts = _in_base(p, sizes, result)
     result.base = finished(without(fused(result.base, adds), cuts), "base")
+    if p.ribs_only:
+        _keep_down(p, result)
     screws = fixings + result.holders
     result.tray = tray.build(p, sizes, lay, screws, result)
     result.contacts = battery_inside.needed(p.cells, lay)
-    _advise(p, drawing.board, place, result)
-    result.spacers = Part.makeCompound([_spacer(p, f) for f in fixings])
+    unit.advise(p, drawing.board, place, result)
+    result.spacers = Part.makeCompound(unit.spacers(p, fixings))
     result.contents = contents(p, drawing.board, battery_inside.contents(p.cells, lay), screws, result)
     if sizes.free and shell.hinged:
         _note_opening(result)
@@ -167,7 +161,7 @@ def _contents(p, sizes, board, result):
     for q in p.blocked:  # and openings, that screws must not be behind
         corner = q.inner - q.out * max(0.0, p.shell.side + BEHIND - q.deep)
         taken.append(Rect(*sorted((q.outer.x, corner.x)), *sorted((q.outer.y, corner.y))))
-    for spot in [*result.ribs, *result.fingers, *(h.spot for h in result.holders)]:
+    for spot in [*result.ribs, *result.fingers, *result.grips, *(h.spot for h in result.holders)]:
         wall, half = spot.wall, spot.width / 2 + 0.6
         a, b = wall.point(spot.middle - half, 0, 0), wall.point(spot.middle + half, sizes.across, 0)
         taken.append(Rect(min(a.x, b.x), max(a.x, b.x), min(a.y, b.y), max(a.y, b.y)))
@@ -234,17 +228,17 @@ def _heights(p, sizes, lay, result):
     shell, limit = p.shell, None
     floor = p.under + p.floor + result.raised
     walls = floor + lay.walls
-    result.levels = Levels(p.under, floor, walls)
+    result.levels = unit.Levels(p.under, floor, walls)
 
     split = max(sizes.usual, floor + lay.axis)
     if shell.slots or shell.slots_inside:
         split = max(split, walls + 0.2)  # as it opens, the lid's back tips inward
     if p.split and not shell.full_height:
         if p.split < sizes.least - 1e-6:
-            why = ", so that the base reaches up to the board" if p.below else ""
+            why = ", so that the base's ribs hold the tray" if p.ribs_only else ", so that the base reaches up to the board" if p.below else ""
             limit = sizes.least, why
         split = sizes.split
-    return split, max(floor + lay.ceiling, walls + 0.2), limit
+    return split, max(floor + lay.ceiling, walls + (unit.ABOVE if p.ribs_only else 0.2)), limit
 
 
 # --------------------------------------------------------------------------
@@ -254,7 +248,7 @@ def _heights(p, sizes, lay, result):
 
 def _in_base(p, sizes, result):
     """(ribs, ridges and posts to add to the base, holes to cut into them)"""
-    adds, cuts = [], []
+    adds, cuts = [_squeezing(p, spot, result.room) for spot in result.grips], []
     rim = result.shell.split_height if sizes.free else FAR  # what is higher stands beside the lid's wall
     for spot in result.ribs:
         half = spot.width / 2 + 0.1
@@ -304,6 +298,29 @@ def _ridge(p, sizes, spot, top):
     return ridge
 
 
+def _squeezing(p, spot, room):
+    """A ridge that presses on the tray's edge."""
+    wall, half = spot.wall, GRIP_WIDTH / 2
+    back = to_edge(wall.point(spot.middle, 0, 0), room) if wall.sag else 0.0  # of a curved wall behind its line
+    tip = p.shell.clearance + p.squeeze - back
+    return wall.prism(unit.squeezing(wall.root, tip, p.under - 0.3, p.under + p.floor + 0.2, -back), spot.middle - half, spot.middle + half)
+
+
+def _keep_down(p, result):
+    """Pads in the lid, just above the corners of the walls around the batteries."""
+    shell, low = result.shell, result.levels.walls + unit.ABOVE
+    unit.note_play(p, result, result.levels.walls)
+    if shell.sideways or shell.lidless or shell.total_height < low + 2 * shell.layer:
+        return
+    r, pads = result.layout.inside, []
+    wide = max(PAD_WIDTH, p.cells.side)
+    for x in (r.x0 + 1, r.x1 - 1 - PAD_LENGTH):
+        pads += [block(x, x + PAD_LENGTH, y, y + wide, low, shell.total_height + 0.2) for y in (r.y0 - wide, r.y1)]
+    edge = shell.parting + result.lip_height + unit.ABOVE  # what is lower goes into the base
+    space = filled(result.room, shell.side / 3, edge, FAR).fuse(filled(result.room, -shell.clearance, -FAR, edge + 1))
+    result.lid = finished(result.lid.fuse([turned(pad, App.Placement(V(result.turn.Base.x, result.turn.Base.y, 0), result.turn.Rotation)).common(space) for pad in pads]), "lid")
+
+
 def _holder_post(p, h, rim):
     """(the post at a wall for a screw that holds the tray, holes in it)"""
     front, top, x, y = h.off + h.half, p.under, h.hole.x, h.hole.y
@@ -322,45 +339,3 @@ def _note_opening(result):
     """Whether the hinged lid touches what is inside as it opens."""
     if touches_as_it_opens(result, result.lid, Part.makeCompound([result.tray, result.spacers, result.contents]), (3, 8, 15, 25, 40, 60)):
         result.warnings.append("The lid touches what is inside as it opens; a higher split, a larger case or another hinge side helps.")
-
-
-def _spacer(p, f):
-    """Between the board and the tray, around a screw."""
-    low = p.below + p.thickness
-    return cylinder(f.hole.x, f.hole.y, low, p.under, f.outer).cut(cylinder(f.hole.x, f.hole.y, low, p.under, f.inner))
-
-
-# --------------------------------------------------------------------------
-# Notes about what may not fit
-# --------------------------------------------------------------------------
-
-
-def _advise(p, board, place, result):
-    notes = [
-        _raised_note(p, place, result.raised),
-        *length_notes(p, result.fixings),
-        *edge_notes(p, board, result.fixings, result.room),
-        _tab_note(p, result),
-    ]
-    result.warnings += [note for note in notes if note]
-
-
-def _raised_note(p, place, raised):
-    if raised <= 0:
-        return None
-    f = place.culprit
-    text = f"The batteries are raised {raised:.1f} mm to make room for the {f.held} at {f.hole} below them."
-    over = 0.0 if f.down or p.route == THROUGH else f.tip - f.top
-    if over > 0.3:
-        shorter = [v for v in LENGTHS if v < f.length and v - f.least - p.thickness > 0]
-        if shorter:
-            above = shorter[-1] - f.least - p.thickness
-            text += f" Its screw ends {over:.1f} mm above it; with {above:.1f} mm from board to tray, {shorter[-1]} mm screws would do."
-    return Note(RAISED, text)
-
-
-def _tab_note(p, result):
-    below = p.cells.tab_length - result.layout.seat - (result.levels.floor - result.levels.tray)
-    if p.cells.tab_length > 0 and below + 1.0 > p.above:
-        return f"The solder tabs reach {below:.1f} mm below the tray and may touch the board."
-    return None

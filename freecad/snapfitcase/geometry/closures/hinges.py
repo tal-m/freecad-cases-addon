@@ -471,22 +471,25 @@ def axis_beyond(p, rim=0.0):
     return p.side + 5 * p.nozzle, -axis_depth(p)
 
 
-def room_to_turn(axis, depth, high):
-    """How far something this high above the lid's edge must be from the walls in front and at the back, for the lid to turn past it.
+def rooms_to_turn(axis, depth, high):
+    """How far something this high above the lid's edge must be from the wall with the hinge, and from the one opposite, for the lid to turn past it.
 
     axis: see axis_beyond(); depth: of the hollow"""
     if high <= 0:
-        return 0.0
+        return 0.0, 0.0
     out, level = axis
-    most = 0.0
+    near = far = 0.0
     for angle in np.radians(np.arange(1, 90)):
         cos, sin = math.cos(angle), math.sin(angle)
         for z in np.arange(0.0, high + 1.0, 0.5) - level:  # on the lid's inner walls, from its edge upward
             for x in (out, out + depth):
                 if x * sin + z * cos + level <= high:
                     now = x * cos - z * sin
-                    most = max(most, x - now if x > out else now - x)
-    return most
+                    if x > out:
+                        far = max(far, x - now)
+                    else:
+                        near = max(near, now - x)
+    return float(near), float(far)
 
 
 def swing(axis, points, face, rim, facing_out):

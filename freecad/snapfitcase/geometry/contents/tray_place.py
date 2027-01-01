@@ -11,6 +11,7 @@ from ..basics.outline import Rect
 from ..basics.snaps import length_for, strain
 from ..basics.solids import CaseError, thin_wall
 from ..closures import enclosure, hinges, rim_slots
+from . import unit
 from .board_parts import beside_board
 from .boards import Holder, Spot, Wall
 
@@ -22,8 +23,11 @@ RIB_WIDTHS = 8.0, 6.0, 4.0, 3.0  # the first that fits
 class Sizes:
     """What the ribs and spring fingers need at the edge of the case."""
 
+    pair = ""  # the walls that hold the tray, "x" for left and right or "y" for front and back; empty to choose
+    channel = 0.0  # depth of the channels in which the tray's edges run there, instead of ribs below it
+
     def __init__(self, p):
-        n, c, e = p.shell.nozzle, p.shell.clearance, p.shell.engagement
+        n, c, e = p.shell.nozzle, p.shell.clearance, p.shell.engagement or p.shell.nozzle  # zero if nothing snaps
         self.clear = c
         self.rib = max(1.6, 4 * n)  # how far the ribs stand out from the wall
         self.thick = thin_wall(n)  # of a finger
@@ -36,6 +40,8 @@ class Sizes:
         self._note_split(p)
         self.free = self.split < self.usual  # what is at the walls then stands free of the lid, above the base's rim
         self.hooked = self.free and p.in_one and not self.holder  # the ribs have hooks for the tray, instead of its fingers
+        # What there is at the walls besides the ribs, or "" for nothing
+        self.held_by = "holding screw" if self.holder else "friction ridge" if p.squeeze else "" if self.hooked or p.ribs_only else "snap"
         if self.free:
             self.rib = max(2.4, self.rib)
         if not p.in_one:
@@ -43,12 +49,14 @@ class Sizes:
         elif self.holder:
             self.zone = self.holder.off + self.holder.pocket + 0.1
             self.beside = max(self.rib, self.holder.off + self.holder.half)
+        elif p.ribs_only:
+            self.zone = c
         elif self.hooked:
             self._bend_ribs(p, e)
 
         # Between which heights there is something at the walls
         self.rib_heights = -1.0, (self.hook + c + e if self.hooked else p.under)
-        self.held_heights = (0.0 if self.free else p.under - 15, p.under) if self.holder else (p.under, self.ridge + 1)
+        self.held_heights = (0.0 if self.free else p.under - 15, p.under) if self.holder else (p.under - (p.squeeze is not None), self.ridge + 1)
 
         self.across = max(self.zone, self.beside)  # from the wall to behind what holds the tray
         self.held_widths = [2 * self.holder.half] if self.holder else [min(p.shell.tab_width, 12.0) if p.shell.tabbed else 12.0, 8.0, 6.0, 5.0]  # the first that fits
@@ -63,7 +71,9 @@ class Sizes:
         self.tooth = plate + self.height  # of a finger
         self.ridge = self.tooth + 0.3 + e + 0.1  # that it snaps below, on the base
         self.usual = self.ridge + c + e + 0.2 if p.in_one and not self.holder else plate + 0.2
-        self.least = min(self.usual, max(p.below + p.thickness, 2.0))
+        if p.ribs_only:
+            self.ridge = self.usual = plate + 0.3 + unit.LEAD * (c + p.squeeze)
+        self.least = self.usual if p.ribs_only else min(self.usual, max(p.below + p.thickness, 2.0))
         chosen = p.split and not p.shell.full_height
         self.split = max(self.least, p.split) if chosen else math.inf
 
@@ -86,8 +96,12 @@ class Sizes:
         above = high - self.split - p.shell.gasket
         if not self.free or not p.shell.hinged or above <= 0:
             return self.clear
-        rim = rim_slots.raised_wall(p.shell)[0] if p.shell.slots_inside else 0.0
-        return max(self.clear, hinges.room_to_turn(hinges.axis_beyond(p.shell, rim), depth, above) + 0.2)
+        return max(self.clear, *(room + 0.2 for room in hinges.rooms_to_turn(hinge_axis(p.shell), depth, above)))
+
+
+def hinge_axis(shell):
+    """As hinges.axis_beyond()."""
+    return hinges.axis_beyond(shell, rim_slots.raised_wall(shell)[0] if shell.slots_inside else 0.0)
 
 
 @dataclass
@@ -117,7 +131,7 @@ class Place:
 
 
 def choose(p, sizes, lay, fixings, outline, result):
-    """(Place, ribs, fingers or holding screws) with the smallest footprint and then the best rank.
+    """(Place, ribs, what else holds the tray) with the smallest footprint and then the best rank.
 
     outline: BoundBox of the board; the ribs and so on are Spots."""
     return _Search(p, sizes, lay, fixings, outline, result).run()
@@ -208,7 +222,9 @@ class _Search:
 
     def _for_spacers(self, k):
         """Room beside the board along X or Y, also for what is around its screws."""
-        return beside_board(self.sizes.clear, [f.widest - self._from_edge(f, k) for f in self.fixings])
+        channel = self.sizes.channel if "xy"[k] == self.sizes.pair else 0.0
+        reach = lambda f: max(f.widest, f.boss) if self.sizes.channel else f.widest
+        return channel + beside_board(self.sizes.clear, [reach(f) - self._from_edge(f, k) for f in self.fixings])
 
     def _from_edge(self, f, k):
         """How far a screw is from the board's edge along X or Y."""
@@ -235,6 +251,8 @@ class _Search:
 
     def _pairs(self, wide, high):
         """The walls that can have the ribs.  Those that stand free must not be where a hinged lid swings in."""
+        if self.sizes.pair:
+            return self.sizes.pair
         if not self.p.in_one:
             return "x"
         if self.sizes.free and self.p.shell.hinged:
@@ -330,15 +348,15 @@ def _needed_for(p, lay, f, x, y):
 
 
 def _edges(p, sizes, place, fixings):
-    """(ribs, fingers or holding screws), as Spots"""
+    """(ribs, and the places of what else holds the tray), as Spots"""
     ribs, held = [], []
-    if p.in_one:
+    if p.in_one and not sizes.channel:
         for side in ("Left", "Right") if place.pair == "x" else ("Front", "Back"):
             wall = Wall.of(side, place.inside)
             near = [(f, *wall.spot(f.hole)) for f in fixings]
             here = _ribs(p, sizes, side, wall, near)
             ribs += here
-            if not sizes.hooked:
+            if sizes.held_by:
                 held += _held(p, sizes, side, wall, near, here)
     return ribs, held
 
@@ -367,7 +385,7 @@ def _ribs(p, sizes, side, wall, near):
 
 
 def _held(p, sizes, side, wall, near, ribs):
-    """Snaps, or a holding screw, between the ribs and clear of the board's screws."""
+    """Snaps, friction ridges or a holding screw, between the ribs and clear of the board's screws."""
     taken = [(r.middle - r.width / 2 - 1, r.middle + r.width / 2 + 1) for r in ribs]
     taken += [(s - f.boss - 0.5, s + f.boss + 0.5) for f, s, off in near if off < sizes.across + f.boss]
     taken += [q for blocked in p.blocked for q in blocked.along(wall, *sizes.held_heights)]
@@ -376,7 +394,7 @@ def _held(p, sizes, side, wall, near, ribs):
         found = _free(wall.length, taken, width, count)
         if found:
             return [Spot(wall, s, width) for s in found]
-    raise CaseError(f"There is no room for a {'holding screw' if sizes.holder else 'snap'} of the tray at the {side.lower()} wall.")
+    raise CaseError(f"There is no room for a {sizes.held_by} of the tray at the {side.lower()} wall.")
 
 
 def _free(length, taken, width, count):

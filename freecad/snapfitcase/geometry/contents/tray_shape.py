@@ -32,7 +32,7 @@ ORDERS = 6  # ways to place the ribs that are tried with the fingers
 
 
 def choose(p, sizes, lay, fixings, hollow, middle, warnings, board=None):
-    """(Place, ribs, fingers or holding screws), or a CaseError if the batteries do not fit in the Outline of the hollow.
+    """(Place, ribs, what else holds the tray), or a CaseError if the batteries do not fit in the Outline of the hollow.
 
     middle: which places are measured from; board: its edge, if that may be too close to the walls for what holds the tray.
     If so, the tray is held as far as there is room, with a warning."""
@@ -83,7 +83,7 @@ class _Search:
             ribs = next(self._ribs(place))
         except NoRoom:
             ribs = []
-        what = "snaps" if not sizes.holder else "holding screws"
+        what = (sizes.held_by or "rib") + "s"
         beside_board = (self.post if ribs else sizes.rib) + sizes.clear
         self.warnings.append(
             f"There is not enough room around the board for the {what} of the tray, so "
@@ -144,16 +144,16 @@ class _Search:
     # At the walls
 
     def _held(self, place):
-        """(ribs, fingers or holding screws)"""
+        """(ribs, and what else holds the tray)"""
         if not self.p.in_one:
             return [], []
         for ribs in self._ribs(place):
-            if self.sizes.hooked:
+            if not self.sizes.held_by:
                 return ribs, []
             fingers = self._fingers(place, ribs)
             if fingers:
                 return ribs, fingers
-        raise NoRoom(f"There is no room for {'holding screws' if self.sizes.holder else 'snaps'} of the tray.")
+        raise NoRoom(f"There is no room for {self.sizes.held_by}s of the tray.")
 
     def _ribs(self, place):
         """The best few ways to have four, with the batteries between them: if possible, as mirror images of each other."""
@@ -210,7 +210,7 @@ class _Search:
     def post(self):
         """What the board has to pass where the tray is held: a post, or a ridge."""
         holder = self.sizes.holder
-        return holder.off + holder.half if holder else self.p.shell.engagement
+        return holder.off + holder.half if holder else self.p.squeeze or self.p.shell.engagement
 
     def _beside(self, places, place, deep):
         """At which of them the batteries leave this much room."""

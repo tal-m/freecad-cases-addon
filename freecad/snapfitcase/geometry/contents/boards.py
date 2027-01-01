@@ -22,9 +22,10 @@ POSTS = "From the tray into the case"
 THROUGH = "From below the case into the tray"
 NUT_BELOW = "From the tray, nut under the board"
 ROUTES = [UNIT, POSTS, THROUGH, NUT_BELOW]
+IN_ONE = (UNIT, NUT_BELOW)  # those that join board and tray to one unit
 ROOF = 1.2  # least plastic between the board and a nut or screw head in a post below it
-STACKED, ONE_LID, TWO_LIDS, ALONE, LYING = LAYOUTS = [
-    "Stacked", "Side by side, one lid", "Side by side, separate battery lid", "No batteries", "Batteries on the bottom"
+STACKED, UPRIGHT, ONE_LID, TWO_LIDS, ALONE, LYING = LAYOUTS = [
+    "Stacked", "Stacked, upright", "Side by side, one lid", "Side by side, separate battery lid", "No batteries", "Batteries on the bottom"
 ]
 SIDES = {"Left": V(-1, 0, 0), "Right": V(1, 0, 0), "Front": V(0, -1, 0), "Back": V(0, 1, 0)}
 
@@ -76,7 +77,8 @@ class BoardParams:
     least_tray: bool = False  # it is only around the batteries and screws, instead of filling the case
     route: str = UNIT  # of the board's screws
     nuts: bool = False  # instead of heat-set inserts
-    holder: float = 0.0  # diameter of screws that hold the unit in the case; zero for snaps
+    holder: float = 0.0  # diameter of screws that hold the unit in the case; zero for something else
+    squeeze: float = None  # if only ribs hold it: by how much they press on each side, zero for a loose fit; None for snaps or screws
     insert_hole: float = 0.0  # zero for the usual ones for the screw
     insert_length: float = 0.0
     screw: float = 0.0  # diameter, zero for the smallest that holds
@@ -89,8 +91,9 @@ class BoardParams:
     rotation: int = None  # of the tray, in degrees; None to choose rotation and position
     x: float = 0.0  # the tray's centre from the board's, if the rotation is given
     y: float = 0.0
-    # Side by side
     layout: str = STACKED
+    up: str = ""  # which of the board's SIDES is at the top if it stands upright; empty to choose one
+    # Side by side
     battery_side: str = ""  # of the board, one of SIDES; empty to choose one
     toward: bool = None  # whether the batteries point at the board; None to choose
 
@@ -112,7 +115,7 @@ class BoardParams:
     @property
     def trayless(self):
         """Whether there is no battery tray."""
-        return self.layout != STACKED
+        return self.layout not in (STACKED, UPRIGHT)
 
     @property
     def foot(self):
@@ -122,7 +125,12 @@ class BoardParams:
     @property
     def in_one(self):
         """Whether board and tray are one unit, instead of being screwed to the base together."""
-        return self.route in (UNIT, NUT_BELOW)
+        return self.route in IN_ONE
+
+    @property
+    def ribs_only(self):
+        """Whether the unit has neither snaps nor screws, so that the lid has to keep it down."""
+        return self.in_one and self.squeeze is not None
 
     @property
     def under(self):
@@ -139,6 +147,8 @@ class BoardResult(Result):
     size: tuple = ()  # of the walls, without what stands out for the closure
     whole: tuple = ()  # with all that stands out
     below: float = 0.0  # from the board to the floor
+    stand: object = None  # Placement of the case in the drawing's frame
+    unit: object = None  # if that stands upright: the BoardResult of board and tray, as they would lie
     battery_lid: Part.Shape = field(default_factory=placeholder)  # and how it moves, as for the lid
     battery_lid_motion: object = field(default_factory=App.Placement)
     battery_lid_angle: float = 0.0
@@ -155,6 +165,7 @@ class BoardResult(Result):
     fixings: list = field(default_factory=list)
     levels: object = None
     fingers: list = field(default_factory=list)  # Spots
+    grips: list = field(default_factory=list)  # Spots of ridges that squeeze the tray
     ribs: list = field(default_factory=list)  # Spots
     holders: list = field(default_factory=list)
     turn: object = field(default_factory=App.Placement)  # from the batteries' frame

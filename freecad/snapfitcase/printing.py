@@ -62,7 +62,7 @@ def pieces(case):
         found.append(Piece(_name(body, usual), _lying(shape, proxy.bed_side(case, part)), count, part == "Gasket"))
     for part, name in proxy.LOOSE.items():
         solids = getattr(case, part + "Shape").Solids
-        found += [Piece(f"{name} {i}", _lying(solid, DOWN)) for i, solid in enumerate(solids, 1)]
+        found += [Piece(f"{name} {i}", _lying(solid, proxy.bed_side(case, part))) for i, solid in enumerate(solids, 1)]
     for feature in wall_features.loose_parts(doc):
         source = feature.Source
         if feature.InUse and source.Case == case:

@@ -98,12 +98,12 @@ def styles():
 
 
 def by_layout():
-    ways = [dict(Layout=boards.STACKED), dict(Layout=boards.ONE_LID), dict(Layout=boards.ALONE)]
+    ways = [dict(Layout=boards.STACKED), dict(Layout=boards.UPRIGHT), dict(Layout=boards.ONE_LID), dict(Layout=boards.ALONE)]
     ways += [dict(Layout=boards.TWO_LIDS, BatteryLidType=kind) for kind in sketch_case.BATTERY_LIDS]
     for values in some(ways):
         doc, case = new_case("Board", holes=True, **values)
         found, _notes = printing.pieces(case)
-        expect(("Battery tray" in names(found) or "Tray" in names(found)) == (case.Layout == boards.STACKED), f"{values}: {names(found)}")
+        expect(("Battery tray" in names(found) or "Tray" in names(found)) == (case.Layout in (boards.STACKED, boards.UPRIGHT)), f"{values}: {names(found)}")
         expect(sum(n.startswith("Spacer") for n in names(found)) == len(case.SpacersShape.Solids), "all spacers")
         expect(("Battery lid" in names(found)) == (case.Layout == boards.TWO_LIDS), "the battery lid")
         well_laid(found, " ".join(values.values()))

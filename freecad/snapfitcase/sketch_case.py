@@ -5,7 +5,6 @@ There may be batteries in the others as well, above or beside the board."""
 
 from dataclasses import replace
 
-import FreeCAD as App
 import Part
 
 from . import assembly, faces, joints, naming, parameters, preferences, source
@@ -21,17 +20,26 @@ from .geometry.closures.kinds import (
 )
 from .geometry.contents import board_shape, sketch_case
 from .geometry.contents.batteries import BatteryParams
-from .geometry.contents.boards import ALONE, LAYOUTS, LYING, NUT_BELOW, ONE_LID, ROUTES, STACKED, TWO_LIDS, UNIT, Blocked, BoardParams, Drawing, Hole
+from .geometry.contents.boards import (
+    ALONE, IN_ONE, LAYOUTS, LYING, NUT_BELOW, ONE_LID, ROUTES, STACKED, TWO_LIDS, UPRIGHT, Blocked, BoardParams, Drawing, Hole,
+)
 from .geometry.on_walls.site import is_circle
 from .parameters import DISTANCE, FASTENERS, HIDDEN, INSERTS, NUTS, NUT_CLEARANCE, PRINTING, READ_ONLY, WALLS, Parameter, insert_sizes
 
 GROUP = "Sketches"
-HELD_BY_SNAPS, HELD_BY_SCREWS = HOLDING = ["Snaps", "Screws"]
+HELD_BY_SNAPS, HELD_BY_SCREWS, LOOSE, FRICTION = HOLDING = ["Snaps", "Screws", "Ribs, loose", "Ribs, friction"]
 AUTOMATIC, MANUAL = PLACING = ["Automatic", "Manual"]
 FILLS, LEAST = TRAY_SIZES = ["Fills the case", "As small as possible"]
 ON_LID, ON_BASE = STANDS = ["Lid (batteries below)", "Base (board below)"]
 IN_BASE, IN_LID = MOUNTS = ["Base", "Lid"]
 ANY = "Automatic"
+# The choices of a parameter that depend on the layout: {name: (all, {layout: those that it has})}.  The first is then chosen if the chosen one is missing.
+UNTABBED = [CHANNELS, UNWIRED]  # without a tray there is nothing for the tabs to go through
+FITTING = {
+    "Connections": (CONNECTIONS, {ONE_LID: UNTABBED, TWO_LIDS: UNTABBED}),
+    "BoardScrews": (ROUTES, {UPRIGHT: list(IN_ONE)}),
+    "TrayHeldBy": (HOLDING, {UPRIGHT: [LOOSE, FRICTION]}),
+}
 ALONG, TOWARD = "Along the board", "Toward the board"
 # The others would need the side where the board is, or could not be opened beside the main lid.
 BATTERY_LIDS = [*SLIDING, *(c for c in CLOSURES if c not in (SNAP, CLIPS, LATCHES, COVER, *SLIDING, *LIDLESS))]
@@ -41,6 +49,7 @@ LAYOUT = [
     Parameter(
         "Layout", KIND, LAYOUTS, "Layout",
         "Stacked: the batteries are in a tray above the board, for the smallest footprint. "
+        "Stacked, upright: board and tray slide together into a deep base, and come out to change the batteries. The opening is small and near the top. "
         "Side by side: they are next to the board, for a flat case without a tray. "
         "With a separate battery lid the board stays covered while you change batteries. "
         "No batteries: an empty case, or only the board, on posts in the base or the lid. "
@@ -55,6 +64,10 @@ LAYOUT = [
         "StandsOn", KIND, STANDS, "Stands on",
         "Which way up a stacked case is used. On its lid the batteries are at the bottom, and latches turn on the base, so that "
         "they are opened from below as well. Draw latches always have their lever on the base, unless they are turned over. It is printed the same way",
+    ),
+    Parameter(
+        "UpperEnd", KIND, [ANY, "Right", "Left", "Back", "Front"], "Upper end",
+        "Which side of the board, as seen in its sketch, is at the top of an upright case. Automatic: one of the short sides",
     ),
     Parameter(
         "BatterySide", KIND, [ANY, "Right", "Left", "Back", "Front"], "Batteries at the",
@@ -100,7 +113,11 @@ TRAY = [
     Parameter(
         "TrayHeldBy", "Tray", HOLDING, "Held in the case by",
         "What holds the unit of board and tray in the case: spring fingers, or two screws from above into posts at the walls, "
-        "which can make the case a little larger",
+        "which can make the case a little larger. Or only ribs, with the lid to keep it down: loose, to just lift it out, "
+        "or with ridges that squeeze the tray, so that it does not rattle",
+    ),
+    Parameter(
+        "TraySqueeze", "Tray", 0.15, "Squeeze per side", "How far the friction ridges reach into the tray's edge; more for a tighter fit"
     ),
     Parameter(
         "HoldingScrewDiameter", "Tray", 2.0, "Holding screw diameter", "Nominal diameter of the screws that hold the tray in the case"
@@ -171,7 +188,8 @@ class SketchCase(CellCase, ShellCase):
         ),
         Parameter("SplitHeight", "Case", 0.0, "Split height (0 = automatic)",
                   "Height of the base's rim above the inside of the bottom. "
-                  "In a stacked case it can be as low as the board, and hooks on the base then hold the tray"),
+                  "In a stacked case it can be as low as the board, and hooks on the base then hold the tray. "
+                  "In an upright one, board and tray stand 15 mm out of the base if this is 0"),
         *WALLS,
         *BOARD,
         *TRAY,
@@ -210,15 +228,17 @@ class SketchCase(CellCase, ShellCase):
         add("App::PropertyPlacement", "Frame", "Case", "Where the case stands. With a sketch it follows from that")
         for name in (face + "Plane" for face in faces.PLACES):
             add("App::PropertyPlacement", name, "Internal", "", HIDDEN)
-        add("App::PropertyString", "UsualConnections", "Internal", "The connections to go back to after a layout that does not have them", HIDDEN)
+        for name in FITTING:
+            add("App::PropertyString", "Usual" + name, "Internal", "The choice to go back to after a layout that does not have it", HIDDEN)
         add("App::PropertyVectorList", "KeepClear", "Internal", "Where the openings need room at the walls, see arrange.py", HIDDEN)
         add("App::PropertyStringList", "Unsuitable", "Internal", "Choices that the shape of the case has no sides for", HIDDEN)
 
     def unsuitable(self, obj):
         found = set(obj.Unsuitable)
         if obj.Board:
-            found.add(LYING)
+            found |= {LYING, *((UPRIGHT,) if obj.Outline else ())}
         else:
+            found.add(UPRIGHT)
             found |= {ONE_LID, TWO_LIDS} if obj.Outline else {STACKED, ALONE, ONE_LID, TWO_LIDS}
         if obj.Outline or obj.Layout != LYING:
             found.add(CURVED)
@@ -235,10 +255,16 @@ class SketchCase(CellCase, ShellCase):
 
     def uses(self, obj, part):
         if part == "Tray":
-            return obj.Layout == STACKED
+            return obj.Layout in (STACKED, UPRIGHT)
         if part == "BatteryLid":
             return obj.Layout == TWO_LIDS
         return super().uses(obj, part)
+
+    def above(self, obj):
+        return V(0, 1, 0) if obj.Layout == UPRIGHT else super().above(obj)
+
+    def bed_side(self, obj, part):
+        return self.above(obj) * -1 if part in ("Tray", "Spacers") else super().bed_side(obj, part)  # these lie as they would in a flat case
 
     def board(self, obj):
         return obj.ContentsShape.Solids[0] if obj.Board else None
@@ -259,23 +285,26 @@ class SketchCase(CellCase, ShellCase):
         if name == "Board" and obj.Board and obj.Layout == LYING:
             obj.Layout = STACKED
         elif name == "Layout":
-            self.fit_connections(obj)
+            self.fit_choices(obj)
 
     def onDocumentRestored(self, obj):
         super().onDocumentRestored(obj)
-        self.fit_connections(obj)  # that has brought back all of the choices
+        self.fit_choices(obj)  # that has brought back all of the choices
 
-    def fit_connections(self, obj):
-        """Offer only those that the layout can have: without a tray there is nothing for the tabs to go through."""
-        now, before = obj.Connections, obj.UsualConnections
-        choices = CONNECTIONS[1:] if obj.Layout in (ONE_LID, TWO_LIDS) else CONNECTIONS
-        obj.Connections = choices
-        if now not in choices:
-            obj.Connections, obj.UsualConnections = CHANNELS, now
-        elif before in choices and now == CHANNELS:  # as it was before a layout that had no such choice
-            obj.Connections, obj.UsualConnections = before, ""
-        else:
-            obj.Connections = now
+    def fit_choices(self, obj):
+        """Offer only what the layout can have."""
+        for name, (every, limited) in FITTING.items():
+            now, before, usual = getattr(obj, name), getattr(obj, "Usual" + name), "Usual" + name
+            choices = limited.get(obj.Layout, every)
+            setattr(obj, name, choices)
+            if now not in choices:
+                setattr(obj, name, choices[0])
+                setattr(obj, usual, now)
+            elif before in choices and now in [fewer[0] for fewer in limited.values()]:  # as it was before a layout that had no such choice
+                setattr(obj, name, before)
+                setattr(obj, usual, "")
+            else:
+                setattr(obj, name, now)
 
     def has_channels(self, obj):
         """Whether wires run inside to the board."""
@@ -283,10 +312,10 @@ class SketchCase(CellCase, ShellCase):
 
     def shown(self, obj):
         board, alone, lying = bool(obj.Board), obj.Layout == ALONE, obj.Layout == LYING
-        stacked, two_lids = obj.Layout == STACKED, obj.Layout == TWO_LIDS
+        stacked, two_lids = self.uses(obj, "Tray"), obj.Layout == TWO_LIDS
         nut_below = board and stacked and obj.BoardScrews == NUT_BELOW
-        in_one = stacked and (not board or obj.BoardScrews in (UNIT, NUT_BELOW))
-        held = in_one and obj.TrayHeldBy == HELD_BY_SCREWS
+        in_one = stacked and (not board or obj.BoardScrews in IN_ONE)
+        held, snapped = (in_one and obj.TrayHeldBy == way for way in (HELD_BY_SCREWS, HELD_BY_SNAPS))
         lid, cell = ShellCase.shown(self, obj), CellCase.shown(self, obj)
         main_hinge, manual = self.hinged(obj), obj.TrayPlacing == MANUAL
         any_hinge = main_hinge or two_lids and self.hinged(obj, "BatteryLid")
@@ -299,14 +328,16 @@ class SketchCase(CellCase, ShellCase):
             "SplitHeight": lid["SplitHeight"] and not lying,
             "BoardFixedTo": alone and board,
             **dict.fromkeys(("Batteries", "Contacts"), not alone),
-            "StandsOn": stacked and obj.Closure == LATCHES and obj.LatchStyle != DRAW,
+            "StandsOn": obj.Layout == STACKED and obj.Closure == LATCHES and obj.LatchStyle != DRAW,
             **dict.fromkeys(("BatterySide", "BatteriesRun"), obj.Layout in (ONE_LID, TWO_LIDS)),
+            "UpperEnd": obj.Layout == UPRIGHT,
+            "TraySize": obj.Layout == STACKED,
             "BatteryLidType": two_lids,
             HINGE: any_hinge,  # for the hinge style
             **dict.fromkeys(PIVOT_PARAMETERS, pivots),
             "HingeSide": main_hinge,
             "TopThickness": lid["TopThickness"] or two_lids,
-            "SnapEngagement": lid["SnapEngagement"] or stacked or two_lids,
+            "SnapEngagement": lid["SnapEngagement"] or snapped or two_lids,
             **{name: lid[name] or two_lids for name in ("TabWidth", "TabSpacing")},
             "NutClearance": pivots or self.screwed(obj) and obj.LidScrewInto == NUTS or board and obj.FastenWith == NUTS and not nut_below,
             "LidScrewPlaces": lid["LidScrewPlaces"] or two_lids and obj.BatteryLidType in PLACED,
@@ -321,6 +352,7 @@ class SketchCase(CellCase, ShellCase):
             "FastenWith": board and not nut_below,
             "TrayHeldBy": in_one,
             "HoldingScrewDiameter": held,
+            "TraySqueeze": in_one and obj.TrayHeldBy == FRICTION,
             **dict.fromkeys(("InsertHole", "InsertLength"), held or board and obj.FastenWith == INSERTS and not nut_below),
             **dict.fromkeys(("TrayRotation", "TrayX", "TrayY"), manual),
         }
@@ -355,10 +387,12 @@ class SketchCase(CellCase, ShellCase):
             ),
             nuts=obj.FastenWith == NUTS,
             holder=obj.HoldingScrewDiameter.Value if shown["HoldingScrewDiameter"] else 0.0,
+            squeeze={LOOSE: 0.0, FRICTION: obj.TraySqueeze.Value}.get(obj.TrayHeldBy),
             rotation=int(obj.TrayRotation) if shown["TrayRotation"] else None,
             least_tray=obj.TraySize == LEAST,
             layout=obj.Layout,
             on_lid=obj.BoardFixedTo == IN_LID,
+            up="" if obj.UpperEnd == ANY else obj.UpperEnd,
             battery_side="" if obj.BatterySide == ANY else obj.BatterySide,
             blocked=tuple(Blocked(*obj.KeepClear[i : i + 3]) for i in range(0, len(obj.KeepClear), 3)),
             toward=None if obj.BatteriesRun == ANY else obj.BatteriesRun == TOWARD,
@@ -420,8 +454,7 @@ class SketchCase(CellCase, ShellCase):
         if obj.Closure == INSIDE_SNAP and rim_snaps.breaks_on_slots(result.shell, result.depth):
             parameters.put(obj, "Unsuitable", [*obj.Unsuitable, SLOTS_INSIDE])
         if frame:  # otherwise the user can move it
-            # The sketch is on the side of the board that faces the bottom.
-            obj.Frame = frame * App.Placement(V(0, 0, -result.below), App.Rotation())
+            obj.Frame = frame * result.stand  # the sketch is on the side of the board that faces the bottom, or the front if it is upright
         x, y = result.offset
         beside = f"{result.battery_side} of the board, " if result.battery_side else ""
         obj.TrayAt = "" if params.layout == ALONE or not frame else beside + f"{result.rotation:g} degrees, X {x:.2f} mm, Y {y:.2f} mm"

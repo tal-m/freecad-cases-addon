@@ -1112,6 +1112,81 @@ def alone():
     expect(doc.Tray.Tip.InUse and case.Contacts and doc.Spacers.Shape.Solids, "and back to a tray")
 
 
+def upright():
+    """Board and batteries that only ribs hold, flat and standing"""
+    doc = App.newDocument("Upright")
+    sk = board_sketch(doc, 50, 70)
+    doc.recompute()
+    case = plain_case(doc, sk)
+    arrange.update(doc)
+    marks = []
+
+    def become(**values):
+        for name, value in values.items():
+            setattr(case, name, value)
+        arrange.update(doc)
+        lost = [f"{o.Name}: {o.getStatusString()}" for o in doc.Objects if not o.isValid()]
+        lost += [q.Label for first, q, _pad in marks if named(first.Shape, q.Label.split("#")[0].removeprefix("On ")) != q.AttachmentSupport[0][1][0]]
+        expect(not lost, f"{values}: {lost or ''} {case.Size} {case.Notes}")
+        expect(doc.CaseAssembly.solve() == 0 and all(b.Placement.isSame(case.Frame, 1e-6) for b in (doc.Base, doc.Lid, doc.Tray)), "  joints agree")
+        board = doc.Contents.Shape.Solids[0].BoundBox
+        expect(near(board.ZMin, 0) and near(board.ZMax, 1.6) and near(board.XMin, sk.Shape.BoundBox.XMin), f"  the board is on the sketch: {board}")
+
+    usual = case.TrayHeldBy
+    marks.append(build_on(doc.Tray, "Plate"))
+    become(TrayHeldBy=sketch_case.LOOSE)
+    expect(not case.Proxy.shown(case)["TraySqueeze"], "no squeeze to choose")
+    loose = doc.Base.Shape.Volume
+    become(TrayHeldBy=sketch_case.FRICTION)
+    expect(case.Proxy.shown(case)["TraySqueeze"] and doc.Base.Shape.Volume > loose + 1 and any(n.startswith("Grip1") for n in doc.Base.Shape.ElementMap), f"ridges, with names: {doc.Base.Shape.Volume - loose:.1f}, {[n for n in doc.Base.Shape.ElementMap if 'Grip' in n][:4]}")
+    case.TrayHeldBy, case.BoardScrews = usual, boards.POSTS
+    arrange.update(doc)
+    become(Layout=boards.UPRIGHT)
+    offered = lambda name: case.getEnumerationsOfProperty(name)
+    expect(offered("TrayHeldBy") == [sketch_case.LOOSE, sketch_case.FRICTION] and offered("BoardScrews") == [boards.UNIT, boards.NUT_BELOW], "only what can hold it upright")
+    shown = case.Proxy.shown(case)
+    expect(shown["UpperEnd"] and shown["Tray"] and not shown["TraySize"] and not shown["StandsOn"], "its settings are shown")
+    size = [float(v) for v in case.WallsSize.removesuffix(" mm").split(" x ")]
+    expect(size[2] > 70 > max(size[:2]), f"it stands: {size}")
+    ports = {}
+    for side, line_there in (("Front", "Board_g1"), ("Right", "BoardUpper")):
+        ports[side] = presets.create(doc.getObject(side + "Plane"), "", "USB-C socket")
+        arrange.update(doc)
+        seen = doc.getObject(side + "Outline").LineNames
+        expect(ports[side].isValid() and not ports[side].Notes and line_there in seen, f"an opening in the {side}: {ports[side].Notes} {seen}")
+    box = ports["Right"].Sketch.Shape.BoundBox
+    expect(box.YMax < 0.5 and box.ZLength > 2 * box.YLength, f"the socket is turned to the board: {box}")
+    for side in ports:
+        offset = ports[side].Sketch.AttachmentOffset.Base
+        presets.place(ports[side].Sketch, -offset.x if side == "Front" else offset.x, -offset.y)
+    become(UpperEnd="Front")
+    expect(not any(q.Notes for q in ports.values()), f"the openings moved along {[q.Notes for q in ports.values()]}")
+    marks += [build_on(doc.Base, "Inner_Front"), build_on(doc.Lid, "Ceiling")]
+    become(TrayHeldBy=sketch_case.FRICTION, Closure=kinds.LATCHES, GasketThickness=2)
+    become(BatteryCount=3, NozzleDiameter=0.6, LayerHeight=0.3)
+    found, notes = printing.pieces(case)
+    tray = next(q for q in found if "ray" in q.name).shape.optimalBoundingBox(False)
+    expect(tray.ZLength < min(tray.XLength, tray.YLength) and not notes, f"the tray is printed lying: {tray}")
+
+    path = os.path.join(tempfile.mkdtemp(), "upright.FCStd")
+    doc.saveAs(path)
+    App.closeDocument(doc.Name)
+    doc = App.openDocument(path)
+    case, marks = doc.SketchCase, []
+    sk = case.Board[0]
+    expect(case.getEnumerationsOfProperty("TrayHeldBy") == [sketch_case.LOOSE, sketch_case.FRICTION], "the choices after reopening")
+    become(BoardThickness=1.6, BatteryCount=2)
+    case.TrayHeldBy = sketch_case.LOOSE
+    for name in ("FrontPlane", "RightPlane"):  # the openings would be beside a flat case
+        for sketch in [o for o in doc.getObject(name).InList if o.TypeId == "Sketcher::SketchObject"]:
+            sketch.AttachmentOffset = App.Placement(V(25, 2), App.Rotation())
+    become(Layout=boards.STACKED)
+    expect((case.TrayHeldBy, case.BoardScrews) == (usual, boards.POSTS), f"and back to what was chosen: {case.TrayHeldBy}, {case.BoardScrews}")
+    case.Layout, case.Outline = boards.UPRIGHT, rectangle(doc, 120, 120)
+    arrange.update(doc)
+    expect(not case.isValid() and "without an outline" in case.getStatusString() and boards.UPRIGHT in case.Proxy.unsuitable(case), f"refused: {case.getStatusString()}")
+
+
 def shaped():
     """Boards that are not upright rectangles"""
     doc = App.newDocument("Shaped")
@@ -2115,4 +2190,4 @@ def face_at(obj, normal, wanted):
 
 
 if started(__file__):
-    run_parts({"basics": basics, "closures": clips_and_screws, "latches": latches, "notes": notes, "keys": panel_keys, "springs": springs, "shared": shared_closures, "names": names, "battery_names": battery_names, "recovery": recovery, "older_file": older_file, "usual": usual_closure, "sources": sources, "batteries": battery_cases, "battery_sketches": battery_sketches, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "alone": alone, "shaped": shaped, "openings": cut_open, "openings_others": cut_others, "held": held_down, "plugged": plugged, "flat_plugged": flat_plugged, "antenna": antenna_jig, "holders": held_components, "crowded": crowded, "presets": ready_made, "components": every_component, "library": own_components, "covers": rain_covers, "edges": edged, "notched": notched, "limits": limits})
+    run_parts({"basics": basics, "closures": clips_and_screws, "latches": latches, "notes": notes, "keys": panel_keys, "springs": springs, "shared": shared_closures, "names": names, "battery_names": battery_names, "recovery": recovery, "older_file": older_file, "usual": usual_closure, "sources": sources, "batteries": battery_cases, "battery_sketches": battery_sketches, "boards": board_cases, "fastened": fastened, "inside": inside, "defaults": own_defaults, "beside": beside, "alone": alone, "upright": upright, "shaped": shaped, "openings": cut_open, "openings_others": cut_others, "held": held_down, "plugged": plugged, "flat_plugged": flat_plugged, "antenna": antenna_jig, "holders": held_components, "crowded": crowded, "presets": ready_made, "components": every_component, "library": own_components, "covers": rain_covers, "edges": edged, "notched": notched, "limits": limits})

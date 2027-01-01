@@ -228,7 +228,7 @@ def for_sketch_case(result, p):
     else:
         posts = [_post(f, f.post, p.below + 0.1) for f in result.fixings if f.post]
     posts += [_post(h, max(h.off, h.half), result.levels.tray + 0.1) for h in result.holders]
-    more = posts + ribs + fingers
+    more = posts + ribs + fingers + _at_wall("Grip", result.grips)
     if p.trayless and result.layout:
         more += _in_cells(result.cells, result.layout, result.turn, 99) + _beside(result)
     if result.shape:
@@ -236,7 +236,7 @@ def for_sketch_case(result, p):
     else:
         ring, sides = result.inside.outline(), _sides(result.inside)
     maps = for_enclosure(result, result.shell, ring, sides, more)
-    maps["tray"] = alone(result.tray) if p.trayless else _for_tray(result, p, fingers)
+    maps["tray"] = alone(result.tray) if p.trayless else _for_tray(result.unit or result, p, fingers)
     box = result.battery_box
     maps["battery_lid"] = for_enclosure(box, box.shell, box.inside.outline(), _sides(box.inside))["lid"] if box else alone(result.battery_lid)
     return maps

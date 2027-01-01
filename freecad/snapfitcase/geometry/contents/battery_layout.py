@@ -35,8 +35,10 @@ def _check(p):
         Battery_diameter=p.diameter, Battery_length=p.length, Contact_width=p.plate_width, Double_contact_width=p.double_width,
         Contact_height=p.plate_height, Contact_thickness=p.plate_thickness, Dimple_height=p.dimple, Metal_thickness=p.metal,
         Contact_tab_width=p.tab, Spring_diameter=p.spring_width, Dimple_base_diameter=p.dimple_base, Fitted_spring_length=p.fitted,
-        Nozzle_diameter=p.nozzle, Layer_height=p.layer, Snap_engagement=p.engagement,
+        Nozzle_diameter=p.nozzle, Layer_height=p.layer,
     )
+    if p.curved:
+        need_positive(Snap_engagement=p.engagement)
     need_not_negative(
         Divider_height=p.divider, Wire_diameter=p.wire, Wire_hole=p.wire_hole, Nub_height=p.nub, Contact_tab_length=p.tab_length,
     )

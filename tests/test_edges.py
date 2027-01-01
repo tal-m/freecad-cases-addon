@@ -130,6 +130,7 @@ BOARDS = {
     "alone": (test_board.board(70, 50, 3.5), dict(lip=1.2, **test_board.FLUSH), dict(layout=boards.ALONE)),
     "alone_ell": (test_board.ELL, dict(lip=1.2), dict(layout=boards.ALONE, on_lid=True)),
     "one": (test_board.board(70, 50, 3.5), dict(gasket=1.6), dict(layout=boards.ONE_LID)),
+    "upright": (test_board.board(50, 70, 3.5), dict(gasket=1.6, **test_board.HOOKS), dict(layout=boards.UPRIGHT, squeeze=0.15)),
     "two": (test_board.board(70, 50, 3.5), dict(**test_board.HOOKS), dict(layout=boards.TWO_LIDS)),
 }
 

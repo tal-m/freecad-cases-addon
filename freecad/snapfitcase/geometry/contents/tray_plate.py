@@ -57,6 +57,7 @@ def build(p, sizes, lay, screws, result, whole, low, high):
     if p.in_one:
         held = [(spot, max(DEEP, sizes.rib + 0.5 if sizes.hooked else 0.0)) for spot in result.ribs]
         held += [(spot, max(DEEP, sizes.zone)) for spot in result.fingers]
+        held += [(spot, DEEP) for spot in result.grips]
         held += [(h.spot, h.off + h.half) for h in result.holders]
         arms = [_arm(middle, *_patch(spot, deep)) for spot, deep in held]
         blocked = [q for q in p.blocked if q.overlaps(low, high)]

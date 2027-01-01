@@ -138,6 +138,10 @@ class Printable(Proxy):
         """The circuit board in it, or None."""
         return None
 
+    def above(self, obj):
+        """The direction from a board's lower side to its upper side, in the case's own frame."""
+        return UP
+
     def bed_side(self, obj, part):
         """The direction, in the part's own frame, of the side that is on the printer's bed."""
         return UP if part in self.LIDS else DOWN

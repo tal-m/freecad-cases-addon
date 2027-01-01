@@ -25,8 +25,8 @@ contents: the case itself, by what is in it
 - batteries (sizes and parameters), battery_layout (where everything is), battery_inside (rails, dividers and wires)
 - boards (parameters and screws), board_shape (the hollow), board_parts (posts, hardware and notes),
   board_faces (planes and lines to measure from), heights (of the split and the lid)
-- the batteries are in a tray (tray_place, tray_shape, tray_plate, tray), or beside the board (board_beside),
-  or there are none (without_batteries)
+- the batteries are in a tray (tray_place, tray_shape, tray_plate, tray, and unit: what it shares with the board below),
+  which can also stand (upright), or beside the board (board_beside), or there are none (without_batteries)
 
 on_walls: what is on the walls of a finished case
 - walls: the wall itself, and what can stand on it with a slope below

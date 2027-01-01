@@ -54,6 +54,7 @@ ELL = polygon([(0, 0), (100, 0), (100, 45), (45, 45), (45, 90), (0, 90)], [(4, 4
 SLIM = polygon([(0, 0), (90, 0), (90, 25), (25, 25), (25, 70), (0, 70)], [(4, 4), (86, 4), (4, 66), (86, 21), (21, 66)])
 SKEW = polygon([(0, 0), (90, 0), (110, 60), (20, 60)], [(8, 5), (84, 5), (102, 55), (26, 55)])
 LEAST = dict(least_tray=True)
+LOOSE, GRIP = dict(squeeze=0.0), dict(squeeze=0.15)
 DRAW = dict(latch=kinds.DRAW, latch_on_base=True, **HOOKS)
 
 
@@ -73,6 +74,17 @@ def shell(**kw):
 VARIANTS = {
     "usual": (board(70, 50, 3.5), "AA", 2, {}, {}),
     "usual_nuts": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6), dict(nuts=True)),
+    "ribs": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, hinge=kinds.SLOTS, **HOOKS), LOOSE),
+    "ribs_grip": (board(70, 50, 3.5), "AA", 2, {}, GRIP),
+    "ribs_n06": (board(80, 60, 4), "AA", 2, dict(hinge=kinds.SLOTS, latch=kinds.FLAT, **N06, **HOOKS), dict(height_total=50.0, **GRIP)),
+    "ribs_least": (board(90, 70, 4), "AA", 2, dict(hinge=kinds.SLOTS_INSIDE, **HOOKS), dict(height_total=48.0, **LEAST, **GRIP)),
+    "ribs_shape": (ELL, "AA", 2, SCREWS, GRIP),
+    "ribs_shape_loose": (round_board(45), "AA", 2, {}, dict(**LEAST, **LOOSE)),
+    "ribs_round": (round_board(45), "AA", 2, dict(closure=kinds.CLIPS), GRIP),
+    "ribs_slide": (board(70, 50, 3.5), "AA", 2, dict(closure=kinds.SLIDE_SNAP), dict(height_total=50.0, **GRIP)),
+    "ribs_cover": (board(70, 50, 3.5), "AA", 2, dict(closure=kinds.COVER), dict(height_total=50.0, **LOOSE)),
+    "ribs_open": (board(70, 50, 3.5), "AA", 2, dict(closure=kinds.OPEN), dict(route=bo.NUT_BELOW, **GRIP)),
+    "ribs_split": (board(70, 50, 3.5), "AA", 2, {}, dict(split=12.0, **LOOSE)),
     "hooks": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, **HOOKS), {}),
     "hooks_down": (board(70, 50, 3.5), "AA", 2, dict(gasket=1.6, latch_on_base=True, latch=kinds.FLAT, **HOOKS), {}),
     "pins_down": (board(70, 50, 3.0), "AA", 2, dict(latch_on_base=True, hinge=kinds.PINS, latch=kinds.FLAT, count=2, **HOOKS), {}),
@@ -325,17 +337,22 @@ def check(name, spec):
     for i, (a, s) in enumerate(unit):
         for b, q in (("base", r.base), ("lid", r.lid), *unit[i + 1 :]):
             v = common(s, q)
-            expect(v < 0.02, f"{a} and {b} overlap by {v:.2f}")
-    hooked = p.in_one and not p.holder and not r.fingers  # by the ribs
+            squeezed = 0.15 * 3 * 2.0 * len(r.grips) if (a, b) == ("tray", "base") else 0.0
+            expect(v < 0.02 + squeezed and (v > squeezed / 5 or not squeezed), f"{a} and {b} overlap by {v:.2f}")
+    hooked = p.in_one and not p.holder and not r.fingers and not p.ribs_only  # by the ribs
     # Pressed down it rests on the ribs, pulled up the fingers hold it, and it cannot shift.
     if p.in_one:
         expect(len(r.ribs) == 4 and common(moved(r.tray, UP * -0.05), r.base) > 0.3 * len(r.ribs), "ribs do not carry the tray")
-        expect(len(r.holders) == 2 if p.holder else hooked or len(r.fingers) >= 2, "nothing holds the tray")
+        expect(len(r.holders) == 2 if p.holder else hooked or len(r.grips if p.squeeze else r.fingers) >= 2 or p.squeeze == 0.0, "nothing holds the tray")
     else:
         expect(not r.ribs and not r.fingers, "ribs or fingers that are not needed")
         rest = common(moved(r.contents.Solids[0], UP * -0.05), r.base)
         expect(rest > 0.05 * len(r.fixings) * 3, f"posts do not carry the board {rest:.2f}")
     expect(common(moved(r.tray, UP * (e + 0.15)), r.base) >= 0.05 * len(r.ribs if hooked else r.fingers), "nothing holds the tray down")
+    if p.ribs_only and not (p.shell.lidless or p.shell.sideways):
+        expect(common(moved(r.tray, UP * 0.25), r.lid) < 0.02 and common(moved(r.tray, UP * 0.4), r.lid) > 0.4, "the lid does not keep the tray down")
+    elif p.ribs_only:
+        expect(any("holds the board" in w or "keeps the board" in w for w in r.warnings), "should tell that nothing keeps the tray down")
     for d in (V(1, 0, 0), V(0, 1, 0)):
         for sign in (-1, 1):
             if hooked or not (name.startswith("low") or p.least_tray and not p.in_one):  # else only the screws hold it
@@ -346,9 +363,9 @@ def check(name, spec):
     for d in [0.7, 1.5, 3, 6] + [height * k / 8 for k in range(2, 9)]:
         hit = moved(r.tray, UP * d).common(r.base)
         for q in hit.Solids:
-            seen = [q.transformed(App.Rotation(s.wall.out, V(1, 0, 0)).toMatrix(), True) if r.shape else q for s in r.fingers or (r.ribs if hooked else [None])]
+            seen = [q.transformed(App.Rotation(s.wall.out, V(1, 0, 0)).toMatrix(), True) if r.shape else q for s in r.fingers or r.grips or (r.ribs if hooked else [None])]
             deep = min(min(s.BoundBox.XLength, s.BoundBox.YLength) for s in seen)
-            expect(q.Volume < 0.01 or deep < e + 0.02, f"tray jams {deep:.2f} mm deep when lifted {d:.1f}")
+            expect(q.Volume < 0.01 or deep < (p.squeeze + 0.02 if r.grips else e + 0.02), f"tray jams {deep:.2f} mm deep when lifted {d:.1f}")
         for n, s in unit[1:] if p.route != bo.THROUGH else unit[1:2]:  # there, the screws go out below
             expect(common(moved(s, UP * d), r.base) < 0.02, f"{n} jams when lifted {d:.1f}")
     # Screws and batteries
@@ -414,7 +431,7 @@ def check(name, spec):
     if p.shell.screws:
         print(f"     {name}: posts stand out {lid_screws_fit(r, p, expect)}")
     # Lines to refer to
-    for face, (place, lines) in r.faces.items():
+    for face, (place, lines) in r.faces.items() if not (p.shell.slide or p.shell.lidless) else ():  # those have other walls, see test_closures
         names = [n for n, _l in lines]
         expect(len(set(names)) == len(names), f"{face}: names repeat")
         normal = place.Rotation.multVec(UP)

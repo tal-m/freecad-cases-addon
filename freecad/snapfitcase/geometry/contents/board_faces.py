@@ -17,6 +17,8 @@ from .boards import SIDES
 
 def faces(drawing, p, result):
     """{name: (placement, [(line's name, geometry)])}"""
+    if result.unit:
+        return _around_upright(drawing, p, result)
     outer, main = result.outer, result.main.around(result.shell.side)  # main: under the main lid
     found = {
         "Bottom": _level(_facing(p.shell.bed, 180), True, outer, drawing, p, result),
@@ -26,6 +28,47 @@ def faces(drawing, p, result):
     for name in SIDES:
         found[name] = _upright(name, outer, board, p, result)
     return found
+
+
+def _around_upright(drawing, p, result):
+    """Each has the board as it is seen from there, and the drawing's origin."""
+    outer, inner, shell = result.outer, result.inside, result.shell
+    to_case = result.stand.inverse()
+    origin, tray, board = to_case.multVec(V()), p.under - p.below, rect_around(drawing.board)
+    ends = [to_case.multVec(V(*q)).z for q in ((board.x0, board.y0), (board.x1, board.y1))]
+    found, ways = {}, {**SIDES, "Bottom": UP * -1, "Top": UP}
+    for name, out in ways.items():
+        right = V(1, 0, 0) if out.z else UP.cross(out)
+        level = {"Bottom": -shell.bed, "Top": shell.roof}.get(name) or outer.reach(out)
+        place = App.Placement(origin - out * origin.dot(out) + out * level, App.Rotation(right, V(), out, "ZXY"))
+        back = place.inverse()
+
+        def rectangle(prefix, r, low, high, place=place, out=out, back=back):
+            """Around a box in the case, with a name for each side."""
+            corners = [back.multVec(V(x, y, z)) for x in (r.x0, r.x1) for y in (r.y0, r.y1) for z in (low, high)]
+            x, y = [q.x for q in corners], [q.y for q in corners]
+            seen = [next(n for n, v in ways.items() if v.dot(place.Rotation.multVec(way)) > 0.99) for way in (V(-1, 0, 0), V(1, 0, 0), V(0, -1, 0), V(0, 1, 0))]
+            return _rectangle(prefix, seen, Rect(min(x), max(x), min(y), max(y)))
+
+        line = lambda a, b, back=back: Part.LineSegment(*(V(q.x, q.y) for q in map(back.multVec, (a, b))))
+        lines = rectangle("Outer", outer, shell.bed, shell.roof) + rectangle("Inner", inner, 0.0, shell.total_height)
+        if out.y:
+            lines += [(f"Board_{key}", _flat(edge, back * to_case)) for key, edge in drawing.board_edges]
+            lines += [(f"Hole_{h.name}", Part.Circle(_level_point(back * to_case, h), UP, h.diameter / 2)) for h in drawing.holes]
+        else:
+            for key, y in (("BoardLower", 0.0), ("BoardUpper", p.thickness), ("TrayUnderside", tray)):
+                a, b = (V(0, y, min(ends)), V(0, y, max(ends))) if out.x else (V(inner.x0, y, 0), V(inner.x1, y, 0))
+                lines.append((key, line(a, b)))
+        if not out.z:
+            a, b = (V(x, y, shell.split_height) for x, y in ((outer.x0, outer.y0), (outer.x1, outer.y1)))
+            lines.append(("Rim", line(a, b)))
+        found[name] = place, lines
+    return found
+
+
+def _level_point(back, hole):
+    q = back.multVec(V(hole.x, hole.y))
+    return V(q.x, q.y)
 
 
 def _facing(level, turn):

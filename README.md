@@ -339,6 +339,11 @@ small ridges; to take it out, pull the tray up, bending its spring fingers inwar
 screws beside the board hold it instead, from above into heat-set inserts in posts at the walls. That can make the
 case about 10 mm longer or wider, so if you want no snaps, first consider screws into the case.
 
+With *Ribs* there is nothing to bend or unscrew: you just lift the unit out, and pads in the lid end 0.3 mm above it to
+keep it down while the case is closed. *Ribs, loose* leaves the usual fit clearance around it. *Ribs, friction* adds small
+ridges that reach 0.15 mm into each side of the tray (**Squeeze per side**), so that it does not rattle and stays in with the lid
+off. Both need the base to reach up past the tray's floor. Without a lid, or with one that slides, nothing keeps the unit down; a note says so.
+
 | Parameter | Meaning |
 |---|---|
 | Board to bottom | Free height below the board, such as for a display. The sketch is on this side of the board |
@@ -385,6 +390,26 @@ Closures that need straight walls are greyed out if the shape has none.
 **Tray size:** the tray usually fills the case and hides the electronics. *As small as possible* makes its floor only as large
 as the batteries and the mounting holes need, which saves plastic and time if the case is much larger than that. A tray that
 is held at the walls keeps arms to its ribs and snaps, and to the walls that keep it from sliding.
+
+### Upright
+
+![Board and tray slide into the base; the channels; and a section through the closed case](docs/upright.png)
+
+With the layout **Stacked, upright** the board and batteries stand, and slide together into a deep base. Its opening is only as
+large as the board is wide and the stack is high, and the gap between base and lid is horizontal and near the top, which is easier to keep dry.
+To change the batteries, take the whole unit out.
+
+- The tray's two long edges run in channels on the side walls, loosely or with friction ridges near both ends. Snaps
+  and holding screws are not possible. The board has to be one unit with the tray, so its screws go *From the board into the tray* or *From the tray, nut under the board*.
+- The unit stands on the bottom, and the lid keeps it down. It stands 15 mm out of the open base, to take hold of it. **Split height** changes that;
+  a lower one can make a case with a hinge larger, as the lid has to turn past what stands out.
+- **Upper end** is the side of the board that is at the top. *Automatic* is one of the short sides.
+- The wall behind the batteries keeps them in the tray, so put them in before the unit goes in.
+- **Board to bottom** is then the distance from the board to the front wall. In the sketch planes *Left*, *Right*, *Bottom* and *Top* you
+  see the board from its edge, and in *Front* and *Back* its outline and holes. A connector from the library is turned to the board.
+- With a hinged lid, keep tall parts on the front side of the board below the base's rim, or check that the lid passes them: it only knows the board, its screws and the batteries.
+
+It needs a board and has no outline of its own, so the case is always a rectangle. *Total length* is along its front, and *Total width* from front to back.
 
 ### Which way up, and closures
 
@@ -799,6 +824,7 @@ They end with *ALL OK*, or the number of failures and an exit code. What they sh
     freecadcmd tests/test_document.py    # PART=basics to limit
     freecadcmd tests/test_battery.py     # CLOSURE=0,1 VARIANTS=aa1,c6 to limit
     freecadcmd tests/test_board.py       # VARIANTS=usual,hooks to limit
+    freecadcmd tests/test_upright.py     # VARIANTS=usual,low to limit
     freecadcmd tests/test_alone.py       # a board without batteries
     freecadcmd tests/test_limits.py      # sizes far from the usual ones; PART=lips,gaskets to limit
     freecadcmd tests/test_combined.py    # WHAT=empty,tray CLOSURES=snaps,slide to limit

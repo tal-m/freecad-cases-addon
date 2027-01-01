@@ -10,8 +10,9 @@ import math
 import FreeCAD as App
 
 from . import library, openings
-from .geometry.basics.solids import UP, is_upright, need
+from .geometry.basics.solids import UP, V, need
 from .supports import support
+from .wall_features import shell_of
 
 STEP = 0.5  # of a clicked position
 ROTATIONS = ["0", "90", "180", "270"]
@@ -61,10 +62,12 @@ def create(obj, sub="", name="USB-C socket", clicked=None):
     sketch.addProperty("App::PropertyString", "Preset", "Component", "Which component of the library this was copied from")
     middle = found.body.getGlobalPlacement().inverse().multVec(clicked) if clicked else found.middle
     x, y = (round(q / STEP) * STEP if clicked else round(q, 2) for q in tuple(sketch.Placement.inverse().multVec(middle))[:2])
-    on_plane, upright = found.attachment[1] == "", is_upright(sketch.Placement.Rotation.multVec(UP))
-    if component.to_board and on_plane and upright:
-        y = -component.to_board  # on the side of the board that faces the bottom
-    place(sketch, x, y)
+    case, degrees = shell_of(found.body).Case, None
+    above = sketch.Placement.Rotation.inverted().multVec(case.Proxy.above(case))
+    if component.to_board and not found.attachment[1] and abs(above.z) < 0.5:  # the plane's origin is on the board's lower side
+        degrees = round(math.degrees(math.atan2(-above.x, above.y))) % 360
+        x, y = tuple(V(x, y) - above * (above.dot(V(x, y)) + component.to_board))[:2]
+    place(sketch, x, y, degrees)
     library.draw(sketch, component)
     sketch.recompute()
     result = openings.create(sketch)
